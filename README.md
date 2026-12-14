@@ -1,10 +1,10 @@
 # Emberfall
 
-Roguelike de supervivencia 2D vertical (390 × 844) hecho en Godot 4.7, para Android. Gratis, con compras opcionales y anuncios recompensados. Español e inglés.
+Roguelike de supervivencia 2D vertical (390 × 844) hecho en Godot 4.8, para Android. Gratis, con compras opcionales y anuncios recompensados. Español e inglés.
 
 ## Ejecutar
 
-1. Abrir `project.godot` en Godot 4.7.
+1. Abrir `project.godot` en Godot 4.8.
 2. Ejecutar el proyecto (escena raíz `MainLayout`).
 3. En escritorio se mueve con las flechas; en el teléfono, con un joystick que aparece donde se toca la pantalla.
 
