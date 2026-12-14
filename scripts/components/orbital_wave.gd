@@ -18,7 +18,7 @@ const MIN_MOONS := 2
 const MAX_MOONS := 6
 const RADIUS_X := 96.0
 const RADIUS_Y := 56.0
-const ANGULAR_SPEED := 1.8 # radians/sec
+const ANGULAR_SPEED := 2.4 # radians/sec
 const HIT_DISTANCE := 38.0 # moon radius + a typical enemy's half-size
 const HIT_COOLDOWN := 0.6 # seconds of simulated time, see _check_hits
 
@@ -94,6 +94,10 @@ func _draw() -> void:
 	var orbit := EmberfallFx.ellipse(Vector2.ZERO, RADIUS_X * radius_scale, RADIUS_Y * radius_scale, 48)
 	orbit.append(orbit[0])
 	draw_polyline(orbit, Color(0.55, 0.9, 1.0, 0.30), 2.0)
+	for i in 8:
+		var a := _orbit_time * 0.5 + TAU * float(i) / 8.0
+		var rune_at := Vector2(cos(a) * RADIUS_X, sin(a) * RADIUS_Y) * radius_scale
+		draw_rect(Rect2(rune_at - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color("b9fbff", 0.7))
 
 ## Cooldown state lives as metadata on the enemy itself (same trick
 ## spawn_projectile already uses for pierce tracking), keyed per moon, so it

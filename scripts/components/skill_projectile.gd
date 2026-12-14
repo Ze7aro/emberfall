@@ -48,15 +48,23 @@ var _returning := false
 var _hits := 0
 var _last_hit := {} # instance_id -> _age
 
+## Sprite bodies drawn on a normal-blend layer above the additive glow/trail.
+const SPRITE_FOLDERS := {Style.DAGGER: "daggers", Style.SHARD: "shard", Style.BOLT: "familiar_bolt"}
+const EVOLVED_TINT := Color(1.0, 0.88, 0.62)
+var _sprite_layer: Node2D
+
 func _ready() -> void:
 	# The axe is a solid sprite; additive blending would wash it out.
 	if not (style == Style.AXE and not EmberfallVfxArt.frames("hacha").is_empty()):
 		material = EmberfallFx.additive()
 	else:
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if evolved:
 		color = EmberfallFx.evolved_color(color)
 		visual_scale *= 1.25
+	var folder: String = SPRITE_FOLDERS.get(style, "")
+	if folder != "" and EmberfallVfxArt.has(folder):
+		_sprite_layer = EmberfallVfxArt.sprite_layer(self, _draw_sprite)
 
 func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing":
@@ -81,6 +89,8 @@ func _physics_process(delta: float) -> void:
 			global_position += direction * speed * delta
 	_check_hits()
 	queue_redraw()
+	if _sprite_layer:
+		_sprite_layer.queue_redraw()
 
 func _move_boomerang(delta: float) -> void:
 	if not _returning:
@@ -137,6 +147,7 @@ func _check_hits() -> void:
 			continue
 		_last_hit[key] = _age
 		game_ref._apply_damage(enemy, damage, true, true, source_id)
+		game_ref._spawn_impact_flash(enemy.global_position, color)
 		_hits += 1
 		if pierce >= 0 and _hits > pierce:
 			queue_free()
@@ -151,10 +162,15 @@ func _draw() -> void:
 			EmberfallFx.trail(self, local_trail, color, 5.0 * (visual_scale * FX_SCALE))
 			draw_set_transform(Vector2.ZERO, direction.angle(), Vector2.ONE * (visual_scale * FX_SCALE))
 			EmberfallFx.glow(self, Vector2(2, 0), 13.0, color, 0.35)
+			if _sprite_layer:
+				return
 			# Long thin blade, a hilt, and a white edge down the middle.
 			draw_colored_polygon(PackedVector2Array([Vector2(16, 0), Vector2(-2, 3.2), Vector2(-7, 0), Vector2(-2, -3.2)]), color)
 			draw_line(Vector2(-6, 0), Vector2(13, 0), Color(1, 1, 1, 0.95), 1.4)
 			draw_line(Vector2(-7, -4.5), Vector2(-7, 4.5), color.lightened(0.3), 2.0)
+			# A rune glint travels along the blade, like a quick pixel-art highlight.
+			var glint_x := lerpf(-2.0, 12.0, fposmod(_age * 2.8, 1.0))
+			draw_rect(Rect2(Vector2(glint_x - 1.0, -1.0), Vector2(2.0, 2.0)), Color.WHITE)
 		Style.AXE:
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * (visual_scale * FX_SCALE))
 			var spin := _age * 15.0
@@ -171,8 +187,13 @@ func _draw() -> void:
 				# 4 drawn angles; evolutions get the gold tint.
 				var axe: Texture2D = axe_frames[0]
 				var k := 42.0 / float(maxi(axe.get_width(), axe.get_height()))
+				var tint := Color(1.0, 0.88, 0.62) if evolved else Color.WHITE
+				# Two crisp afterimages make the spin legible without a soft blur.
+				for ghost in 2:
+					draw_set_transform(Vector2.ZERO, spin - 0.42 * float(ghost + 1), Vector2.ONE * (visual_scale * FX_SCALE) * k)
+					draw_texture(axe, -axe.get_size() * 0.5, Color(tint, 0.18 - 0.05 * ghost))
 				draw_set_transform(Vector2.ZERO, spin, Vector2.ONE * (visual_scale * FX_SCALE) * k)
-				draw_texture(axe, -axe.get_size() * 0.5, Color(1.0, 0.88, 0.62) if evolved else Color.WHITE)
+				draw_texture(axe, -axe.get_size() * 0.5, tint)
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				return
 			for i in 2:
@@ -192,13 +213,40 @@ func _draw() -> void:
 				var k := float(i + 1) / float(local_trail.size() + 1)
 				_draw_shard(local_trail[i], Color(tint, 0.35 * k), 0.75 + 0.25 * k, false)
 			EmberfallFx.glow(self, Vector2.ZERO, 16.0 * (visual_scale * FX_SCALE), tint, 0.4)
+			if _sprite_layer:
+				return
 			_draw_shard(Vector2.ZERO, tint, 1.0, true)
+			# A square glint rotates over the facet; evolutions keep their prism hue.
+			var glint_angle := _age * 9.0 + 0.7
+			var glint_at := Vector2.RIGHT.rotated(glint_angle) * 6.0 * visual_scale * FX_SCALE
+			draw_rect(Rect2(glint_at - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), Color.WHITE)
 		Style.BOLT:
 			EmberfallFx.trail(self, local_trail, color, 6.0 * (visual_scale * FX_SCALE))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * (visual_scale * FX_SCALE))
 			EmberfallFx.glow(self, Vector2.ZERO, 12.0, color, 0.5)
-			draw_circle(Vector2.ZERO, 4.5, color)
-			draw_circle(Vector2.ZERO, 2.4, Color.WHITE)
+			if not _sprite_layer:
+				draw_circle(Vector2.ZERO, 4.5, color)
+				draw_circle(Vector2.ZERO, 2.4, Color.WHITE)
+
+## Sprite bodies on the normal-blend layer. Sizes match the drawn fallbacks.
+func _draw_sprite(canvas: CanvasItem) -> void:
+	var s := visual_scale * FX_SCALE
+	var tint := EVOLVED_TINT if evolved else Color.WHITE
+	match style:
+		Style.DAGGER:
+			# The frame is 64×32 with the blade in its middle; point along travel.
+			canvas.draw_set_transform(Vector2.ZERO, direction.angle(), Vector2.ONE * s)
+			EmberfallVfxArt.draw_frames(canvas, "daggers", _age, 12.0, Vector2.ZERO, Vector2(46.0, 23.0), tint)
+		Style.SHARD:
+			# Prisma Infinito keeps its rainbow cycle as a tint over the crystal.
+			if evolved:
+				tint = Color.from_hsv(fposmod(_age * 0.9 + _hue_seed, 1.0), 0.3, 1.0)
+			canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * s)
+			EmberfallVfxArt.draw_frames(canvas, "shard", _age, 10.0, Vector2.ZERO, Vector2(30.0, 30.0), tint)
+		Style.BOLT:
+			# The wisp's tail points left in the art, so it trails behind.
+			canvas.draw_set_transform(Vector2.ZERO, direction.angle(), Vector2.ONE * s)
+			EmberfallVfxArt.draw_frames(canvas, "familiar_bolt", _age, 10.0, Vector2.ZERO, Vector2(22.0, 22.0), tint)
 
 ## Spinning crystal: colored rhombus with a white inner facet.
 func _draw_shard(at: Vector2, tint: Color, scale_factor: float, with_core: bool) -> void:

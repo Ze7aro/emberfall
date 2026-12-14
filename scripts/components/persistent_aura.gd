@@ -11,12 +11,19 @@ var evolved := false
 var _time := 0.0
 var _color := Color("ff8a3d")
 var _embers: Array[Vector3] = [] # x, y (unit disc), phase
+## Flame sprites (aura/llama/) ride the edge on a normal-blend layer.
+var _sprite_layer: Node2D
+const FLAME_SIZE := Vector2(20.0, 30.0)
 
 func _init() -> void:
 	material = EmberfallFx.additive()
 	for i in 16:
 		var p := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * 0.9
 		_embers.append(Vector3(p.x, p.y, randf()))
+
+func _ready() -> void:
+	if EmberfallVfxArt.has("aura/llama"):
+		_sprite_layer = EmberfallVfxArt.sprite_layer(self, _draw_flames)
 
 ## Re-run on every pick so Área / level / Corona Solar resize the visual.
 func setup(aura_radius: float, is_evolved: bool) -> void:
@@ -31,6 +38,22 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	queue_redraw()
+	if _sprite_layer:
+		_sprite_layer.queue_redraw()
+
+func _flame_count() -> int:
+	return clampi(int(radius / 6.0), 10, 24)
+
+## Each flame stands on the edge with its own phase so they never flicker in sync.
+func _draw_flames(canvas: CanvasItem) -> void:
+	var flicker := 0.85 + 0.15 * sin(_time * 9.0) * sin(_time * 5.3)
+	var tint := Color(1.0, 0.92, 0.7, 0.9 * flicker) if evolved else Color(1, 1, 1, 0.85 * flicker)
+	var count := _flame_count()
+	for i in count:
+		var a := TAU * float(i) / float(count) + _time * 0.35
+		var base := Vector2.from_angle(a) * radius
+		base = Vector2(round(base.x), round(base.y))
+		EmberfallVfxArt.draw_frames(canvas, "aura/llama", _time + float(i) * 0.37, 8.0, base - Vector2(0.0, FLAME_SIZE.y * 0.42), FLAME_SIZE, tint)
 
 func _draw() -> void:
 	var flicker := 0.85 + 0.15 * sin(_time * 9.0) * sin(_time * 5.3)
@@ -45,8 +68,8 @@ func _draw() -> void:
 		core.append(Vector2.from_angle(a) * radius * wobble * 0.94)
 	draw_polyline(ring, Color(_color, 0.55 * flicker), 3.5)
 	draw_polyline(core, Color(1.0, 0.9, 0.6, 0.35 * flicker), 1.5)
-	# Flame tongues licking up from the edge.
-	for i in 14:
+	# Flame tongues licking up from the edge (fallback when there is no sprite).
+	for i in (0 if _sprite_layer else 14):
 		var a := TAU * float(i) / 14.0 + _time * 0.35
 		var base := Vector2.from_angle(a) * radius
 		var height := 9.0 + 7.0 * (0.5 + 0.5 * sin(_time * 7.0 + i * 1.7))
@@ -65,4 +88,6 @@ func _draw() -> void:
 		at.y -= t * 30.0
 		var k := sin(PI * t)
 		var hot := _color.lerp(Color(1.0, 0.92, 0.6), 1.0 - t)
-		draw_circle(at, 2.6 * (1.0 - t * 0.5), Color(hot, 0.85 * k))
+		at = Vector2(round(at.x / 2.0) * 2.0, round(at.y / 2.0) * 2.0)
+		var ember_size := 4.0 if t < 0.55 else 2.0
+		draw_rect(Rect2(at - Vector2.ONE * ember_size * 0.5, Vector2.ONE * ember_size), Color(hot, 0.85 * k))

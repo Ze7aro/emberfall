@@ -20,6 +20,7 @@ var _elapsed := 0.0
 var _tick_clock := 0.0
 var _color := Color("8ee05a")
 var _bubbles: Array[Vector3] = [] # x, y (unit disc), phase
+var _sprite_layer: Node2D
 
 ## Set by apply_snapshot(): a pool restored from a saved run skips its
 ## landing burst (it already landed before the save).
@@ -41,6 +42,7 @@ func apply_snapshot(data: Dictionary) -> void:
 ## Callers set `radius` right after `.new()` but before `add_child()`, so by
 ## _ready() it already holds its final value — no need to build in _init().
 func _ready() -> void:
+	z_index = -1 # Keep the player visible above the lingering poison effect.
 	material = EmberfallFx.additive()
 	_color = AbilityCatalog.color("poison_bomb")
 	if chase_speed > 0.0:
@@ -54,6 +56,19 @@ func _ready() -> void:
 	# Shared loop, not one per puddle (see SfxPlayer.start_poison_loop).
 	SfxPlayer.start_poison_loop()
 	tree_exiting.connect(SfxPlayer.stop_poison_loop)
+	if EmberfallVfxArt.has("poison/burbuja"):
+		_sprite_layer = EmberfallVfxArt.sprite_layer(self, _draw_bubbles)
+
+## Bubble sprites (poison/burbuja/): one grow-and-pop cycle per bubble.
+func _draw_bubbles(canvas: CanvasItem) -> void:
+	var grow := minf(1.0, _elapsed / FADE_IN)
+	var alpha := grow * clampf((lifetime - _elapsed) / FADE_OUT, 0.0, 1.0)
+	var r := radius * (0.6 + 0.4 * grow)
+	for bubble in _bubbles:
+		var t := fposmod(_elapsed * 0.7 + bubble.z, 1.0)
+		var at := Vector2(bubble.x, bubble.y) * r
+		at = Vector2(round(at.x), round(at.y))
+		EmberfallVfxArt.draw_progress(canvas, "poison/burbuja", t, at, Vector2.ONE * 16.0, Color(1, 1, 1, 0.9 * alpha))
 
 func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing":
@@ -71,6 +86,8 @@ func _physics_process(delta: float) -> void:
 		_tick_clock = 0.5
 		_apply_tick()
 	queue_redraw()
+	if _sprite_layer:
+		_sprite_layer.queue_redraw()
 
 func _apply_tick() -> void:
 	if not is_instance_valid(game_ref):
@@ -94,11 +111,20 @@ func _draw() -> void:
 	draw_polyline(edge, Color(_color, 0.3 * alpha), 6.0)
 	draw_polyline(edge, Color(_color.lightened(0.25), 0.75 * alpha), 2.5)
 	# Bubbles: grow for most of their cycle, then pop as a thin ring.
+	if _sprite_layer:
+		return
 	for bubble in _bubbles:
 		var t := fposmod(_elapsed * 0.7 + bubble.z, 1.0)
 		var at := Vector2(bubble.x, bubble.y) * r
 		if t < 0.8:
-			draw_circle(at, 1.5 + 4.0 * (t / 0.8), Color(_color.lightened(0.2), 0.6 * alpha))
+			var size := 2.0 + 3.0 * floorf(t * 4.0) / 4.0
+			at.y -= floorf(t * 4.0) * 1.5
+			at = Vector2(round(at.x / 2.0) * 2.0, round(at.y / 2.0) * 2.0)
+			draw_rect(Rect2(at - Vector2.ONE * size * 0.5, Vector2.ONE * size), Color(_color.lightened(0.2), 0.6 * alpha))
 		else:
 			var pop := (t - 0.8) / 0.2
 			draw_arc(at, 5.5 + 5.0 * pop, 0.0, TAU, 12, Color(1, 1, 1, 0.6 * (1.0 - pop) * alpha), 1.5)
+			for shard in 4:
+				var dir := Vector2.RIGHT.rotated(TAU * float(shard) / 4.0)
+				var spark_at := at + dir * (3.0 + pop * 5.0)
+				draw_rect(Rect2(spark_at - Vector2.ONE, Vector2(2.0, 2.0)), Color(1, 1, 1, (1.0 - pop) * alpha))

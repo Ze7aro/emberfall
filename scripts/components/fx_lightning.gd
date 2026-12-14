@@ -15,12 +15,20 @@ var thick := 1.0
 var _age := 0.0
 var _reshape := 0.0
 var _points := PackedVector2Array()
+## Impact spark sprite (chain/impacto/) at the target, on a normal-blend layer.
+var _sprite_layer: Node2D
 
 func _init() -> void:
 	material = EmberfallFx.additive()
 
 func _ready() -> void:
 	_build()
+	if EmberfallVfxArt.has("chain/impacto"):
+		_sprite_layer = EmberfallVfxArt.sprite_layer(self, _draw_impact)
+
+func _draw_impact(canvas: CanvasItem) -> void:
+	var tint := Color(1, 1, 1, EmberfallVfxArt.flash_alpha())
+	EmberfallVfxArt.draw_progress(canvas, "chain/impacto", _age / LIFETIME, to, Vector2.ONE * 40.0 * thick, tint)
 
 func _process(delta: float) -> void:
 	if GameState.screen != "playing":
@@ -34,6 +42,8 @@ func _process(delta: float) -> void:
 		_reshape = 0.0
 		_build()
 	queue_redraw()
+	if _sprite_layer:
+		_sprite_layer.queue_redraw()
 
 func _build() -> void:
 	_points = PackedVector2Array()
@@ -44,7 +54,9 @@ func _build() -> void:
 	_points.append(from)
 	for i in range(1, steps):
 		var k := float(i) / float(steps)
-		_points.append(from + diff * k + normal * randf_range(-jitter, jitter))
+		var point := from + diff * k + normal * randf_range(-jitter, jitter)
+		# Snap only the inner vertices; the bolt still touches both targets.
+		_points.append(Vector2(round(point.x / 4.0) * 4.0, round(point.y / 4.0) * 4.0))
 	_points.append(to)
 
 func _draw() -> void:
@@ -58,8 +70,12 @@ func _draw() -> void:
 		var mid := _points[_points.size() >> 1]
 		var along := (to - from).normalized()
 		var fork := mid + along.rotated(0.9 if (_points.size() & 1) == 0 else -0.9) * 22.0 * thick
+		fork = Vector2(round(fork.x / 4.0) * 4.0, round(fork.y / 4.0) * 4.0)
 		draw_line(mid, fork, Color(color, 0.8 * alpha), 3.0 * thick)
 		draw_line(mid, fork, Color(1, 1, 1, 0.8 * alpha), 1.2 * thick)
+	# Square impact sparks read cleanly at the game's pixel scale.
+	var spark_size := 0.0 if _sprite_layer else 4.0 * thick
+	draw_rect(Rect2(to - Vector2(spark_size * 0.5, spark_size * 0.5), Vector2.ONE * spark_size), Color(1, 1, 1, alpha))
 	EmberfallFx.glow(self, from, 12.0 * thick, color, 0.4 * alpha)
 	EmberfallFx.glow(self, to, 20.0 * thick, color, 0.6 * alpha)
 	EmberfallFx.burst(self, to, 16.0 * thick, Color(1, 1, 1), _age / LIFETIME, 5, _points.size() * 0.7)

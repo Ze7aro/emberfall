@@ -18,6 +18,7 @@ var damage := 10
 var fire_interval := 1.2
 var _clock := 0.0
 var _time := 0.0
+var _shot_flash := 0.0
 ## Legión Espectral: gold halo and eyes.
 var evolved := false
 const FAMILIAR_HEIGHT := 44.0
@@ -26,6 +27,7 @@ func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing" or not is_instance_valid(player_node):
 		return
 	_time += delta
+	_shot_flash = move_toward(_shot_flash, 0.0, delta * 5.0)
 	var angle := _time * 1.2 + TAU * float(slot) / float(maxi(1, slot_count))
 	var goal := player_node.global_position + Vector2(cos(angle), sin(angle) * 0.6) * ORBIT_RADIUS + Vector2(0, -18)
 	global_position = global_position.lerp(goal, minf(1.0, delta * 8.0))
@@ -38,6 +40,7 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 func _fire(target: EmberfallEnemy) -> void:
+	_shot_flash = 1.0
 	var bolt := SkillProjectileScript.new()
 	bolt.game_ref = game_ref
 	bolt.style = SkillProjectileScript.Style.BOLT
@@ -58,13 +61,17 @@ func _draw() -> void:
 	var art := EmberfallVfxArt.frames("familiar")
 	if not art.is_empty():
 		# Sprite art (assets/vfx/familiar), looping 0-1-2-1 with the bob.
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		EmberfallFx.glow(self, Vector2(0, bob - 8.0), 22.0, EmberfallFx.GOLD if evolved else Color("8ff0d0"), 0.26 if evolved else 0.2)
 		var cycle := [0, 1, 2, 1]
 		var tex: Texture2D = art[mini(cycle[int(_time * 6.0) % cycle.size()], art.size() - 1)]
 		var k := FAMILIAR_HEIGHT / float(tex.get_height())
 		var drawn := tex.get_size() * k
 		draw_texture_rect(tex, Rect2(Vector2(-drawn.x / 2.0, bob + 10.0 - drawn.y), drawn), false)
+		if _shot_flash > 0.0:
+			for spark in 4:
+				var at := Vector2.RIGHT.rotated(TAU * float(spark) / 4.0 + _time * 2.0) * (12.0 + 5.0 * (1.0 - _shot_flash))
+				draw_rect(Rect2(at + Vector2(0, bob) - Vector2.ONE * 2.0, Vector2(4.0, 4.0)), Color(1, 1, 1, _shot_flash))
 		return
 	var body := Color(0.80, 0.95, 0.92, 0.85)
 	var eye := EmberfallFx.GOLD if evolved else Color("2de1d0")
@@ -89,3 +96,5 @@ func _draw() -> void:
 	draw_circle(Vector2(2.6, bob - 2.0), 1.6, eye)
 	draw_circle(Vector2(-2.6, bob - 2.4), 0.6, Color.WHITE)
 	draw_circle(Vector2(2.6, bob - 2.4), 0.6, Color.WHITE)
+	if _shot_flash > 0.0:
+		draw_rect(Rect2(Vector2(-2.0, bob - 14.0), Vector2(4.0, 4.0)), Color(1, 1, 1, _shot_flash))
