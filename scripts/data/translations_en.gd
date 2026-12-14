@@ -86,6 +86,7 @@ const TABLE := {
 	"%d BAJAS": "%d KILLS",
 	"ELIGE UN PODER": "CHOOSE A POWER",
 	"TU LEYENDA EVOLUCIONA": "YOUR LEGEND EVOLVES",
+	"Borrarás por el resto de la partida la habilidad que elijas": "The ability you choose will be gone for the rest of the run",
 	"ACTIVAS %d/%d": "ACTIVES %d/%d",
 	"PASIVAS %d/%d": "PASSIVES %d/%d",
 	"Elige una para mejorar a tu personaje": "Choose one to power up your hero",

@@ -448,8 +448,7 @@ func spawn_boss() -> void:
 	GameState.set_boss_encounter(true)
 	SfxPlayer.play("boss/boss_spawn.wav", false)
 	boss = EmberfallBoss.new()
-	var angle := randf_range(0.0, TAU)
-	boss.position = player.position + Vector2(cos(angle), sin(angle)) * 460.0
+	boss.position = offscreen_spawn_point(BIG_SPAWN_MARGIN_BOSS)
 	boss.setup(player, 1.0 + elapsed / 90.0, true)
 	boss.configure_variant(_boss_variant_for_chapter())
 	boss.game_ref = self
@@ -573,7 +572,7 @@ func _fire_chain(lvl: int) -> void:
 		var target: EmberfallEnemy = nearest_from(remaining, origin, jump_range)
 		if not target:
 			break
-		var jump_damage := maxi(1, int(round((16.0 + lvl * 6.0) * pow(0.5, i))))
+		var jump_damage := maxi(1, int(round((16.0 + lvl * 6.0) * pow(0.75, i))))
 		_apply_damage(target, jump_damage)
 		if is_instance_valid(target):
 			target.apply_shock(1.5 * duration_multiplier())
@@ -918,7 +917,7 @@ const HIT_SPARKS := {
 ## Applies damage to an enemy (rolling crit, consuming Electrocutado) and,
 ## if it dies, grants kills/loot consistently across every damage source.
 ## Returns true when this hit killed it.
-func _apply_damage(enemy: EmberfallEnemy, amount: int, apply_multiplier: bool = true, can_crit: bool = true, source: String = "") -> bool:
+func _apply_damage(enemy: EmberfallEnemy, amount: int, apply_multiplier: bool = true, can_crit: bool = true, source: String = "", apply_knockback: bool = true) -> bool:
 	_last_hit_crit = false
 	if not is_instance_valid(enemy) or enemy.dead:
 		return false
@@ -949,9 +948,10 @@ func _apply_damage(enemy: EmberfallEnemy, amount: int, apply_multiplier: bool = 
 		SfxPlayer.play("combat/critical_hit.wav")
 	if _last_hit_crit or enemy.is_boss:
 		hit_stop(0.035 if enemy.is_boss else 0.03)
-	# Small push away from the hero so every hit is felt; heavy foes budge less.
-	var push := HIT_PUSH * (0.35 if enemy.elite_tier > 0 or enemy.archetype == EmberfallEnemy.Archetype.TANK else 1.0)
-	enemy.knockback(player.global_position.direction_to(enemy.global_position) * push)
+	# Most hits push away from the hero; area effects can opt out when they need to hold enemies in place.
+	if apply_knockback:
+		var push := HIT_PUSH * (0.35 if enemy.elite_tier > 0 or enemy.archetype == EmberfallEnemy.Archetype.TANK else 1.0)
+		enemy.knockback(player.global_position.direction_to(enemy.global_position) * push)
 	if enemy.damage(dealt):
 		_on_enemy_killed(enemy)
 		return true
@@ -1150,10 +1150,32 @@ func _tick_events() -> void:
 		_events_fired.append(i)
 		run_wave_event(str(WAVE_EVENTS[i]["type"]))
 
+## How far past the visible edge (world px) élites and bosses appear: out of
+## sight, but close enough to reach the player within a few seconds.
+const BIG_SPAWN_MARGIN := 70.0
+const BIG_SPAWN_MARGIN_BOSS := 110.0
+
+## A point just outside the camera's view, in a random direction from the
+## player. Measured against the real visible rect (zoom, aspect ratio), so on
+## a tall phone the side spawns are as close as the top/bottom ones.
+func offscreen_spawn_point(margin: float) -> Vector2:
+	# Growing the view by the margin keeps the point `margin` past the edge it
+	# crosses, diagonals included.
+	var view := (get_viewport().get_canvas_transform().affine_inverse() * get_viewport_rect()).grow(margin)
+	var dir := Vector2.from_angle(randf_range(0.0, TAU))
+	var from := player.position
+	var reach := INF
+	if absf(dir.x) > 0.001:
+		reach = minf(reach, ((view.end.x - from.x) if dir.x > 0.0 else (from.x - view.position.x)) / absf(dir.x))
+	if absf(dir.y) > 0.001:
+		reach = minf(reach, ((view.end.y - from.y) if dir.y > 0.0 else (from.y - view.position.y)) / absf(dir.y))
+	if not is_finite(reach) or reach < 200.0:
+		reach = 400.0
+	return from + dir * reach
+
 func spawn_elite(tier: int) -> void:
-	var angle := randf_range(0.0, TAU)
 	var archetype: int = EmberfallEnemy.Archetype.TANK if tier >= 2 else _pick_archetype()
-	_spawn_enemy_at(player.position + Vector2.from_angle(angle) * 520.0, archetype, tier)
+	_spawn_enemy_at(offscreen_spawn_point(BIG_SPAWN_MARGIN), archetype, tier)
 	if tier >= 2:
 		announced.emit("¡Se acerca un mini-jefe!", VIOLET)
 		SfxPlayer.play("boss/boss_spawn.wav", false)
@@ -1687,10 +1709,14 @@ func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 	if enemy.elite_tier > 0:
 		var chest: int = EmberfallPickup.Kind.EPIC_CHEST if enemy.elite_tier >= 2 else EmberfallPickup.Kind.CHEST
 		spawn_pickup(enemy.global_position, chest)
-		spawn_xp(enemy.global_position + Vector2(24, 0), enemy.xp_value)
+		# Élites drop an orange gem, mini-bosses a golden one.
+		var gem_tier := 2 if enemy.elite_tier >= 2 else 1
+		spawn_xp(enemy.global_position + Vector2(24, 0), enemy.xp_value * GEM_TIER_XP[gem_tier], gem_tier)
 		spawn_gold(enemy.global_position + Vector2(-24, 0), enemy.gold_value)
 	elif randf() < 0.15:
 		spawn_gold(enemy.global_position, enemy.gold_value)
+	elif _elite_kills > 0 and not enemy.is_boss and randf() < ORANGE_GEM_CHANCE:
+		spawn_xp(enemy.global_position, enemy.xp_value * GEM_TIER_XP[1], 1)
 	else:
 		spawn_xp(enemy.global_position, enemy.xp_value)
 	if enemy.elite_tier == 0 and not enemy.is_boss:
@@ -1735,19 +1761,24 @@ func _spawn_death_fx(enemy: EmberfallEnemy) -> void:
 ## Past this many orbs on the field, new drops merge into the nearest orb of
 ## the same kind instead of adding nodes (keeps late game fast and readable).
 const ORB_CAP := 120
+## XP multiplier per gem tier: normal, orange (x2), golden (x2 the orange).
+const GEM_TIER_XP := [1, 2, 4]
+## Once the first élite of the run falls, regular kills may drop orange gems.
+const ORANGE_GEM_CHANCE := 0.08
 
-func spawn_xp(at: Vector2, amount: int) -> void:
-	_spawn_orb(at, amount, false)
+func spawn_xp(at: Vector2, amount: int, gem_tier: int = 0) -> void:
+	_spawn_orb(at, amount, false, gem_tier)
 
 func spawn_gold(at: Vector2, amount: int) -> void:
 	_spawn_orb(at, amount, true)
 
-func _spawn_orb(at: Vector2, amount: int, gold: bool) -> void:
-	if orbs.size() >= ORB_CAP and _merge_orb(at, amount, gold):
+func _spawn_orb(at: Vector2, amount: int, gold: bool, gem_tier: int = 0) -> void:
+	# Special gems never merge, so they stay visible as the reward they are.
+	if gem_tier == 0 and orbs.size() >= ORB_CAP and _merge_orb(at, amount, gold):
 		return
 	var orb := EmberfallXPOrb.new()
 	orb.position = at
-	orb.setup(amount, gold)
+	orb.setup(amount, gold, gem_tier)
 	orb.tree_exiting.connect(_on_orb_removed.bind(orb))
 	add_child(orb)
 	orbs.append(orb)
@@ -1756,7 +1787,7 @@ func _merge_orb(at: Vector2, amount: int, gold: bool) -> bool:
 	var best: EmberfallXPOrb
 	var best_distance := INF
 	for orb in orbs:
-		if not is_instance_valid(orb) or orb.collected or orb.is_gold != gold:
+		if not is_instance_valid(orb) or orb.collected or orb.is_gold != gold or orb.tier != 0:
 			continue
 		var distance: float = orb.global_position.distance_squared_to(at)
 		if distance < best_distance:
@@ -2334,7 +2365,7 @@ func _restore_orb(data: Dictionary) -> void:
 		return
 	var orb := EmberfallXPOrb.new()
 	orb.position = RunSnapshot.v2(data.get("pos"), player.position)
-	orb.setup(amount, RunSnapshot.b(data.get("gold"), false))
+	orb.setup(amount, RunSnapshot.b(data.get("gold"), false), RunSnapshot.i(data.get("tier"), 0))
 	orb.magnetized = RunSnapshot.b(data.get("mag"), false)
 	orb.tree_exiting.connect(_on_orb_removed.bind(orb))
 	add_child(orb)

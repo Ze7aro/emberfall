@@ -17,6 +17,9 @@ var panel: PanelContainer
 var pause_button: Button
 var pause_panel: PanelContainer
 var _confirm_exit := false
+var _level_up_cards: Array[PanelContainer] = []
+var _level_up_card_styles: Dictionary = {}
+var _banish_hint: Label
 ## Owned abilities, always visible under the timer (actives row, passives
 ## row). Rebuilt only when `_build_signature` changes, not every frame.
 var _build_bar: VBoxContainer
@@ -87,6 +90,9 @@ func setup(owner: Node) -> void:
 	_build_bar.add_theme_constant_override("separation", 3)
 	_build_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_build_bar)
+	var markers: Control = preload("res://scripts/ui/OffscreenMarkers.gd").new()
+	add_child(markers)
+	markers.setup(world, top + XP_BAR_HEIGHT + 140.0)
 	var joystick: Control = load("res://scripts/components/virtual_joystick.gd").new()
 	joystick.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	joystick.direction_changed.connect(_on_joystick)
@@ -213,6 +219,9 @@ func _add_blocker_for(target: Control) -> void:
 
 func show_level_up() -> void:
 	_banish_mode = false
+	_level_up_cards.clear()
+	_level_up_card_styles.clear()
+	_banish_hint = null
 	panel = PanelContainer.new()
 	panel.theme = UiTheme.make_theme()
 	panel.add_theme_stylebox_override("panel", UiTheme.kit("panel_modal", UiTheme.panel(UiTheme.PURPLE, UiTheme.CORNER, 4)))
@@ -229,6 +238,15 @@ func show_level_up() -> void:
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
 	box.add_child(UiTheme.header("ELIGE UN PODER", "TU LEYENDA EVOLUCIONA", 24))
+	_banish_hint = Label.new()
+	_banish_hint.text = "Borrarás por el resto de la partida la habilidad que elijas"
+	_banish_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banish_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_banish_hint.max_lines_visible = 2
+	_banish_hint.add_theme_font_size_override("font_size", 10)
+	_banish_hint.add_theme_color_override("font_color", Color("ff8999"))
+	_banish_hint.visible = false
+	box.add_child(_banish_hint)
 	var slots := Label.new()
 	slots.text = "ACTIVAS %d/%d  ·  PASIVAS %d/%d" % [world.skills.size(), AbilityCatalog.ACTIVE_SLOTS, world.passives.size(), AbilityCatalog.PASSIVE_SLOTS]
 	slots.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -285,13 +303,17 @@ func _build_power_card(option: String) -> Control:
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.custom_minimum_size = Vector2(0, 230)
 	var card_style := UiTheme.slot(true, 6)
+	var normal_style: StyleBox
 	if is_evolution:
 		card_style.border_color = GOLD
 		card_style.shadow_color = Color(GOLD, 0.45)
 		card_style.shadow_size = 10
-		card.add_theme_stylebox_override("panel", card_style)
+		normal_style = card_style
 	else:
-		card.add_theme_stylebox_override("panel", UiTheme.kit("panel_card", card_style, 6.0))
+		normal_style = UiTheme.kit("panel_card", card_style, 6.0)
+	card.add_theme_stylebox_override("panel", normal_style)
+	_level_up_cards.append(card)
+	_level_up_card_styles[card] = normal_style
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 4)
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -387,6 +409,30 @@ func _on_card_pressed(option: String) -> void:
 
 func _toggle_banish() -> void:
 	_banish_mode = not _banish_mode
+	_refresh_banish_feedback()
+
+func _refresh_banish_feedback() -> void:
+	if is_instance_valid(_banish_hint):
+		_banish_hint.visible = _banish_mode
+	for card in _level_up_cards:
+		if not is_instance_valid(card):
+			continue
+		var normal_style: StyleBox = _level_up_card_styles.get(card)
+		if normal_style == null:
+			continue
+		card.add_theme_stylebox_override("panel", _banish_card_style(normal_style) if _banish_mode else normal_style)
+
+func _banish_card_style(normal_style: StyleBox) -> StyleBox:
+	var highlighted := normal_style.duplicate() as StyleBox
+	if highlighted is StyleBoxTexture:
+		(highlighted as StyleBoxTexture).modulate_color = Color("ff879b")
+	elif highlighted is StyleBoxFlat:
+		var flat := highlighted as StyleBoxFlat
+		flat.bg_color = Color("351724")
+		flat.border_color = Color("ff657d")
+		flat.shadow_color = Color("ff657d80")
+		flat.shadow_size = maxi(flat.shadow_size, 6)
+	return highlighted
 
 func _skip() -> void:
 	world.skip_level_up()
@@ -396,6 +442,9 @@ func _close_level_up_panel() -> void:
 	if is_instance_valid(panel):
 		panel.queue_free()
 		panel = null
+	_level_up_cards.clear()
+	_level_up_card_styles.clear()
+	_banish_hint = null
 
 func _choose(option: String) -> void:
 	world.choose_power(option)
