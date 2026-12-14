@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://h0bisdrggcik"
-path="res://.godot/imported/proyectiles - copia.png-80161f1a64d9045931a076f72a484bc8.ctex"
+uid="uid://bc0btixt0h1v0"
+path="res://.godot/imported/yunque.png-aae0617b6424312e0604a39f5c404f96.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/mejoras/proyectiles - copia.png"
-dest_files=["res://.godot/imported/proyectiles - copia.png-80161f1a64d9045931a076f72a484bc8.ctex"]
+source_file="res://assets/ui/icons/yunque.png"
+dest_files=["res://.godot/imported/yunque.png-aae0617b6424312e0604a39f5c404f96.ctex"]
 
 [params]
 

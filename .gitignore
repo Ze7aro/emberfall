@@ -30,3 +30,11 @@ addons/admob/android/bin/
 *.keystore
 *.jks
 build/
+
+# Local scratch and source material (kept on disk, never versioned or imported)
+/_asset_work/
+/_libtmp/
+/Python/
+/tmp/
+# Discarded sprite options; the chosen originals in _sprites_revision/usar/ are versioned
+/_sprites_revision/quitar/
