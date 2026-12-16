@@ -1837,7 +1837,7 @@ func speed_multiplier() -> float:
 
 ## Half-hearts per second.
 func regen_per_second() -> float:
-	return passive_level("regen") * 0.1 + _up("regen") * (1.0 / 30.0)
+	return passive_level("regen") * 0.03 + _up("regen") * (1.0 / 30.0)
 
 func armor_block_chance() -> float:
 	return passive_level("armor") * 0.08 + _up("armor") * 0.03 + _eq("block") / 100.0

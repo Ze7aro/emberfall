@@ -61,7 +61,7 @@ Todas tienen ya un icono en `assets/mejoras/`, salvo Armadura.
 |---|---|---|---|
 | Fuerza | +10 % de daño | `daño.png` | Hacha Bumerán |
 | Vitalidad | +1 corazón | `corazon_extra.png` | Aura Ígnea |
-| Regeneración | +0,1 medio corazón/s | `corazon_extra_II.png` | Égida |
+| Regeneración | +0,03 medio corazón/s | `corazon_extra_II.png` | Égida |
 | Armadura | +8 % de probabilidad de bloquear un golpe | **falta** | Ventisca |
 | Celeridad | +8 % de velocidad de ataque | `velocidad_de_ataque.png` | Dagas |
 | Enfriamiento | -8 % de reutilización | `cooldown.png` | Meteoros |
