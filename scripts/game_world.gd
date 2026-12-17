@@ -486,7 +486,7 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 		if AbilityCatalog.is_weapon(id):
 			_tick_weapon(id)
 	if skills.has("daggers"):
-		var interval := (0.45 if is_evolved("daggers") else 1.1) * attack_speed_multiplier()
+		var interval := (DAGGER_EVO_INTERVAL if is_evolved("daggers") else 1.1) * attack_speed_multiplier()
 		if _due("daggers", interval):
 			_fire_daggers(skill_level("daggers"))
 	if skills.has("fire") and _due("fire", FIRE_TICK_INTERVAL * haste_upgrade_multiplier()):
@@ -494,16 +494,16 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 	if skills.has("chain") and _due("chain", (1.2 if is_evolved("chain") else 2.0) * cd):
 		_fire_chain(skill_level("chain"))
 	if skills.has("poison_bomb") and _due("poison_bomb", 4.0 * cd):
-		for i in (2 if is_evolved("poison_bomb") else 1):
+		for i in poison_bomb_count(skill_level("poison_bomb")):
 			_trigger_poison_bomb(skill_level("poison_bomb"))
 	if skills.has("blizzard") and not is_evolved("blizzard") and _due("blizzard", 3.0 * cd):
 		_trigger_blizzard(skill_level("blizzard"))
-	if skills.has("boomerang") and _due("boomerang", 2.2 * cd):
+	if skills.has("boomerang") and _due("boomerang", boomerang_interval(skill_level("boomerang")) * cd):
 		_fire_boomerang(skill_level("boomerang"))
 	if skills.has("slash") and _due("slash", 1.5 * cd):
 		_trigger_slash(skill_level("slash"))
 	if skills.has("meteor"):
-		if _due("meteor", 3.2 * cd):
+		if _due("meteor", meteor_interval(skill_level("meteor")) * cd):
 			_trigger_meteors(skill_level("meteor"))
 		if is_evolved("meteor"):
 			_cataclysm_clock += delta
@@ -528,6 +528,10 @@ func skill_level(id: String) -> int:
 func is_evolved(id: String) -> bool:
 	return evolved.has(id)
 
+## Tormenta de Filos: seconds between volleys (before Celeridad).
+const DAGGER_EVO_INTERVAL := 0.6
+## Tormenta de Filos: enemies each dagger goes through.
+const DAGGER_EVO_PIERCE := 3
 const DAGGER_SPEED := 640.0
 const DAGGER_LIFETIME := 0.6
 
@@ -560,7 +564,7 @@ func _fire_daggers(lvl: int) -> void:
 		dagger.speed = DAGGER_SPEED * proj_speed_multiplier()
 		dagger.damage = dagger_damage(lvl)
 		dagger.lifetime = DAGGER_LIFETIME
-		dagger.pierce = -1 if is_evolved("daggers") else (1 if lvl >= 4 else 0)
+		dagger.pierce = DAGGER_EVO_PIERCE if is_evolved("daggers") else (1 if lvl >= 4 else 0)
 		add_child(dagger)
 	SfxPlayer.play("combat/basic_projectile.wav")
 
@@ -581,6 +585,24 @@ func _tick_fire_aura(lvl: int, _delta: float) -> void:
 		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(player.global_position) < radius:
 			enemy.apply_burn(2.0 * duration_multiplier(), 2 + lvl)
 			_apply_damage(enemy, tick_damage)
+
+## Corona Solar: every CORONA_KILLS_PER_HEAL enemies that die inside the
+## aura heal half a heart (Vitalidad's evolution, like Soul Eater).
+const CORONA_KILLS_PER_HEAL := 25
+var _corona_kills := 0
+
+func _note_corona_kill(enemy: EmberfallEnemy) -> void:
+	if not is_evolved("fire") or not is_instance_valid(player):
+		return
+	if enemy.global_position.distance_to(player.global_position) >= fire_aura_radius():
+		return
+	_corona_kills += 1
+	if _corona_kills < CORONA_KILLS_PER_HEAL:
+		return
+	_corona_kills = 0
+	if player.hp < player.max_hp:
+		player.heal(1)
+		spawn_sparks(player.global_position + Vector2(0, -8), Color("ffd27a"), 8, 110.0)
 
 func fire_aura_radius() -> float:
 	return (FIRE_AURA_BASE_RADIUS + 18.0 + 6.0 * skill_level("fire")) * area_multiplier() * (1.4 if is_evolved("fire") else 1.0)
@@ -623,33 +645,105 @@ func _trigger_blizzard(lvl: int) -> void:
 	zone.game_ref = self
 	add_child(zone)
 
-## Frasco Tóxico: a flask visibly arcs from the player to a nearby point (see
-## EmberfallPoisonBombProjectile), then on landing leaves a pool that keeps
-## poisoning whatever stands in it until it dissipates.
+## Frasco Tóxico: a flask visibly arcs from the player onto a nearby enemy
+## (see EmberfallPoisonBombProjectile), splashes everything under it on
+## landing and leaves a pool that hurts and poisons whatever stands in it.
+## The poison lingers after leaving the pool and, from level 5, stacks.
+## Plaga Abisal: the pools chase enemies and anything that dies poisoned
+## leaves a small pool of its own (contagion).
+const POISON_SEPARATION := 110.0
+## Contagion pools alive at once, so a poisoned horde can't flood the floor.
+const CONTAGION_POOL_CAP := 6
+var _contagion_pools := 0
+
 func _trigger_poison_bomb(lvl: int) -> void:
-	var pos := player.global_position
 	var active_targets: Array[Vector2] = []
 	for child in get_children():
 		if child is EmberfallPoisonBombProjectile:
 			active_targets.append(child.destination)
 		elif child is EmberfallPoisonPool:
 			active_targets.append(child.global_position)
-	for attempt in 12:
-		var angle := randf_range(0.0, TAU)
-		pos = player.global_position + Vector2.from_angle(angle) * randf_range(60.0, 180.0)
-		var separated := true
+	var separated := func(at: Vector2) -> bool:
 		for target in active_targets:
-			if pos.distance_squared_to(target) < 110.0 * 110.0:
-				separated = false
-				break
-		if separated:
+			if at.distance_squared_to(target) < POISON_SEPARATION * POISON_SEPARATION:
+				return false
+		return true
+	# Prefer an enemy within throwing range that isn't already in a pool;
+	# otherwise any free spot nearby, as before.
+	var candidates: Array[Vector2] = []
+	for enemy in enemies:
+		if is_instance_valid(enemy) and not enemy.dead and is_on_screen(enemy.global_position) \
+				and enemy.global_position.distance_to(player.global_position) <= 220.0:
+			candidates.append(enemy.global_position)
+	candidates.shuffle()
+	var pos := Vector2.INF
+	for at in candidates:
+		if separated.call(at):
+			pos = at
 			break
+	if pos == Vector2.INF:
+		for attempt in 12:
+			pos = player.global_position + Vector2.from_angle(randf_range(0.0, TAU)) * randf_range(60.0, 180.0)
+			if separated.call(pos):
+				break
 	var thrown := preload("res://scripts/components/poison_bomb_projectile.gd").new()
 	thrown.launch(player.global_position, pos)
-	thrown.landed.connect(_spawn_poison_pool.bind(lvl))
+	thrown.landed.connect(_land_poison_bomb.bind(lvl))
 	add_child(thrown)
 	SfxPlayer.play("abilities/poison_bomb_throw.wav")
 
+## 1 flask, 2 from level 3.
+func poison_bomb_count(lvl: int) -> int:
+	return 1 + (1 if lvl >= 3 else 0)
+
+func poison_pool_radius(lvl: int) -> float:
+	return (55.0 + 4.0 * lvl) * (1.15 if lvl >= 2 else 1.0) * area_multiplier()
+
+func poison_pool_lifetime(lvl: int) -> float:
+	return (4.0 + 0.5 * lvl + (1.0 if lvl >= 4 else 0.0)) * duration_multiplier()
+
+## Both the direct hit every 0.5 s and the poison per second.
+func poison_pool_tick(lvl: int) -> int:
+	return int(round(1.0 + 0.6 * lvl))
+
+func poison_bomb_impact_damage(lvl: int) -> int:
+	return 12 + 4 * lvl
+
+func _land_poison_bomb(pos: Vector2, lvl: int) -> void:
+	var radius := poison_pool_radius(lvl)
+	damage_source = "poison_bomb"
+	for enemy in enemies.duplicate():
+		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(pos) < radius:
+			_apply_damage(enemy, poison_bomb_impact_damage(lvl), true, true, "poison_bomb")
+	_spawn_frasco_pool(pos, lvl, radius, poison_pool_lifetime(lvl), 45.0 if is_evolved("poison_bomb") else 0.0)
+
+## A Frasco Tóxico pool: direct damage every 0.5 s plus poison that lingers
+## 2 s after leaving it and stacks up to 3 times from level 5.
+func _spawn_frasco_pool(pos: Vector2, lvl: int, radius: float, life: float, chase: float) -> EmberfallPoisonPool:
+	SfxPlayer.play("abilities/poison_bomb_impact.wav")
+	var pool := preload("res://scripts/components/poison_pool.gd").new()
+	pool.position = pos
+	pool.radius = radius
+	pool.tick_damage = poison_pool_tick(lvl)
+	pool.direct_damage = poison_pool_tick(lvl)
+	pool.poison_duration = 2.0 * duration_multiplier()
+	pool.stack_cap = 2 if lvl >= 5 else 1
+	pool.lifetime = life
+	pool.chase_speed = chase
+	pool.game_ref = self
+	add_child(pool)
+	return pool
+
+## Plaga Abisal's contagion: called for every enemy that dies poisoned.
+func _spread_contagion(at: Vector2) -> void:
+	if not is_evolved("poison_bomb") or _contagion_pools >= CONTAGION_POOL_CAP:
+		return
+	var lvl := skill_level("poison_bomb")
+	var pool := _spawn_frasco_pool(at, lvl, poison_pool_radius(lvl) * 0.6, 2.5 * duration_multiplier(), 0.0)
+	_contagion_pools += 1
+	pool.tree_exiting.connect(func(): _contagion_pools -= 1)
+
+## Peste Negra's pools (arma variante_03): plain poison, no splash.
 func _spawn_poison_pool(pos: Vector2, lvl: int) -> void:
 	SfxPlayer.play("abilities/poison_bomb_impact.wav")
 	var pool := preload("res://scripts/components/poison_pool.gd").new()
@@ -664,17 +758,25 @@ func _spawn_poison_pool(pos: Vector2, lvl: int) -> void:
 ## Hacha Bumerán: thrown at the nearest enemy (or ahead, if none), flies out
 ## and comes back to the player, hitting on both legs. Torbellino de Acero
 ## swaps that for a widening spiral around the player.
+## Levels: 2 bigger axes that fly farther, 3 a second axe, 4 shorter
+## cooldown, 5 +30% damage. Torbellino de Acero adds a third axe.
+func boomerang_interval(lvl: int) -> float:
+	return 1.7 if lvl >= 4 else 2.2
+
+func boomerang_size(lvl: int) -> float:
+	return 1.25 if lvl >= 2 else 1.0
+
 func _fire_boomerang(lvl: int) -> void:
-	var count := 1 + (1 if lvl >= 3 else 0) + (1 if lvl >= 5 else 0) + amount_bonus()
+	var count := 1 + (1 if lvl >= 3 else 0) + (1 if is_evolved("boomerang") else 0) + amount_bonus()
 	var target: EmberfallEnemy = nearest_from(enemies, player.global_position, 400.0)
 	var aim := player.global_position.direction_to(target.global_position) if target else player.facing_direction
 	for i in count:
 		var axe := _make_skill_projectile(SkillProjectileScript.Style.AXE, "boomerang")
 		axe.direction = aim.rotated(TAU * float(i) / float(count))
-		axe.damage = 16 + 6 * lvl
+		axe.damage = int(round((14 + 5 * lvl) * (1.3 if lvl >= 5 else 1.0)))
 		axe.pierce = -1
-		axe.hit_radius = 20.0 * area_multiplier()
-		axe.visual_scale = area_multiplier()
+		axe.hit_radius = 20.0 * area_multiplier() * boomerang_size(lvl)
+		axe.visual_scale = area_multiplier() * boomerang_size(lvl)
 		if is_evolved("boomerang"):
 			axe.mode = SkillProjectileScript.Mode.SPIRAL
 			axe.speed = 300.0 * proj_speed_multiplier()
@@ -683,7 +785,7 @@ func _fire_boomerang(lvl: int) -> void:
 		else:
 			axe.mode = SkillProjectileScript.Mode.BOOMERANG
 			axe.speed = 380.0 * proj_speed_multiplier()
-			axe.out_distance = 220.0 * area_multiplier()
+			axe.out_distance = 220.0 * area_multiplier() * boomerang_size(lvl)
 			axe.return_target = player
 			axe.lifetime = 4.0
 		add_child(axe)
@@ -726,10 +828,18 @@ const METEOR_BASE_RADIUS := 48.0
 
 ## Lluvia de Meteoros: lands on enemies near the player when there are any,
 ## otherwise anywhere close by, always with a visible marker first.
+## Levels: 2 bigger craters, 3 a second meteor, 4 shorter cooldown, 5 a
+## third meteor.
+func meteor_interval(lvl: int) -> float:
+	return 2.8 if lvl >= 4 else 3.2
+
+func meteor_radius(lvl: int) -> float:
+	return (METEOR_BASE_RADIUS + 4.0 * lvl) * (1.2 if lvl >= 2 else 1.0) * area_multiplier()
+
 func _trigger_meteors(lvl: int) -> void:
 	var count := 1 + (lvl - 1) / 2 + amount_bonus()
 	for i in count:
-		_spawn_meteor(_meteor_target(), (METEOR_BASE_RADIUS + 4.0 * lvl) * area_multiplier(), 28 + 10 * lvl, 0.7)
+		_spawn_meteor(_meteor_target(), meteor_radius(lvl), 28 + 10 * lvl, 0.7)
 
 func _meteor_target() -> Vector2:
 	var nearby := enemies.filter(func(e): return is_instance_valid(e) and not e.dead and e.global_position.distance_to(player.global_position) < 320.0)
@@ -862,7 +972,9 @@ func _refresh_powers() -> void:
 			SfxPlayer.play("abilities/orbital.wav", false)
 		var orbital_level := skill_level("orbital")
 		_orbital_wave.moon_count = EmberfallOrbitalWave.MAX_MOONS if is_evolved("orbital") else orbital_level + 1 + amount_bonus()
-		_orbital_wave.damage = int((6 + orbital_level * 3) * (1.5 if is_evolved("orbital") else 1.0))
+		# Eclipse Eterno doubles the moons and pairs with Fuerza (+50% damage at
+		# max), so each moon hits for 70%.
+		_orbital_wave.damage = int(round((6 + orbital_level * 3) * (0.7 if is_evolved("orbital") else 1.0)))
 		_orbital_wave.radius_scale = area_multiplier()
 		_orbital_wave.knockback_force = 260.0 if is_evolved("orbital") else 0.0
 		_orbital_wave.evolved = is_evolved("orbital")
@@ -878,7 +990,7 @@ func _refresh_powers() -> void:
 		_perpetual_winter = preload("res://scripts/components/frost_zone.gd").new()
 		_perpetual_winter.radius = (70.0 + 6.0 * skill_level("blizzard")) * 1.3 * area_multiplier()
 		_perpetual_winter.tick_damage = 8 + 3 * skill_level("blizzard")
-		_perpetual_winter.freeze_duration = 1.2
+		_perpetual_winter.freeze_duration = 1.2 * duration_multiplier()
 		_perpetual_winter.lifetime = INF
 		_perpetual_winter.game_ref = self
 		_perpetual_winter.evolved = true
@@ -905,7 +1017,10 @@ func _refresh_powers() -> void:
 			_familiars[i].slot_count = _familiars.size()
 			_familiars[i].damage = 8 + 4 * familiar_level
 			_familiars[i].evolved = is_evolved("familiar")
-			_familiars[i].fire_interval = (0.6 if is_evolved("familiar") else 1.2) * attack_speed_multiplier()
+			# Levels: 2 shots pierce one enemy, 3 a second spirit, 4 they shoot
+			# 25% faster, 5 a third spirit.
+			_familiars[i].pierce = 1 if familiar_level >= 2 else 0
+			_familiars[i].fire_interval = (0.6 if is_evolved("familiar") else (0.9 if familiar_level >= 4 else 1.2)) * attack_speed_multiplier()
 
 # --- Shared combat helpers ---------------------------------------------------
 
@@ -1833,8 +1948,10 @@ func _apply_hero_guaranteed_status(enemy: EmberfallEnemy, hero_data: CharacterDa
 ## victory once the stage boss falls.
 func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 	kills += 1
+	_note_corona_kill(enemy)
 	if enemy.poison_timer > 0.0:
 		_poison_kills += 1
+		_spread_contagion(enemy.global_position)
 	if enemy.elite_tier > 0:
 		_elite_kills += 1
 	var bestiary_key := BestiaryCatalog.key_for(enemy)

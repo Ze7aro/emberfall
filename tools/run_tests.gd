@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs"]:
 		_current = test
 		call("_test_" + test)
 	print("")
@@ -522,3 +522,125 @@ func _test_campaign_save_progress() -> void:
 	_expect(not _state.are_dungeons_unlocked(), "las mazmorras siguen cerradas antes del fin del capítulo 3")
 	_state.load_data({"highest_stage_cleared": 9})
 	_expect(_state.are_dungeons_unlocked(), "las mazmorras se abren al terminar el capítulo 3")
+
+## Frasco Tóxico: the splash, pool and stacking poison; Peste Negra's pools
+## stay plain; Plaga Abisal's contagion respects its cap.
+func _test_frasco_toxico() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var far := Vector2(900, 900)
+	var make_target := func() -> Node:
+		var enemy: Node = world._spawn_enemy_at(far, 0)
+		enemy.max_hp = 100000
+		enemy.hp = 100000
+		enemy.move_speed = 0.0
+		return enemy
+	# Stacking poison: re-poisoned between ticks it doubles, up to the cap.
+	var stacked: Node = make_target.call()
+	stacked.apply_poison(3.0, 5, 2)
+	stacked._tick_status(1.0)
+	_expect(stacked.hp == 100000 - 5, "el primer tick de veneno hace su daño base")
+	stacked.apply_poison(3.0, 5, 2)
+	stacked._tick_status(1.0)
+	_expect(stacked.hp == 100000 - 15, "renovado, el veneno se acumula ×2")
+	stacked.apply_poison(3.0, 5, 2)
+	stacked._tick_status(1.0)
+	_expect(stacked.hp == 100000 - 25, "no pasa del tope de acumulación")
+	var plain: Node = make_target.call()
+	plain.apply_poison(3.0, 5)
+	plain._tick_status(1.0)
+	plain.apply_poison(3.0, 5)
+	plain._tick_status(1.0)
+	_expect(plain.hp == 100000 - 10, "el veneno común no se acumula")
+	# Old saves have no stack fields.
+	var old_save: Dictionary = plain.to_snapshot()
+	old_save["poison"] = [2.0, 0.5, 4]
+	plain.apply_snapshot(old_save)
+	_expect(plain.poison_stacks == 1 and plain.poison_stack_cap == 1, "un guardado sin acumulación carga con 1")
+	var round_trip: Dictionary = stacked.to_snapshot()
+	plain.apply_snapshot(_through_json({"e": round_trip})["e"])
+	_expect(plain.poison_stacks == 2 and plain.poison_stack_cap == 2, "la acumulación se guarda y se restaura")
+	# The splash and the pool.
+	world.skills["poison_bomb"] = 5
+	var splashed: Node = make_target.call()
+	world._land_poison_bomb(far, 5)
+	_expect(splashed.hp < 100000, "el frasco salpica al caer")
+	var pools := world.get_children().filter(_is_pool)
+	_expect(pools.size() == 1 and pools[0].direct_damage > 0 and pools[0].stack_cap == 2, "el charco del frasco daña y acumula a nivel 5")
+	world._spawn_poison_pool(far + Vector2(300, 0), 3)
+	var weapon_pool: Node = world.get_children().filter(_is_pool).back()
+	_expect(weapon_pool.direct_damage == 0 and weapon_pool.stack_cap == 1, "los charcos de Peste Negra no cambian")
+	# Contagion only once evolved, capped.
+	world._spread_contagion(far)
+	_expect(world._contagion_pools == 0, "sin evolución no hay contagio")
+	world.evolved.append("poison_bomb")
+	for i in 10:
+		world._spread_contagion(far + Vector2(0, 20 * i))
+	_expect(world._contagion_pools == world.CONTAGION_POOL_CAP, "el contagio respeta el tope de charcos")
+	_drop_world(world)
+	_reset_run_state()
+
+func _is_pool(node: Node) -> bool:
+	return node.get_script() != null and str(node.get_script().resource_path).ends_with("poison_pool.gd")
+
+## Eclipse Eterno: a second layer with as many moons, on a wider orbit,
+## turning the other way.
+func _test_eclipse_eterno() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world.skills["orbital"] = 5
+	world._refresh_powers()
+	var wave: Node = world._orbital_wave
+	_expect(wave._moons.size() == 6, "nivel 5: una capa de 6 lunas")
+	world.evolved.append("orbital")
+	world._refresh_powers()
+	_expect(wave._moons.size() == 12, "evolucionada: dos capas de 6 lunas")
+	var inner_before: Vector2 = wave.moon_offset(0)
+	var outer_before: Vector2 = wave.moon_offset(6)
+	_expect(outer_before.length() > inner_before.length() * 1.3, "la segunda capa gira más lejos")
+	wave._orbit_time += 0.1
+	var inner_turn := inner_before.angle_to(wave.moon_offset(0))
+	var outer_turn := outer_before.angle_to(wave.moon_offset(6))
+	_expect(signf(inner_turn) == -signf(outer_turn) and inner_turn != 0.0, "las capas giran en sentidos opuestos")
+	world._refresh_powers()
+	_expect(wave._moons.size() == 12, "elegir otra mejora no rehace las lunas de más")
+	_drop_world(world)
+	_reset_run_state()
+
+## Evolution partners, Corona Solar's healing, the reworked levels and the
+## glacier snow.
+func _test_evolution_pairs() -> void:
+	var catalog: GDScript = load("res://scripts/data/ability_catalog.gd")
+	_expect(catalog.evolution_partner("orbital") == "might", "Eclipse Eterno evoluciona con Fuerza")
+	_expect(catalog.evolution_partner("blizzard") == "duration", "Invierno Perpetuo evoluciona con Duración")
+	_expect(catalog.evolution_partner("boomerang") == "armor", "Torbellino de Acero evoluciona con Armadura")
+	var used := {}
+	for id in catalog.ACTIVES:
+		var partner: String = catalog.evolution_partner(id)
+		_expect(not used.has(partner), "%s no comparte pasiva de evolución (%s)" % [id, partner])
+		used[partner] = true
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world.skills["fire"] = 5
+	world.evolved.append("fire")
+	world._refresh_powers()
+	world.player.hp = 1
+	var near: Node = world._spawn_enemy_at(world.player.global_position + Vector2(30, 0), 0)
+	for i in world.CORONA_KILLS_PER_HEAL - 1:
+		world._note_corona_kill(near)
+	_expect(world.player.hp == 1, "Corona Solar no cura antes de tiempo")
+	world._note_corona_kill(near)
+	_expect(world.player.hp == 2, "Corona Solar cura medio corazón cada %d muertes" % world.CORONA_KILLS_PER_HEAL)
+	var far: Node = world._spawn_enemy_at(world.player.global_position + Vector2(900, 0), 0)
+	for i in world.CORONA_KILLS_PER_HEAL:
+		world._note_corona_kill(far)
+	_expect(world.player.hp == 2, "las muertes fuera de la corona no curan")
+	_expect(world.boomerang_interval(4) < world.boomerang_interval(3) and world.boomerang_size(2) > world.boomerang_size(1), "los niveles 2 y 4 de la hacha suman algo")
+	_expect(world.meteor_interval(4) < world.meteor_interval(3) and world.meteor_radius(2) > world.meteor_radius(1) * 1.1, "los niveles 2 y 4 de los meteoros suman algo")
+	_drop_world(world)
+	_reset_run_state()
+	for chapter in range(1, ChapterCatalog.CHAPTER_COUNT + 1):
+		_expect((ChapterCatalog.weather(chapter) == "snow") == (chapter >= 4), "nieve solo en el glaciar (capítulo %d)" % chapter)

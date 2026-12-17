@@ -24,11 +24,21 @@ extends SceneTree
 
 const STAGE_ONE := {"id": &"stage_01", "type": "stage", "index": 1, "name": "MEDICIÓN", "chapter": 1, "level": 1, "gold_reward": 0, "gems_reward": 0}
 
-## Configuraciones por habilidad: niveles 1, 3 y 5, y la evolución con su
-## pasiva al máximo (es lo que exige el juego para evolucionar).
+## Configuraciones por habilidad: niveles 1 a 5, y la evolución con su
+## pasiva al máximo (es lo que exige el juego para evolucionar). `sources`
+## suma además el daño de estados que la habilidad aplica (veneno, quemadura).
 const SKILLS := {
 	"daggers": {"passive": "haste"},
 	"shard": {"passive": "proj_speed"},
+	"poison_bomb": {"passive": "area", "sources": ["poison"]},
+	"slash": {"passive": "crit"},
+	"chain": {"passive": "amount"},
+	"orbital": {"passive": "might"},
+	"boomerang": {"passive": "armor"},
+	"meteor": {"passive": "cooldown"},
+	"familiar": {"passive": "magnet"},
+	"fire": {"passive": "vitality", "sources": ["burn"]},
+	"blizzard": {"passive": "duration"},
 }
 
 const SCENARIOS := [
@@ -99,7 +109,8 @@ func _measure(id: String, config: String, scenario: Dictionary) -> Dictionary:
 	world.passives = {}
 	world.evolved.clear()
 	if config == "EVO":
-		world.passives[SKILLS[id].passive] = 5
+		var passive: String = SKILLS[id].passive
+		world.passives[passive] = load("res://scripts/data/ability_catalog.gd").passive_max_level(passive)
 		world.evolved.append(id)
 	world.skill_timers = {}
 	world._refresh_powers()
@@ -136,7 +147,7 @@ func _measure(id: String, config: String, scenario: Dictionary) -> Dictionary:
 				alive += 1
 		max_projectiles = maxi(max_projectiles, alive)
 	var result := {
-		"damage": int(world.damage_by_source.get(id, 0)),
+		"damage": _skill_damage(world, id),
 		"kills": int(world.kills),
 		"max_projectiles": max_projectiles,
 	}
@@ -147,6 +158,12 @@ func _measure(id: String, config: String, scenario: Dictionary) -> Dictionary:
 	_state.current_stage_context = {}
 	_state.screen = "menu"
 	return result
+
+func _skill_damage(world: Node, id: String) -> int:
+	var total := int(world.damage_by_source.get(id, 0))
+	for source in SKILLS[id].get("sources", []):
+		total += int(world.damage_by_source.get(source, 0))
+	return total
 
 func _clear_drops(world: Node) -> void:
 	for orb in world.orbs:

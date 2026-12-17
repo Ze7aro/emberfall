@@ -16,6 +16,8 @@ var slot := 0
 var slot_count := 1
 var damage := 10
 var fire_interval := 1.2
+## Enemies each shot goes through (level 2 on).
+var pierce := 0
 var _clock := 0.0
 var _time := 0.0
 var _shot_flash := 0.0
@@ -50,6 +52,7 @@ func _fire(target: EmberfallEnemy) -> void:
 	bolt.speed = 420.0 * game_ref.proj_speed_multiplier()
 	bolt.damage = damage
 	bolt.lifetime = 0.9
+	bolt.pierce = pierce
 	bolt.source_id = "familiar"
 	bolt.evolved = game_ref.is_evolved("familiar")
 	game_ref.add_child(bolt)

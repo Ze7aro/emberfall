@@ -38,17 +38,17 @@ El conjunto de arquetipos que se repite en todos ellos es: proyectil dirigido, p
 
 | # | Nombre | Arquetipo (equivalente en el género) | Comportamiento | Mejora por nivel | Evolución (+ pasiva) |
 |---|---|---|---|---|---|
-| 1 | **Dagas Rúnicas** | Direccional (Knife) | Ráfaga rápida, cada daga a un enemigo distinto | +1 daga (niv. 2 y 4), +daño; perforan 1 desde niv. 4 | **Tormenta de Filos** (+ Celeridad): sin enfriamiento y perforan |
-| 2 | **Lunas Orbitales** *(ya existe)* | Orbital (King Bible) | Lunas que giran a tu alrededor | +1 luna, +radio | **Eclipse Eterno** (+ Duración): giran siempre y empujan a los enemigos |
-| 3 | **Aura Ígnea** *(Fuego Constante)* | Aura (Garlic/Radiant) | Daño continuo cerca tuyo y quemadura | +radio, +daño | **Corona Solar** (+ Vitalidad): aura más grande y fuerte, quema en una zona más amplia |
+| 1 | **Dagas Rúnicas** | Direccional (Knife) | Ráfaga rápida, cada daga a un enemigo distinto | +1 daga (niv. 2 y 4), +daño; perforan 1 desde niv. 4 | **Tormenta de Filos** (+ Celeridad): +1 daga, ráfaga cada 0,6 s, cada daga atraviesa 3 enemigos |
+| 2 | **Lunas Orbitales** *(ya existe)* | Orbital (King Bible) | Lunas que giran a tu alrededor | +1 luna, +radio | **Eclipse Eterno** (+ Fuerza): una segunda capa con la misma cantidad de lunas gira al revés en una órbita 1,6 veces más grande; todas empujan y cada luna pega el 70 % (son el doble y Fuerza las potencia) |
+| 3 | **Aura Ígnea** *(Fuego Constante)* | Aura (Garlic/Radiant) | Daño continuo cerca tuyo y quemadura | +radio, +daño | **Corona Solar** (+ Vitalidad): aura más grande y fuerte; cada 25 enemigos que mueren dentro curan medio corazón |
 | 4 | **Cadena Eléctrica** *(ya existe)* | Cadena | Rayo que salta entre enemigos y electrocuta | +1 salto | **Tormenta Viva** (+ Amplitud): saltos ilimitados en el radio |
-| 5 | **Frasco Tóxico** *(Bomba Venenosa)* | Zona (Santa Water) | Charco venenoso | +tamaño, +duración | **Plaga Abisal** (+ Área): los charcos persiguen a los enemigos |
-| 6 | **Ventisca** *(ya existe)* | Zona de control | Zona que ralentiza y congela | +radio | **Invierno Perpetuo** (+ Armadura): sigue al jugador y congela por completo |
-| 7 | **Hacha Bumerán** | Bumerán (Cross/Axe) | Va y vuelve atravesando | +1 hacha | **Torbellino de Acero** (+ Fuerza): las hachas giran en espiral |
+| 5 | **Frasco Tóxico** *(Bomba Venenosa)* | Zona (Santa Water / Molotov) | Frasco a un enemigo: salpica y deja un charco que daña y envenena (el veneno dura 2 s al salir) | Nv2 +15 % tamaño, Nv3 segundo frasco, Nv4 +1 s de duración, Nv5 el veneno se acumula ×2 | **Plaga Abisal** (+ Área): los charcos persiguen a los enemigos y quien muere envenenado deja un charco chico (máx. 6) |
+| 6 | **Ventisca** *(ya existe)* | Zona de control | Zona que ralentiza y congela | +radio | **Invierno Perpetuo** (+ Duración): sigue al jugador; la ralentización dura 1,2 s y crece con Duración |
+| 7 | **Hacha Bumerán** | Bumerán (Cross/Axe) | Va y vuelve atravesando | Nv2 hachas +25 % de tamaño y alcance, Nv3 segunda hacha, Nv4 enfriamiento 2,2 → 1,7 s, Nv5 +30 % de daño | **Torbellino de Acero** (+ Armadura): +1 hacha; giran en espiral a tu alrededor |
 | 8 | **Tajo Sombrío** | Barrido (Whip) | Corte horizontal a ambos lados | +ancho, +daño | **Guadaña del Vacío** (+ Crítico): las bajas por crítico explotan |
-| 9 | **Lluvia de Meteoros** | Impacto aleatorio (Meteor Strike) | Meteoros marcados en el suelo, daño en área | +1 meteoro | **Cataclismo** (+ Enfriamiento): un meteoro gigante cada 10 s |
+| 9 | **Lluvia de Meteoros** | Impacto aleatorio (Meteor Strike) | Meteoros marcados en el suelo, daño en área | Nv2 +20 % de radio, Nv3 segundo meteoro, Nv4 enfriamiento 3,2 → 2,8 s, Nv5 tercer meteoro | **Cataclismo** (+ Enfriamiento): un meteoro gigante cada 10 s |
 | 10 | **Esquirla Errante** | Rebote (Runetracer) | Proyectil que rebota en los bordes de la pantalla; muere en el borde tras su último rebote | +rebotes, +daño, +8 % velocidad | **Prisma Infinito** (+ Velocidad de proyectil): +1 esquirla y se divide en 3 al rebotar |
-| 11 | **Familiar Espectral** | Invocación | Espíritu que dispara a su objetivo | +1 familiar | **Legión Espectral** (+ Magnetismo): +2 familiares, disparan el doble y +60 px de recolección |
+| 11 | **Familiar Espectral** | Invocación | Espíritu que dispara a su objetivo | Nv2 los disparos atraviesan 1 enemigo, Nv3 segundo familiar, Nv4 disparan 25 % más rápido, Nv5 tercer familiar | **Legión Espectral** (+ Magnetismo): +2 familiares, disparan el doble y +60 px de recolección |
 | 12 | **Égida Rúnica** | Defensa | Escudo que bloquea un golpe cada X s | -enfriamiento | **Bastión** (+ Regeneración): al romperse lanza una nova que empuja |
 
 La Explosión de Área actual pasa a ser la nova de Égida/Bastión y el estallido de Cataclismo. Así se conserva su arte (`explosion_area`).
@@ -59,14 +59,14 @@ Todas tienen ya un icono en `assets/mejoras/`, salvo Armadura.
 
 | Pasiva | Efecto por nivel | Icono existente | Evoluciona a |
 |---|---|---|---|
-| Fuerza | +10 % de daño | `daño.png` | Hacha Bumerán |
+| Fuerza | +10 % de daño | `daño.png` | Lunas |
 | Vitalidad | +1 corazón | `corazon_extra.png` | Aura Ígnea |
 | Regeneración | +0,03 medio corazón/s | `corazon_extra_II.png` | Égida |
-| Armadura | +8 % de probabilidad de bloquear un golpe | **falta** | Ventisca |
+| Armadura | +8 % de probabilidad de bloquear un golpe | **falta** | Hacha Bumerán |
 | Celeridad | +8 % de velocidad de ataque | `velocidad_de_ataque.png` | Dagas |
 | Enfriamiento | -8 % de reutilización | `cooldown.png` | Meteoros |
 | Área | +10 % de tamaño | `area.png` | Frasco Tóxico |
-| Duración | +15 % de duración | `duracion.png` | Lunas |
+| Duración | +15 % de duración | `duracion.png` | Ventisca |
 | Amplitud (Cantidad) | +1 proyectil | `proyectiles.png` | Cadena |
 | Velocidad de proyectil | +15 % | `velocidad_de_proyectil.png` | Esquirla |
 | Crítico | +8 % de probabilidad y +20 % de daño | `probabilidad_de_critico.png` | Tajo |

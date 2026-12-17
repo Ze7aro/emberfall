@@ -26,6 +26,11 @@ const CONTACT_RANGE := 48.0 # matches the distance check in _check_contact
 var poison_timer := 0.0
 var poison_tick_clock := 0.0
 var poison_damage := 0
+## Frasco Tóxico nivel 5: each poison tick while the enemy is still being
+## re-poisoned adds a stack (up to the cap), and each stack multiplies the tick.
+var poison_stacks := 1
+var poison_stack_cap := 1
+var _poison_refreshed := false
 var burn_timer := 0.0
 var burn_tick_clock := 0.0
 var burn_damage := 0
@@ -148,7 +153,7 @@ func to_snapshot() -> Dictionary:
 	return {
 		"pos": [global_position.x, global_position.y], "arch": archetype, "elite": elite_tier, "boss": is_boss,
 		"hp": hp, "max_hp": max_hp, "speed": move_speed, "contact": contact_damage, "xp": xp_value, "gold": gold_value,
-		"hit_clock": hit_clock, "poison": [poison_timer, poison_tick_clock, poison_damage],
+		"hit_clock": hit_clock, "poison": [poison_timer, poison_tick_clock, poison_damage, poison_stacks, poison_stack_cap],
 		"burn": [burn_timer, burn_tick_clock, burn_damage], "freeze": freeze_timer, "frozen_once": _was_frozen,
 		"shock": shock_timer, "shoot": _shoot_clock,
 		"charge": [_charge_clock, _charging, _charger_elapsed, _charger_direction.x, _charger_direction.y],
@@ -164,8 +169,11 @@ func apply_snapshot(data: Dictionary) -> void:
 	xp_value = maxi(0, RunSnapshot.i(data.get("xp"), xp_value))
 	gold_value = maxi(0, RunSnapshot.i(data.get("gold"), gold_value))
 	hit_clock = maxf(0.0, RunSnapshot.f(data.get("hit_clock"), 0.0))
-	var poison := RunSnapshot.arr(data.get("poison"), 3)
+	var poison := RunSnapshot.arr(data.get("poison"), 5)
 	poison_timer = maxf(0.0, RunSnapshot.f(poison[0], 0.0)); poison_tick_clock = RunSnapshot.f(poison[1], 0.0); poison_damage = maxi(0, RunSnapshot.i(poison[2], 0))
+	# Saves from before stacking have no [3]/[4]: one stack, cap 1.
+	poison_stack_cap = clampi(RunSnapshot.i(poison[4], 1), 1, 5)
+	poison_stacks = clampi(RunSnapshot.i(poison[3], 1), 1, poison_stack_cap)
 	var burn := RunSnapshot.arr(data.get("burn"), 3)
 	burn_timer = maxf(0.0, RunSnapshot.f(burn[0], 0.0)); burn_tick_clock = RunSnapshot.f(burn[1], 0.0); burn_damage = maxi(0, RunSnapshot.i(burn[2], 0))
 	freeze_timer = maxf(0.0, RunSnapshot.f(data.get("freeze"), 0.0))
@@ -179,9 +187,14 @@ func apply_snapshot(data: Dictionary) -> void:
 	_charger_elapsed = RunSnapshot.f(charge[2], 0.0)
 	_charger_direction = Vector2(RunSnapshot.f(charge[3], 1.0), RunSnapshot.f(charge[4], 0.0))
 
-func apply_poison(duration: float, damage_per_tick: int) -> void:
+func apply_poison(duration: float, damage_per_tick: int, stack_cap: int = 1) -> void:
+	if poison_timer <= 0.0:
+		poison_stacks = 1
+		poison_stack_cap = 1
 	poison_timer = maxf(poison_timer, duration)
 	poison_damage = maxi(poison_damage, damage_per_tick)
+	poison_stack_cap = maxi(poison_stack_cap, stack_cap)
+	_poison_refreshed = true
 
 func apply_burn(duration: float, damage_per_tick: int) -> void:
 	burn_timer = maxf(burn_timer, duration)
@@ -312,7 +325,10 @@ func _tick_status(delta: float) -> void:
 		poison_tick_clock -= delta
 		if poison_tick_clock <= 0.0:
 			poison_tick_clock = 1.0
-			_status_damage(poison_damage, "status/poison_tick.wav", "poison")
+			_status_damage(poison_damage * poison_stacks, "status/poison_tick.wav", "poison")
+			if _poison_refreshed and poison_stacks < poison_stack_cap:
+				poison_stacks += 1
+			_poison_refreshed = false
 	if burn_timer > 0.0:
 		burn_timer -= delta
 		burn_tick_clock -= delta
