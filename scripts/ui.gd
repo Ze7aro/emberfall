@@ -109,6 +109,25 @@ func setup(owner: Node) -> void:
 	pause_button.pressed.connect(_toggle_pause)
 	add_child(pause_button)
 
+	# Testing aid, editor/debug builds only (never in an exported release).
+	if OS.is_debug_build():
+		var debug_column := VBoxContainer.new()
+		debug_column.anchor_left = 1.0; debug_column.anchor_right = 1.0
+		debug_column.offset_left = -76; debug_column.offset_right = -16
+		debug_column.offset_top = top + XP_BAR_HEIGHT + 90
+		debug_column.add_theme_constant_override("separation", 4)
+		add_child(debug_column)
+		for entry in [["ACTIVA", "active"], ["PASIVA", "passive"], ["NV PJ", "hero_level"], ["CAMBIAR", "swap"]]:
+			var debug_button := Button.new()
+			debug_button.text = str(entry[0])
+			debug_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			debug_button.focus_mode = Control.FOCUS_NONE
+			debug_button.add_theme_font_size_override("font_size", 10)
+			debug_button.custom_minimum_size = Vector2(60, 26)
+			var action := str(entry[1])
+			debug_button.pressed.connect(func(): world.debug_action(action))
+			debug_column.add_child(debug_button)
+
 	_announce_label = Label.new()
 	_announce_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_announce_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

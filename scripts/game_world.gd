@@ -401,6 +401,7 @@ static func make_light(radius: float, color: Color, energy: float) -> PointLight
 ## level 1; everything else comes from level-ups.
 func _grant_hero_weapon() -> void:
 	skills[own_weapon_id()] = 1
+	_debug_order.append(own_weapon_id())
 	_refresh_powers()
 
 func own_weapon_id() -> String:
@@ -1342,64 +1343,140 @@ func debug_action(action: String) -> void:
 		"drops":
 			for i in 3:
 				spawn_pickup(player.position + Vector2.from_angle(TAU * i / 3.0) * 90.0, [EmberfallPickup.Kind.POTION, EmberfallPickup.Kind.MAGNET, EmberfallPickup.Kind.BOMB][i])
-		"ability_next":
-			_debug_show_ability(1)
-		"ability_up":
-			_debug_level_up_ability()
+		"active":
+			_debug_grow("active")
+		"passive":
+			_debug_grow("passive")
+		"hero_level":
+			add_xp(maxi(1, xp_needed - xp))
+		"swap":
+			_debug_swap_next()
 
-## Debug: the active being previewed by HAB / NV+.
-var _debug_ability_index := -1
+## Debug: owned abilities in the order they were picked, for CAMBIAR. Kept
+## outside the run snapshot; _debug_sync_order() rebuilds it after a resume.
+var _debug_order: Array[String] = []
+## Debug: next position in _debug_order that CAMBIAR swaps.
+var _debug_swap_cursor := 0
 
-## Swaps every active for the next one in the catalog at level 1, so each
-## ability can be looked at alone.
-func _debug_show_ability(step: int) -> void:
-	var ids: Array = AbilityCatalog.ACTIVES.keys()
-	_debug_ability_index = posmod(_debug_ability_index + step, ids.size())
-	_debug_clear_actives()
-	var id := str(ids[_debug_ability_index])
-	skills[id] = 1
-	_refresh_powers()
-	announced.emit("PRUEBA: %s NV. 1" % AbilityCatalog.display_name(id), GOLD)
-
-## Debug: level the previewed active, then its paired passive, then evolve.
-func _debug_level_up_ability() -> void:
-	if _debug_ability_index < 0:
-		_debug_show_ability(1)
+## Debug ACTIVA / PASIVA: add the next unowned ability of that kind at level 1;
+## with every slot full, level the first one below max, and once all are
+## maxed evolve the first active that can.
+func _debug_grow(kind: String) -> void:
+	var is_active_kind := kind == "active"
+	var owned: Dictionary = skills if is_active_kind else passives
+	var slots := AbilityCatalog.ACTIVE_SLOTS if is_active_kind else AbilityCatalog.PASSIVE_SLOTS
+	var catalog: Array = AbilityCatalog.ACTIVES.keys() if is_active_kind else AbilityCatalog.PASSIVES.keys()
+	var target := ""
+	if owned.size() < slots:
+		for id: String in catalog:
+			if not owned.has(id):
+				target = id
+				break
+	if target.is_empty():
+		for id: String in owned:
+			var max_level := AbilityCatalog.MAX_LEVEL if is_active_kind else AbilityCatalog.passive_max_level(id)
+			if ability_level(id) < max_level:
+				target = id
+				break
+	if target.is_empty():
+		if is_active_kind:
+			for id: String in skills:
+				if can_evolve(id):
+					_apply_evolution(id)
+					_refresh_powers()
+					return
+		announced.emit("PRUEBA: todo al máximo", GOLD)
 		return
-	var id := str(AbilityCatalog.ACTIVES.keys()[_debug_ability_index])
-	if not skills.has(id):
-		return
-	if skill_level(id) < AbilityCatalog.MAX_LEVEL:
-		skills[id] = skill_level(id) + 1
-		announced.emit("PRUEBA: %s NV. %d" % [AbilityCatalog.display_name(id), skill_level(id)], GOLD)
-	elif not is_evolved(id):
-		var partner := AbilityCatalog.evolution_partner(id)
-		if passive_level(partner) < AbilityCatalog.passive_max_level(partner):
-			passives[partner] = passive_level(partner) + 1
-			announced.emit("PRUEBA: %s NV. %d" % [AbilityCatalog.display_name(partner), passive_level(partner)], GOLD)
-		else:
-			_apply_evolution(id)
+	_apply_upgrade(target)
 	_refresh_powers()
+	announced.emit("PRUEBA: %s NV. %d" % [AbilityCatalog.display_name(target), ability_level(target)], GOLD)
 
-func _debug_clear_actives() -> void:
-	for id in skills.keys():
-		skill_timers.erase(id)
-	skills.clear()
-	evolved.clear()
-	aegis_charges = 0
-	for node: Node in [_orbital_wave, _fire_aura, _perpetual_winter, _aegis_bubble]:
-		if is_instance_valid(node):
-			node.queue_free()
+## Drops abilities no longer owned and appends owned ones the list missed
+## (a resumed run), so _debug_order always mirrors the current build.
+func _debug_sync_order() -> void:
+	var owned: Array[String] = []
+	for id: String in skills:
+		owned.append(id)
+	for id: String in passives:
+		owned.append(id)
+	_debug_order = _debug_order.filter(func(id: String) -> bool: return id in owned)
+	for id in owned:
+		if id not in _debug_order:
+			_debug_order.append(id)
+
+## Debug CAMBIAR: replace the next owned ability (pick order, wrapping) with
+## the next unowned one of the same kind in catalog order, at level 1 and in
+## the same slot. Heroes' weapons are skipped: they are the basic attack.
+func _debug_swap_next() -> void:
+	_debug_sync_order()
+	var swappable := _debug_order.filter(func(id: String) -> bool: return not AbilityCatalog.is_weapon(id))
+	if swappable.is_empty():
+		announced.emit("PRUEBA: no hay habilidades para cambiar", GOLD)
+		return
+	var old_id: String = swappable[posmod(_debug_swap_cursor, swappable.size())]
+	_debug_swap_cursor = posmod(_debug_swap_cursor, swappable.size()) + 1
+	var is_active_kind := AbilityCatalog.is_active(old_id)
+	var catalog: Array = AbilityCatalog.ACTIVES.keys() if is_active_kind else AbilityCatalog.PASSIVES.keys()
+	var owned: Dictionary = skills if is_active_kind else passives
+	var start := catalog.find(old_id)
+	var new_id := ""
+	for step in range(1, catalog.size()):
+		var candidate := str(catalog[(start + step) % catalog.size()])
+		if not owned.has(candidate):
+			new_id = candidate
+			break
+	if new_id.is_empty():
+		announced.emit("PRUEBA: no queda otra habilidad para %s" % AbilityCatalog.display_name(old_id), GOLD)
+		return
+	_debug_remove_ability(old_id)
+	# Rebuild the dict so the new ability keeps the old one's slot.
+	var rebuilt := {}
+	for id: String in owned:
+		rebuilt[new_id if id == old_id else id] = 1 if id == old_id else owned[id]
+	if is_active_kind:
+		skills = rebuilt
+	else:
+		passives = rebuilt
+		if new_id == "vitality":
+			player.max_hp += VITALITY_HP
+			player.heal(VITALITY_HP)
+	_debug_order[_debug_order.find(old_id)] = new_id
+	_refresh_powers()
+	announced.emit("PRUEBA: %s → %s NV. 1" % [AbilityCatalog.display_name(old_id), AbilityCatalog.display_name(new_id)], GOLD)
+
+## Undoes what owning `id` set up: its evolution, its persistent nodes and,
+## for Vitalidad, the max HP it granted. Leaves the dict entry to the caller.
+func _debug_remove_ability(id: String) -> void:
+	skill_timers.erase(id)
+	evolved.erase(id)
+	if id == "vitality":
+		player.max_hp = maxi(1, player.max_hp - VITALITY_HP * passive_level(id))
+		player.hp = mini(player.hp, player.max_hp)
 	# queue_free is deferred: drop the references now so _refresh_powers
 	# builds fresh nodes this same frame.
-	_orbital_wave = null
-	_fire_aura = null
-	_perpetual_winter = null
-	_aegis_bubble = null
-	for familiar in _familiars:
-		if is_instance_valid(familiar):
-			familiar.queue_free()
-	_familiars.clear()
+	match id:
+		"orbital":
+			if is_instance_valid(_orbital_wave):
+				_orbital_wave.queue_free()
+			_orbital_wave = null
+		"fire":
+			if is_instance_valid(_fire_aura):
+				_fire_aura.queue_free()
+			_fire_aura = null
+		"blizzard":
+			if is_instance_valid(_perpetual_winter):
+				_perpetual_winter.queue_free()
+			_perpetual_winter = null
+		"aegis":
+			aegis_charges = 0
+			if is_instance_valid(_aegis_bubble):
+				_aegis_bubble.queue_free()
+			_aegis_bubble = null
+		"familiar":
+			for familiar in _familiars:
+				if is_instance_valid(familiar):
+					familiar.queue_free()
+			_familiars.clear()
 
 # --- Hero basic attack --------------------------------------------------------
 
@@ -2045,8 +2122,12 @@ func choose_power(option_id: String) -> void:
 func _apply_upgrade(id: String) -> void:
 	if AbilityCatalog.takes_active_slot(id):
 		skills[id] = skill_level(id) + 1
+		if skills[id] == 1:
+			_debug_order.append(id)
 	else:
 		passives[id] = passive_level(id) + 1
+		if passives[id] == 1:
+			_debug_order.append(id)
 		if id == "vitality":
 			player.max_hp += VITALITY_HP
 			player.heal(VITALITY_HP)
