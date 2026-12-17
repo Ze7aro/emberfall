@@ -38,7 +38,7 @@ El conjunto de arquetipos que se repite en todos ellos es: proyectil dirigido, p
 
 | # | Nombre | Arquetipo (equivalente en el género) | Comportamiento | Mejora por nivel | Evolución (+ pasiva) |
 |---|---|---|---|---|---|
-| 1 | **Dagas Rúnicas** | Direccional (Knife) | Ráfaga rápida hacia donde mirás | +1 daga, +daño | **Tormenta de Filos** (+ Celeridad): sin enfriamiento y perforan |
+| 1 | **Dagas Rúnicas** | Direccional (Knife) | Ráfaga rápida, cada daga a un enemigo distinto | +1 daga (niv. 2 y 4), +daño; perforan 1 desde niv. 4 | **Tormenta de Filos** (+ Celeridad): sin enfriamiento y perforan |
 | 2 | **Lunas Orbitales** *(ya existe)* | Orbital (King Bible) | Lunas que giran a tu alrededor | +1 luna, +radio | **Eclipse Eterno** (+ Duración): giran siempre y empujan a los enemigos |
 | 3 | **Aura Ígnea** *(Fuego Constante)* | Aura (Garlic/Radiant) | Daño continuo cerca tuyo y quemadura | +radio, +daño | **Corona Solar** (+ Vitalidad): aura más grande y fuerte, quema en una zona más amplia |
 | 4 | **Cadena Eléctrica** *(ya existe)* | Cadena | Rayo que salta entre enemigos y electrocuta | +1 salto | **Tormenta Viva** (+ Amplitud): saltos ilimitados en el radio |
@@ -47,7 +47,7 @@ El conjunto de arquetipos que se repite en todos ellos es: proyectil dirigido, p
 | 7 | **Hacha Bumerán** | Bumerán (Cross/Axe) | Va y vuelve atravesando | +1 hacha | **Torbellino de Acero** (+ Fuerza): las hachas giran en espiral |
 | 8 | **Tajo Sombrío** | Barrido (Whip) | Corte horizontal a ambos lados | +ancho, +daño | **Guadaña del Vacío** (+ Crítico): las bajas por crítico explotan |
 | 9 | **Lluvia de Meteoros** | Impacto aleatorio (Meteor Strike) | Meteoros marcados en el suelo, daño en área | +1 meteoro | **Cataclismo** (+ Enfriamiento): un meteoro gigante cada 10 s |
-| 10 | **Esquirla Errante** | Rebote (Runetracer) | Proyectil que rebota en los bordes de la pantalla | +rebotes | **Prisma Infinito** (+ Velocidad de proyectil): se divide en 3 al rebotar |
+| 10 | **Esquirla Errante** | Rebote (Runetracer) | Proyectil que rebota en los bordes de la pantalla; muere en el borde tras su último rebote | +rebotes, +daño, +8 % velocidad | **Prisma Infinito** (+ Velocidad de proyectil): +1 esquirla y se divide en 3 al rebotar |
 | 11 | **Familiar Espectral** | Invocación | Espíritu que dispara a su objetivo | +1 familiar | **Legión Espectral** (+ Magnetismo): +2 familiares, disparan el doble y +60 px de recolección |
 | 12 | **Égida Rúnica** | Defensa | Escudo que bloquea un golpe cada X s | -enfriamiento | **Bastión** (+ Regeneración): al romperse lanza una nova que empuja |
 

@@ -193,7 +193,7 @@ const TABLE := {
 	"ESQUIRLA ERRANTE": "WANDERING SHARD",
 	"Cristal que rebota en los bordes de la pantalla": "A crystal that bounces off the screen edges",
 	"PRISMA INFINITO": "INFINITE PRISM",
-	"Al rebotar se divide en esquirlas menores": "Splits into smaller shards when it bounces",
+	"Dos esquirlas que se dividen al rebotar": "Two shards that split when they bounce",
 	"FAMILIAR ESPECTRAL": "SPECTRAL FAMILIAR",
 	"Espíritu que te acompaña y dispara a los enemigos": "A spirit that follows you and shoots enemies",
 	"LEGIÓN ESPECTRAL": "SPECTRAL LEGION",

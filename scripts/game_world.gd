@@ -477,7 +477,7 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 		if AbilityCatalog.is_weapon(id):
 			_tick_weapon(id)
 	if skills.has("daggers"):
-		var interval := (0.3 if is_evolved("daggers") else 1.1) * attack_speed_multiplier()
+		var interval := (0.45 if is_evolved("daggers") else 1.1) * attack_speed_multiplier()
 		if _due("daggers", interval):
 			_fire_daggers(skill_level("daggers"))
 	if skills.has("fire") and _due("fire", FIRE_TICK_INTERVAL * haste_upgrade_multiplier()):
@@ -501,7 +501,7 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 			if _cataclysm_clock >= 10.0 * cd:
 				_cataclysm_clock = 0.0
 				_spawn_meteor(_meteor_target(), METEOR_BASE_RADIUS * 2.8 * area_multiplier(), (28 + 10 * skill_level("meteor")) * 4, 1.1, true)
-	if skills.has("shard") and _due("shard", 2.6 * cd):
+	if skills.has("shard") and _due("shard", 3.0 * cd):
 		_fire_shards(skill_level("shard"))
 	if skills.has("aegis"):
 		_tick_aegis(delta)
@@ -522,27 +522,45 @@ func is_evolved(id: String) -> bool:
 const DAGGER_SPEED := 640.0
 const DAGGER_LIFETIME := 0.6
 
-## Dagas Rúnicas: a fan aimed at the nearest enemy that is on screen and
-## within the daggers' reach. With nobody to aim at they still fly toward
-## where the player faces.
+## Dagas Rúnicas: each dagger goes to a different enemy, nearest first,
+## among those on screen and within the daggers' reach. Daggers left over
+## (more daggers than targets) fan out ±9° around the targets in turn, so a
+## lone enemy still gets the classic fan. With nobody to aim at they fly
+## toward where the player faces. From level 4 each dagger pierces one enemy.
 func _fire_daggers(lvl: int) -> void:
-	var count := 1 + (lvl - 1) / 2 + amount_bonus() + (1 if is_evolved("daggers") else 0)
-	var aim := player.facing_direction
+	var count := dagger_count(lvl)
 	var reach := DAGGER_SPEED * proj_speed_multiplier() * DAGGER_LIFETIME
-	var visible_enemies := enemies.filter(func(e): return is_instance_valid(e) and not e.dead and is_on_screen(e.global_position))
-	var target := nearest_from(visible_enemies, player.global_position, reach)
-	if target != null and target.global_position != player.global_position:
-		aim = player.global_position.direction_to(target.global_position)
+	var origin := player.global_position
+	var targets: Array[EmberfallEnemy] = []
+	for enemy in enemies:
+		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position != origin \
+				and origin.distance_squared_to(enemy.global_position) <= reach * reach and is_on_screen(enemy.global_position):
+			targets.append(enemy)
+	targets.sort_custom(func(a, b): return origin.distance_squared_to(a.global_position) < origin.distance_squared_to(b.global_position))
+	var aims: Array[Vector2] = []
+	for target in targets.slice(0, count):
+		aims.append(origin.direction_to(target.global_position))
+	if aims.is_empty():
+		aims.append(player.facing_direction)
 	for i in count:
-		var spread := deg_to_rad(9.0) * (float(i) - float(count - 1) / 2.0)
+		# Round 0 aims straight at its target; later rounds alternate +9°, -9°, +18°...
+		var fan_round := i / aims.size()
+		var spread := deg_to_rad(9.0) * float((fan_round + 1) / 2) * (1.0 if fan_round % 2 == 1 else -1.0)
 		var dagger := _make_skill_projectile(SkillProjectileScript.Style.DAGGER, "daggers")
-		dagger.direction = aim.rotated(spread)
+		dagger.direction = aims[i % aims.size()].rotated(spread)
 		dagger.speed = DAGGER_SPEED * proj_speed_multiplier()
-		dagger.damage = 9 + 4 * lvl
+		dagger.damage = dagger_damage(lvl)
 		dagger.lifetime = DAGGER_LIFETIME
-		dagger.pierce = -1 if is_evolved("daggers") else 0
+		dagger.pierce = -1 if is_evolved("daggers") else (1 if lvl >= 4 else 0)
 		add_child(dagger)
 	SfxPlayer.play("combat/basic_projectile.wav")
+
+## 1, 2, 2, 3, 3 daggers for levels 1-5, plus Amplitud and the evolution.
+func dagger_count(lvl: int) -> int:
+	return 1 + lvl / 2 + amount_bonus() + (1 if is_evolved("daggers") else 0)
+
+func dagger_damage(lvl: int) -> int:
+	return 10 + 3 * lvl
 
 ## Aura Ígnea: unlike the other actives this isn't a burst on a cooldown,
 ## it doesn't use Enfriamiento, but Celeridad still shortens its attack tick.
@@ -722,32 +740,58 @@ func _spawn_meteor(at: Vector2, radius: float, meteor_damage: int, telegraph: fl
 	meteor.cataclysm = cataclysm
 	add_child(meteor)
 
-## Esquirla Errante: launched in a random direction, ricochets off the
-## screen edges. Prisma Infinito splits off two short-lived shards per bounce.
-func _fire_shards(lvl: int) -> void:
-	for i in 1 + amount_bonus():
-		var angle := randf_range(0.0, TAU)
-		_spawn_shard(player.global_position, Vector2(cos(angle), sin(angle)), 12 + 5 * lvl, 1 + lvl + bounce_bonus(), 3.5 * duration_multiplier(), true)
+## Safety cap only: a shard normally dies on the edge after its last bounce.
+const SHARD_MAX_LIFETIME := 6.0
+## Prisma Infinito stops splitting while this many shards are alive, so
+## Amplitud + the evolution can't flood the screen.
+const SHARD_LIVE_CAP := 24
+var _live_shards := 0
 
-func _spawn_shard(at: Vector2, dir: Vector2, shard_damage: int, bounce_count: int, life: float, can_split: bool) -> void:
+## Esquirla Errante: launched in a random direction, ricochets off the
+## screen edges and dies on the edge after its last bounce, so bounces are
+## its duration. Prisma Infinito splits off two short-lived shards per bounce.
+func _fire_shards(lvl: int) -> void:
+	for i in shard_count(lvl):
+		var angle := randf_range(0.0, TAU)
+		_spawn_shard(player.global_position, Vector2(cos(angle), sin(angle)), shard_damage(lvl), 1 + lvl + bounce_bonus(),
+			SHARD_MAX_LIFETIME * duration_multiplier(), shard_speed(lvl), true)
+
+## 1 shard, plus Amplitud; Prisma Infinito adds one more (like Tormenta de
+## Filos adds a dagger). A second shard at plain level 5 measured ×3 damage
+## over level 4 and left the evolution little to add.
+func shard_count(_lvl: int) -> int:
+	return 1 + (1 if is_evolved("shard") else 0) + amount_bonus()
+
+func shard_damage(lvl: int) -> int:
+	return 12 + 5 * lvl
+
+## +8% per level over the base 420, then Velocidad de proyectil.
+func shard_speed(lvl: int) -> float:
+	return 420.0 * (1.0 + 0.08 * float(lvl - 1)) * proj_speed_multiplier()
+
+func _spawn_shard(at: Vector2, dir: Vector2, damage_value: int, bounce_count: int, life: float, speed: float, can_split: bool) -> void:
 	var shard := _make_skill_projectile(SkillProjectileScript.Style.SHARD, "shard")
 	shard.global_position = at
 	shard.mode = SkillProjectileScript.Mode.BOUNCE
 	shard.direction = dir
-	shard.speed = 420.0 * proj_speed_multiplier()
-	shard.damage = shard_damage
+	shard.speed = speed
+	shard.damage = damage_value
 	shard.bounces = bounce_count
 	shard.lifetime = life
 	shard.pierce = -1
 	shard.rehit_interval = 0.4
 	shard.visual_scale = 1.0 if can_split else 0.6
 	if can_split and is_evolved("shard"):
-		shard.bounced.connect(_split_shard.bind(shard_damage))
+		shard.bounced.connect(_split_shard.bind(damage_value, speed))
+	_live_shards += 1
+	shard.tree_exiting.connect(func(): _live_shards -= 1)
 	add_child(shard)
 
-func _split_shard(at: Vector2, dir: Vector2, parent_damage: int) -> void:
+func _split_shard(at: Vector2, dir: Vector2, parent_damage: int, parent_speed: float) -> void:
+	if _live_shards >= SHARD_LIVE_CAP:
+		return
 	for turn in [-0.6, 0.6]:
-		_spawn_shard(at, dir.rotated(turn), parent_damage / 2, 0, 0.9, false)
+		_spawn_shard(at, dir.rotated(turn), parent_damage / 2, 0, 0.9, parent_speed, false)
 
 ## Égida Rúnica: recharges one charge at a time; player.damage() spends
 ## them through try_block() before any heart is lost.
@@ -1647,7 +1691,7 @@ func _weapon_evo_hit(id: String, enemy: EmberfallEnemy, at: Vector2, hit_damage:
 			_spawn_poison_pool(at, 3)
 		"split":
 			for turn in [-0.7, 0.7]:
-				_spawn_shard(at, dir.rotated(turn), maxi(1, hit_damage / 2), 0, 0.8, false)
+				_spawn_shard(at, dir.rotated(turn), maxi(1, hit_damage / 2), 0, 0.8, 420.0 * proj_speed_multiplier(), false)
 		"chain":
 			var hit: Array = [enemy]
 			var from := at

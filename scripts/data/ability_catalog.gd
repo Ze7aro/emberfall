@@ -116,7 +116,7 @@ const ACTIVES := {
 		"desc": "Cristal que rebota en los bordes de la pantalla",
 		"fallback_icon": "",
 		"color": Color("e07cff"),
-		"evolution": {"passive": "proj_speed", "name": "PRISMA INFINITO", "desc": "Al rebotar se divide en esquirlas menores"},
+		"evolution": {"passive": "proj_speed", "name": "PRISMA INFINITO", "desc": "Dos esquirlas que se dividen al rebotar"},
 	},
 	"familiar": {
 		"name": "FAMILIAR ESPECTRAL",
