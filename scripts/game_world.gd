@@ -338,6 +338,14 @@ func _ready() -> void:
 	sparks = EmberfallSparks.new()
 	add_child(sparks)
 	_setup_lighting()
+	if ChapterCatalog.weather(_chapter) == "snow":
+		# Own layer that follows the camera: the ambient CanvasModulate would
+		# otherwise darken the flakes into the floor.
+		var weather := CanvasLayer.new()
+		weather.layer = 1
+		weather.follow_viewport_enabled = true
+		weather.add_child(preload("res://scripts/components/snowfall.gd").new())
+		add_child(weather)
 	if restoring:
 		_restore(restore_snapshot)
 	else:

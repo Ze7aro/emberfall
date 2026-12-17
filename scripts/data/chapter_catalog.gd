@@ -57,6 +57,7 @@ const CHAPTERS := {
 		"name": "GLACIAR ETERNO", "floor": "res://assets/mundo/suelos/cap4_glaciar.png",
 		"tint": Color("0a1e27"), "glow": Color("6fd8ff"), "decor": 4, "boss": "GLACIAL",
 		"pixel_art": true,
+		"weather": "snow",
 		"roster": {
 			"chaser": "glaciar/cap4/yeti/",
 			"fast": "glaciar/cap4/frost sickle/",
@@ -70,6 +71,7 @@ const CHAPTERS := {
 		"name": "GLACIAR ARCANO", "floor": "res://assets/mundo/suelos/cap5_glaciar.png",
 		"tint": Color("0a1e27"), "glow": Color("9fb8ff"), "decor": 5, "boss": "GLACIAL_ARCANE",
 		"pixel_art": true,
+		"weather": "snow",
 		"roster": {
 			"chaser": "glaciar/cap6/automata arcano/",
 			"fast": "glaciar/cap6/ice penguin/",
@@ -107,6 +109,10 @@ static func glow(chapter: int) -> Color:
 
 static func decor_folder(chapter: int) -> int:
 	return int(info(chapter)["decor"])
+
+## Purely visual weather drawn over the chapter's maps ("" for none).
+static func weather(chapter: int) -> String:
+	return str(info(chapter).get("weather", ""))
 
 static func is_pixel_art(chapter: int) -> bool:
 	return bool(info(chapter).get("pixel_art", false))
