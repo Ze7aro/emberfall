@@ -12,7 +12,7 @@ const MODALS := [&"profile", &"settings", &"credits", &"notifications"]
 ## Textos que son iguales en los dos idiomas.
 const SAME := ["EMBERFALL", "Emberfall", "Joystick", "Normal", "Auto", "Español", "English", "DROPS", "MINI", "???", "GRATIS"]
 
-const SAME_PATTERNS := ["^USD ", "^\\+\\d+ act\\.$", "^Audio$", "SIL Open Font License 1\\.1$"]
+const SAME_PATTERNS := ["^USD ", "^Emberfall \\d+\\.\\d+", "^\\+\\d+ act\\.$", "^Audio$", "SIL Open Font License 1\\.1$"]
 
 var _missing: Dictionary = {}
 var _seen := 0

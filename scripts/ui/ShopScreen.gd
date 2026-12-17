@@ -190,8 +190,113 @@ func _buy_product(kind: String, index: int) -> void:
 		GameState.buy_energy_offer(index)
 	_rebuild()
 
+## Opens a baúl and shows what came out of it; without enough gems it says
+## so instead of doing nothing.
 func _buy_chest(index: int) -> void:
-	GameState.open_chest_with_gems(index)
+	if index < 0 or index >= GameState.CHEST_TIERS.size():
+		return
+	var tier: Dictionary = GameState.CHEST_TIERS[index]
+	if GameState.gems < int(tier.cost):
+		_show_toast("No tienes gemas suficientes", false)
+		return
+	var item: Dictionary = GameState.open_chest_with_gems(index)
+	if item.is_empty():
+		_show_toast("No se pudo abrir el baúl", false)
+		return
+	SfxPlayer.play("economy/chest_open.wav", false)
+	_show_chest_reward(str(tier.title), item)
+
+## Full-screen overlay with the item: its picture on a rarity frame, name in
+## the rarity colour, rarity and slot, and its stats. Tap CONTINUAR (or
+## anywhere outside the card) to close, or VER EN EQUIPO to go to the backpack.
+func _show_chest_reward(chest_title: String, item: Dictionary) -> void:
+	var rarity := str(item.get("rarity", "common"))
+	var rarity_color: Color = EquipmentCatalog.RARITY_COLORS.get(rarity, UiTheme.TEXT)
+	var overlay := Control.new()
+	overlay.name = "ChestReward"
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.01, 0.05, 0.78)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed:
+			overlay.queue_free())
+	overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(300, 0)
+	var style := UiTheme.panel(rarity_color, UiTheme.CORNER, 3)
+	style.content_margin_left = 18; style.content_margin_right = 18
+	style.content_margin_top = 16; style.content_margin_bottom = 16
+	card.add_theme_stylebox_override("panel", style)
+	center.add_child(card)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	card.add_child(box)
+	box.add_child(_reward_label(chest_title, 14, UiTheme.TEXT_MUTED))
+	var heading := _reward_label("BAÚL ABIERTO", 22, GOLD)
+	UiTheme.style_title(heading, 22, GOLD)
+	box.add_child(heading)
+	var slot_row := CenterContainer.new()
+	box.add_child(slot_row)
+	var slot := EquipmentSlot.new()
+	slot.custom_minimum_size = Vector2(96, 96)
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.set_item(EquipmentCatalog.icon(item), rarity, "", false, false, 0)
+	slot_row.add_child(slot)
+	var item_name := _reward_label(str(item.get("name", "")), 18, rarity_color)
+	item_name.add_theme_font_override("font", UiTheme.bold_font())
+	box.add_child(item_name)
+	box.add_child(_reward_label("%s · %s" % [str(EquipmentCatalog.RARITY_LABELS.get(rarity, "")),
+		str(EquipmentCatalog.TYPE_LABELS.get(str(item.get("equipment_type", "")), ""))], 13, rarity_color))
+	var level := int(item.get("level", 1))
+	var main: Dictionary = item.get("main", {})
+	if not main.is_empty():
+		box.add_child(_reward_label(EquipmentCatalog.stat_text(str(main.stat), EquipmentCatalog.value_at(float(main.base), level)), 16, UiTheme.TEXT))
+	for sub: Dictionary in item.get("subs", []):
+		box.add_child(_reward_label(EquipmentCatalog.stat_text(str(sub.stat), EquipmentCatalog.value_at(float(sub.base), level)), 13, UiTheme.TEXT_MUTED))
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	box.add_child(buttons)
+	var to_backpack := Button.new()
+	to_backpack.text = "VER EN EQUIPO"
+	to_backpack.custom_minimum_size = Vector2(0, 46)
+	to_backpack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiTheme.apply_secondary(to_backpack, 8.0)
+	to_backpack.pressed.connect(func():
+		overlay.queue_free()
+		var main_layout := _find_main_layout()
+		if main_layout:
+			main_layout.navigate_to(&"inventory"))
+	buttons.add_child(to_backpack)
+	var close := Button.new()
+	close.text = "CONTINUAR"
+	close.custom_minimum_size = Vector2(0, 46)
+	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiTheme.apply_primary(close, 8.0)
+	close.pressed.connect(overlay.queue_free)
+	buttons.add_child(close)
+	# Small pop-in so the reveal reads as a reward, not a dialog.
+	card.pivot_offset = Vector2(150, 160)
+	card.scale = Vector2(0.85, 0.85)
+	card.modulate.a = 0.0
+	var tween := card.create_tween().set_parallel()
+	tween.tween_property(card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(card, "modulate:a", 1.0, 0.15)
+
+func _reward_label(text_value: String, size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text_value
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	return label
 
 func _find_main_layout() -> Node:
 	var node := get_parent()
