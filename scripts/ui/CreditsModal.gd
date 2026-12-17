@@ -27,7 +27,7 @@ var _licenses_box: VBoxContainer
 func _ready() -> void:
 	theme = UiTheme.make_theme()
 	anchor_left = 0.5; anchor_right = 0.5; anchor_top = 0.5; anchor_bottom = 0.5
-	offset_left = -WIDTH / 2.0; offset_right = WIDTH / 2.0; offset_top = -370; offset_bottom = 370
+	offset_left = -WIDTH / 2.0; offset_right = WIDTH / 2.0; offset_top = -290; offset_bottom = 290 # fits between TopHud and footer at 844
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BOTH
 	custom_minimum_size = Vector2(WIDTH, 0)

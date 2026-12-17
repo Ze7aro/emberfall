@@ -124,7 +124,8 @@ func _product_card(offer: Dictionary, kind: String, index: int) -> Control:
 		buy.add_theme_stylebox_override("disabled", UiTheme.slot(false, 6))
 	if not already_claimed: UiTheme.apply_primary(buy, 6.0)
 	buy.clip_text = true
-	buy.add_theme_font_size_override("font_size", 14)
+	# Labels like "VER ANUNCIO" touch the nine-slice border at 14 px; prices ("USD 19,99") fit.
+	buy.add_theme_font_size_override("font_size", 12 if buy.text.length() >= 10 else 14)
 	if is_usd:
 		buy.pressed.connect(_buy_store_offer.bind(str(offer.id), buy))
 	else:
