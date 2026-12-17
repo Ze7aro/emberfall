@@ -32,22 +32,29 @@ const POTION_HEAL := 2 # 1 full heart
 const MAX_ABILITY_LEVEL := AbilityCatalog.MAX_LEVEL
 const SkillProjectileScript := preload("res://scripts/components/skill_projectile.gd")
 
-## STAGE-01: each of the 10 campaign stages (keyed by HomeScreen's 1-based
-## index, matching its STAGE_NAMES order) gets its own enemy mix instead of
-## sharing one universal curve — so two stages read as different encounters,
-## not just the same fight with more enemy HP. Mazmorras and any stage
-## without an entry here fall back to _default_archetype_mix().
+## STAGE-01: each of the 15 campaign stages (1-based index, in
+## ChapterCatalog.STAGE_NAMES order: chapter N holds stages 3N-2..3N) gets
+## its own enemy mix instead of sharing one universal curve — so two stages
+## read as different encounters, not just the same fight with more enemy HP.
+## Stages 1-9 keep the mixes they had before the campaign was split into
+## sub-chapters. Mazmorras and any stage without an entry here fall back to
+## _default_archetype_mix().
 const STAGE_ENEMY_MIXES := {
-	1: {"CHASER": 1.0}, # Criptas del Vacío — plain intro
-	2: {"CHASER": 0.7, "FAST": 0.3}, # Ruinas Verdantes — first taste of speed
-	3: {"CHASER": 0.4, "FAST": 0.3, "CHARGER": 0.3}, # Forja de Ember — aggressive rushes
-	4: {"CHASER": 0.3, "TANK": 0.5, "FAST": 0.2}, # Bosque Cenizo — tanky bruisers
-	5: {"CHASER": 0.3, "SHOOTER": 0.5, "FAST": 0.2}, # Cavernas Rotas — ranged ambush
-	6: {"CHASER": 0.2, "FAST": 0.2, "TANK": 0.2, "SHOOTER": 0.2, "CHARGER": 0.2}, # Torre Olvidada — everything at once
-	7: {"CHASER": 0.2, "FAST": 0.4, "CHARGER": 0.4}, # Pantano Negro — relentless swarm
-	8: {"TANK": 0.4, "SHOOTER": 0.4, "CHASER": 0.2}, # Cumbre Helada — slow, heavy-hitting siege
-	9: {"FAST": 0.4, "CHARGER": 0.4, "CHASER": 0.2}, # Fosa de Magma — pure aggression
-	10: {"CHASER": 0.15, "FAST": 0.2, "TANK": 0.2, "SHOOTER": 0.2, "CHARGER": 0.25}, # Trono de Emberfall — finale, all 5
+	1: {"CHASER": 1.0}, # 1-1 Criptas del Vacío — plain intro
+	2: {"CHASER": 0.7, "FAST": 0.3}, # 1-2 Osario Olvidado — first taste of speed
+	3: {"CHASER": 0.4, "FAST": 0.3, "CHARGER": 0.3}, # 1-3 Torre Olvidada — aggressive rushes
+	4: {"CHASER": 0.3, "TANK": 0.5, "FAST": 0.2}, # 2-1 Cavernas Rotas — tanky bruisers
+	5: {"CHASER": 0.3, "SHOOTER": 0.5, "FAST": 0.2}, # 2-2 Ruinas Verdantes — ranged ambush
+	6: {"CHASER": 0.2, "FAST": 0.2, "TANK": 0.2, "SHOOTER": 0.2, "CHARGER": 0.2}, # 2-3 Pantano Negro — everything at once
+	7: {"CHASER": 0.2, "FAST": 0.4, "CHARGER": 0.4}, # 3-1 Forja de Ember — relentless swarm
+	8: {"TANK": 0.4, "SHOOTER": 0.4, "CHASER": 0.2}, # 3-2 Bosque Cenizo — slow, heavy-hitting siege
+	9: {"FAST": 0.4, "CHARGER": 0.4, "CHASER": 0.2}, # 3-3 Fosa de Magma — pure aggression
+	10: {"CHASER": 0.4, "FAST": 0.3, "TANK": 0.3}, # 4-1 Cumbre Helada — first frost, bruisers
+	11: {"CHASER": 0.25, "SHOOTER": 0.4, "CHARGER": 0.35}, # 4-2 Bosque Escarchado — ranged and rushes
+	12: {"CHASER": 0.15, "FAST": 0.2, "TANK": 0.2, "SHOOTER": 0.2, "CHARGER": 0.25}, # 4-3 Ruinas del Glaciar — all 5
+	13: {"CHASER": 0.3, "FAST": 0.3, "SHOOTER": 0.4}, # 5-1 Glaciar Arcano — mage ambush
+	14: {"TANK": 0.35, "CHARGER": 0.35, "SHOOTER": 0.3}, # 5-2 Santuario de Escarcha — heavy siege
+	15: {"CHASER": 0.15, "FAST": 0.2, "TANK": 0.2, "SHOOTER": 0.2, "CHARGER": 0.25}, # 5-3 Trono de Emberfall — finale, all 5
 }
 
 ## Multiplies the base spawn interval per stage (< 1.0 = enemies arrive
@@ -56,7 +63,10 @@ const STAGE_SPAWN_INTERVAL_MULT := {
 	3: 0.85,
 	7: 0.8,
 	9: 0.75,
-	10: 0.7,
+	12: 0.75,
+	13: 0.8,
+	14: 0.75,
+	15: 0.7,
 }
 
 var player: EmberfallPlayer
@@ -120,24 +130,11 @@ var _cataclysm_clock := 0.0
 ## Set by _apply_damage so callers (Guadaña del Vacío) know if the hit crit.
 var _last_hit_crit := false
 
-## Flat color per chapter: under the floor art, and the whole floor if a
-## chapter's tile is missing.
-const BIOME_TINTS := {
-	1: Color("17232a"),
-	2: Color("18302d"),
-	3: Color("34231d"),
-}
-
 ## Infinite map: the floor is one repeating sprite that follows the player,
 ## snapped to the tile so the pattern never slides. Decor is generated per
 ## chunk around the player (same chunk, same decor) and dropped behind.
-## The second value mirrors the tile (only for art whose edges do not
-## match; mirroring shows as a big symmetric cross, so it is a last resort).
-const FLOOR_ART := {
-	1: ["res://assets/mundo/suelos/cap1_criptas.png", false],
-	2: ["res://assets/mundo/suelos/cap2_cavernas.png", false],
-	3: ["res://assets/mundo/suelos/cap3_forja.png", false],
-}
+## Each chapter's tile, flat color under it and decor folder come from
+## ChapterCatalog. Every tile tiles on its own edges (no mirroring).
 const FLOOR_TILE_WORLD := 420.0 # on-screen height of one tile
 const FLOOR_VIEW_HALF := Vector2(700.0, 900.0) # covers a 390x844 screen plus shake and margin
 const FLOOR_SHADE := Color(0.82, 0.82, 0.86)
@@ -145,8 +142,12 @@ const FLOOR_SHADE := Color(0.82, 0.82, 0.86)
 ## roca_2 or roca_llameante just work. Solid props block the player and
 ## enemies (matched by the start of the file name, so roca_llameante counts
 ## as roca); the radius is a share of the drawn size, at the base of the
-## prop. Flat ones (huesos, circulo_runico) are walked over.
-const DECOR_SOLID := {"pilar": 0.26, "calaveras": 0.3, "cristal": 0.3, "lapida": 0.28, "brasero": 0.28, "roca": 0.36}
+## prop. Flat or open ones (huesos, circulo_runico, fragmentos_hielo,
+## arbusto_congelado, arco_ruinas) are walked over.
+const DECOR_SOLID := {
+	"pilar": 0.26, "calaveras": 0.3, "cristal": 0.3, "lapida": 0.28, "brasero": 0.28, "roca": 0.36,
+	"obelisco": 0.26, "tronco": 0.22,
+}
 ## A chapter without its own props borrows these neutral ones from chapter 1.
 const DECOR_FALLBACK := {2: ["roca", "cristal", "huesos", "circulo_runico"], 3: ["roca", "huesos", "calaveras", "circulo_runico"]}
 const DECOR_DIR := "res://assets/mundo/decorados/cap%d/"
@@ -166,31 +167,30 @@ var _chapter := 1
 func _build_biome_background() -> void:
 	_chapter = int(GameState.current_stage_context.get("chapter", 1))
 	_floor_bg = ColorRect.new()
-	_floor_bg.color = BIOME_TINTS.get(_chapter, Color("101a2b"))
+	_floor_bg.color = ChapterCatalog.tint(_chapter)
 	_floor_bg.size = FLOOR_VIEW_HALF * 2.0
 	_floor_bg.z_index = -100
 	_floor_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_floor_bg)
-	var art: Array = FLOOR_ART.get(_chapter, FLOOR_ART[1])
-	if ResourceLoader.exists(str(art[0])):
-		var tile := load(str(art[0])) as Texture2D
-		var mirrored := bool(art[1])
+	var floor_path := ChapterCatalog.floor_path(_chapter)
+	if ResourceLoader.exists(floor_path):
+		var tile := load(floor_path) as Texture2D
 		_floor_sprite = Sprite2D.new()
 		_floor_sprite.texture = tile
 		_floor_sprite.centered = false
-		_floor_sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_MIRROR if mirrored else CanvasItem.TEXTURE_REPEAT_ENABLED
+		_floor_sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 		_floor_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		var k := FLOOR_TILE_WORLD / float(tile.get_height())
 		_floor_sprite.scale = Vector2(k, k)
-		# One full period of the pattern, in world units (mirroring doubles it).
-		_floor_period = tile.get_size() * k * (2.0 if mirrored else 1.0)
+		# One full period of the pattern, in world units.
+		_floor_period = tile.get_size() * k
 		var cells := (FLOOR_VIEW_HALF * 2.0 / _floor_period).ceil() + Vector2.ONE
 		_floor_sprite.region_enabled = true
 		_floor_sprite.region_rect = Rect2(Vector2.ZERO, cells * _floor_period / k)
 		_floor_sprite.modulate = FLOOR_SHADE
 		_floor_sprite.z_index = -99
 		add_child(_floor_sprite)
-	_decor_textures = _load_decor_textures(_chapter)
+	_decor_textures = _load_decor_textures(ChapterCatalog.decor_folder(_chapter))
 	_follow_floor(Vector2.ZERO)
 
 ## Called every frame: keeps the floor under the camera and decor around it.
@@ -450,7 +450,7 @@ func spawn_boss() -> void:
 	SfxPlayer.play("boss/boss_spawn.wav", false)
 	boss = EmberfallBoss.new()
 	boss.position = offscreen_spawn_point(BIG_SPAWN_MARGIN_BOSS)
-	boss.setup(player, 1.0 + elapsed / 90.0, true)
+	boss.setup(player, (1.0 + elapsed / 90.0) * _stage_difficulty(), true)
 	boss.configure_variant(_boss_variant_for_chapter())
 	boss.game_ref = self
 	boss.tree_exiting.connect(_on_enemy_removed.bind(boss))
@@ -1149,19 +1149,24 @@ func _stage_spawn_interval_mult() -> float:
 	return float(STAGE_SPAWN_INTERVAL_MULT.get(stage_index, 1.0))
 
 func _difficulty_multiplier() -> float:
-	return 1.3 if _dungeon_modifier() == "hardened" else 1.0
+	return (1.3 if _dungeon_modifier() == "hardened" else 1.0) * _stage_difficulty()
+
+## Campaign base strength by chapter and sub-chapter (ChapterCatalog);
+## dungeons are tuned by their own modifier and stay at 1.0.
+func _stage_difficulty() -> float:
+	if str(GameState.current_stage_context.get("type", "")) != "stage":
+		return 1.0
+	return ChapterCatalog.stage_difficulty(int(GameState.current_stage_context.get("index", 1)))
 
 func _boss_time() -> float:
 	return BOSS_TIME
 
-## Stages and dungeons alike already carry a real "chapter" (1-3, see
-## HomeScreen/DungeonSelectionScreen) — reused here to pick which of the 3
-## boss variants shows up, so the finale chapters feel like an escalation.
+## Stages and dungeons alike carry a real "chapter" (1-5, see
+## HomeScreen/DungeonSelectionScreen); ChapterCatalog says which boss
+## variant waits at the end of it.
 func _boss_variant_for_chapter() -> int:
-	match int(GameState.current_stage_context.get("chapter", 1)):
-		2: return EmberfallBoss.Variant.HEAVY
-		3: return EmberfallBoss.Variant.AGGRESSIVE
-		_: return EmberfallBoss.Variant.STANDARD
+	var variant_name := ChapterCatalog.boss_variant_name(int(GameState.current_stage_context.get("chapter", 1)))
+	return int(EmberfallBoss.Variant.get(variant_name, EmberfallBoss.Variant.STANDARD))
 
 func spawn_enemy() -> void:
 	var angle := randf_range(0.0, TAU)

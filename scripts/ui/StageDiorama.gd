@@ -3,19 +3,17 @@ extends Control
 ## con el fondo, sus decorados alrededor y el jefe que espera al final,
 ## asomando detrás como una sombra. El héroe lo coloca MapSelection encima.
 
-const FLOORS := {
-	1: "res://assets/mundo/suelos/cap1_criptas.png",
-	2: "res://assets/mundo/suelos/cap2_cavernas.png",
-	3: "res://assets/mundo/suelos/cap3_forja.png",
-}
 const DECOR_DIR := "res://assets/mundo/decorados/cap%d/"
-const BOSSES := {
-	1: "res://assets/personajes/jefes/01_coloso_runico/idle.png",
-	2: "res://assets/personajes/jefes/02_guardian_hueco/idle.png",
-	3: "res://assets/personajes/jefes/03_matriarca_ceniza/idle.png",
+## Suelo, luz y jefe salen de ChapterCatalog y EmberfallBoss.
+## Cuando un capítulo no tiene un decorado del LAYOUT, prueba estos parecidos
+## (los del glaciar se llaman distinto).
+const DECOR_ALIASES := {
+	"pilar.png": ["pilar_fracturado.png"],
+	"lapida.png": ["obelisco_runico.png"],
+	"brasero.png": ["cristales_glaciales.png"],
+	"cristal.png": ["roca_cristal.png"],
+	"calaveras.png": ["fragmentos_hielo.png"],
 }
-## Color de la luz del capítulo: resplandor del suelo y tinte del jefe.
-const GLOWS := {1: Color("8a5cf0"), 2: Color("3fd6a8"), 3: Color("ff8a3c")}
 ## [archivo, centro x (0-1), base y (0-1), alto en px, delante del héroe]
 const LAYOUT := [
 	["pilar.png", 0.13, 0.70, 112.0, false],
@@ -47,7 +45,7 @@ func front_layer() -> Control:
 	return _front
 
 func set_chapter(chapter: int) -> void:
-	chapter = clampi(chapter, 1, 3)
+	chapter = clampi(chapter, 1, ChapterCatalog.CHAPTER_COUNT)
 	if chapter == _chapter:
 		return
 	_chapter = chapter
@@ -57,15 +55,16 @@ func set_chapter(chapter: int) -> void:
 	for layer in [_back, front_layer()]:
 		for child in layer.get_children():
 			child.queue_free()
-	var glow_color: Color = GLOWS[chapter]
+	var glow_color := ChapterCatalog.glow(chapter)
 
 	# Jefe: grande, oscuro y teñido con la luz del capítulo.
-	var boss := _picture(BOSSES[chapter], 0.5, 0.58, 200.0)
-	boss.modulate = Color(0.46, 0.42, 0.6, 0.92).lerp(Color(glow_color, 0.92), 0.2)
+	var variant := int(EmberfallBoss.Variant.get(ChapterCatalog.boss_variant_name(chapter), EmberfallBoss.Variant.STANDARD))
+	var boss := _picture(EmberfallBoss.art_folder(variant) + "idle.png", 0.5, 0.58, 200.0)
+	boss.modulate = Color(0.46, 0.42, 0.6, 0.92).lerp(Color(glow_color, 0.92), 0.2) * EmberfallBoss.art_tint(variant)
 	_back.add_child(boss)
 
 	var floor_rect := TextureRect.new()
-	floor_rect.texture = load(FLOORS[chapter])
+	floor_rect.texture = load(ChapterCatalog.floor_path(chapter))
 	floor_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	floor_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	floor_rect.stretch_mode = TextureRect.STRETCH_SCALE
@@ -90,7 +89,7 @@ func set_chapter(chapter: int) -> void:
 	_back.add_child(glow)
 
 	for entry in LAYOUT:
-		var path := _decor_path(chapter, str(entry[0]))
+		var path := _decor_path(ChapterCatalog.decor_folder(chapter), str(entry[0]))
 		if path == "":
 			continue
 		var picture := _picture(path, float(entry[1]), float(entry[2]), float(entry[3]))
@@ -108,7 +107,12 @@ func _decor_path(chapter: int, file: String) -> String:
 	if ResourceLoader.exists(folder + file):
 		return folder + file
 	var numbered := folder + file.get_basename() + "_1.png"
-	return numbered if ResourceLoader.exists(numbered) else ""
+	if ResourceLoader.exists(numbered):
+		return numbered
+	for alias: String in DECOR_ALIASES.get(file, []):
+		if ResourceLoader.exists(folder + alias):
+			return folder + alias
+	return ""
 
 ## Imagen de `height` px de alto, centrada en x y apoyada en y (fracciones).
 func _picture(path: String, center_x: float, base_y: float, height: float) -> TextureRect:

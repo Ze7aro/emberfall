@@ -19,7 +19,8 @@ func _run() -> void:
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "translation", "language_setting",
-			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit"]:
+			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
+			"campaign_chapters", "chapter_art", "campaign_save_progress"]:
 		_current = test
 		call("_test_" + test)
 	print("")
@@ -453,3 +454,71 @@ func _test_run_forfeit() -> void:
 	_expect(_state.forfeit_pending_run().is_empty(), "abandonar dos veces no entrega nada")
 	_expect(int(_state.run_stats.get("lifetime_kills", 0)) == kills_before + 7 and _state.energy == energy_before, "ni cambia bajas ni energía")
 	_reset_run_state()
+
+# --- Campaña: 5 capítulos x 3 subcapítulos --------------------------------------
+
+func _test_campaign_chapters() -> void:
+	_expect(_state.STAGE_COUNT == 15, "la campaña tiene 15 etapas")
+	_expect(ChapterCatalog.STAGE_NAMES.size() == _state.STAGE_COUNT, "cada etapa tiene nombre")
+	var expected_chapters := [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5]
+	var chapters_ok := true
+	var subs_ok := true
+	for i in 15:
+		chapters_ok = chapters_ok and ChapterCatalog.chapter_of_stage(i + 1) == expected_chapters[i]
+		subs_ok = subs_ok and ChapterCatalog.subchapter_of_stage(i + 1) == i % 3 + 1
+	_expect(chapters_ok, "las etapas se agrupan de a 3 por capítulo")
+	_expect(subs_ok, "cada capítulo numera sus subcapítulos 1-3")
+	_expect(is_equal_approx(ChapterCatalog.stage_difficulty(1), 1.0), "la etapa 1-1 no cambia de dificultad")
+	_expect(is_equal_approx(ChapterCatalog.stage_difficulty(4), 1.15), "cada capítulo suma 15%")
+	_expect(is_equal_approx(ChapterCatalog.stage_difficulty(15), 1.7), "la 5-3 es x1.7")
+	var rising := true
+	for i in range(1, 15):
+		rising = rising and ChapterCatalog.stage_difficulty(i + 1) > ChapterCatalog.stage_difficulty(i)
+	_expect(rising, "la dificultad sube en cada etapa")
+	_expect(ChapterCatalog.chapter_of_stage(99) == 5 and ChapterCatalog.chapter_of_stage(0) == 1, "índices fuera de rango no rompen")
+
+## Enemy scripts use autoloads, so they are loaded here (at run time) instead
+## of being named in this file, which compiles before autoloads exist.
+func _test_chapter_art() -> void:
+	var enemy_script: GDScript = load("res://scripts/components/enemy.gd")
+	var boss_script: GDScript = load("res://scripts/components/boss_enemy.gd")
+	var variants: Dictionary = boss_script.get_script_constant_map()["Variant"]
+	for chapter in range(1, ChapterCatalog.CHAPTER_COUNT + 1):
+		_expect(ResourceLoader.exists(ChapterCatalog.floor_path(chapter)), "el capítulo %d tiene suelo" % chapter)
+		var decor := "res://assets/mundo/decorados/cap%d/" % ChapterCatalog.decor_folder(chapter)
+		_expect(DirAccess.dir_exists_absolute(decor), "el capítulo %d tiene decorados" % chapter)
+		var variant := int(variants.get(ChapterCatalog.boss_variant_name(chapter), -1))
+		_expect(variant >= 0, "el jefe del capítulo %d existe" % chapter)
+		_expect(ResourceLoader.exists(str(boss_script.art_folder(variant)) + "idle.png"), "el jefe del capítulo %d tiene arte" % chapter)
+		for folder in ["chaser", "fast", "tank", "shooter", "charger", "elite"]:
+			var art: Dictionary = enemy_script.walk_art(folder, chapter)
+			_expect((art["side"] as Array).size() == 3, "cap %d %s tiene 3 cuadros" % [chapter, folder])
+			if ChapterCatalog.roster_folder(chapter, folder) != "":
+				_expect((art["front"] as Array).size() == 3, "cap %d %s tiene vista de frente" % [chapter, folder])
+				_expect(bool(art["pixel"]) and int(art["facing"]) == 1, "cap %d %s es pixel art mirando a la derecha" % [chapter, folder])
+	# Every roster creature has a bestiary entry with its own picture.
+	var bestiary: GDScript = load("res://scripts/data/bestiary_catalog.gd")
+	var entries: Array = bestiary.get_script_constant_map()["ENTRIES"]
+	for chapter in range(1, ChapterCatalog.CHAPTER_COUNT + 1):
+		for folder in ["chaser", "fast", "tank", "shooter", "charger", "elite"]:
+			var path := ChapterCatalog.roster_folder(chapter, folder)
+			if path == "":
+				continue
+			var listed := entries.filter(func(e): return e.has("roster") and ChapterCatalog.ENEMY_DIR + str(e["roster"]) == path)
+			_expect(listed.size() == 1, "el bestiario lista %s" % path)
+			if listed.size() == 1:
+				_expect(bestiary.texture(listed[0]) != null, "%s tiene imagen en el bestiario" % path)
+	for which in [3, 4]:
+		_expect(bestiary.has("boss_%d" % which), "el bestiario lista al jefe %d" % which)
+	_expect(not bool(enemy_script.walk_art("chaser", 1)["pixel"]), "el arte clásico se sigue suavizando")
+
+func _test_campaign_save_progress() -> void:
+	_state.load_data({"highest_stage_cleared": 10})
+	_expect(_state.highest_stage_cleared == 10, "un guardado viejo conserva su progreso por índice")
+	_expect(_state.is_stage_unlocked(11) and not _state.is_stage_unlocked(12), "desbloquea la siguiente etapa")
+	_state.load_data({"highest_stage_cleared": 99})
+	_expect(_state.highest_stage_cleared == 15, "el progreso se recorta a 15 etapas")
+	_state.load_data({"highest_stage_cleared": 8})
+	_expect(not _state.are_dungeons_unlocked(), "las mazmorras siguen cerradas antes del fin del capítulo 3")
+	_state.load_data({"highest_stage_cleared": 9})
+	_expect(_state.are_dungeons_unlocked(), "las mazmorras se abren al terminar el capítulo 3")

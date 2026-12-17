@@ -371,29 +371,84 @@ const MINIBOSS_IDLE_TEXTURES: Array[Texture2D] = [
 	preload("res://assets/personajes/jefes/03_matriarca_ceniza/idle.png"),
 ]
 static var _walk_cache := {}
+static var _art_cache := {}
 var _walk_phase := randf() * 10.0
 var _face_left := false
+## Chapter rosters have a side view and a front view: "side" while walking
+## mostly sideways, "front" while walking mostly up or down.
+var _view := "side"
 var _last_draw_state := ""
 
 static func walk_frames(folder: String, chapter: int) -> Array:
+	return walk_art(folder, chapter)["side"]
+
+## A chapter's art for an archetype folder ("chaser" ... "elite"):
+##   {side: [3 frames], front: [3 frames, or empty], facing: -1/0/1, pixel: bool}
+## With a ChapterCatalog roster: <roster>/side_right/ and <roster>/front/
+## walk_00..02.png, all on one canvas with the feet on the same row. The
+## classic art is enemigos/<type>/cap<N>/walk_00..02.png (cropped to the
+## character, so they align by the feet); a chapter missing it borrows
+## another chapter's. No art at all ("side" empty) falls back to the shared
+## tinted sprite.
+static func walk_art(folder: String, chapter: int) -> Dictionary:
 	var key := "%s/%d" % [folder, chapter]
-	if _walk_cache.has(key):
-		return _walk_cache[key]
+	if _art_cache.has(key):
+		return _art_cache[key]
+	var art := {"side": [], "front": [], "facing": int(ART_FACING.get(folder, 0)), "pixel": false}
+	var roster := ChapterCatalog.roster_folder(chapter, folder)
+	if roster != "":
+		art["side"] = _load_walk(roster + "side_right/")
+		art["front"] = _load_walk(roster + "front/")
+		art["facing"] = 1
+		art["pixel"] = ChapterCatalog.is_pixel_art(chapter)
+	if (art["side"] as Array).is_empty():
+		art["front"] = []
+		art["facing"] = int(ART_FACING.get(folder, 0))
+		art["pixel"] = false
+		for cap in [chapter, 1, 2, 3]:
+			var frames := _load_walk("%s%s/cap%d/" % [ENEMY_ART_DIR, folder, cap])
+			if not frames.is_empty():
+				art["side"] = frames
+				break
+	_art_cache[key] = art
+	return art
+
+static func _load_walk(base: String) -> Array:
+	if _walk_cache.has(base):
+		return _walk_cache[base]
 	var frames: Array = []
-	for cap in [chapter, 1, 2, 3]:
-		var base := "%s%s/cap%d/" % [ENEMY_ART_DIR, folder, cap]
-		if ResourceLoader.exists(base + "walk_00.png"):
-			for i in 3:
-				var path := base + "walk_%02d.png" % i
-				if ResourceLoader.exists(path):
-					frames.append(load(path))
-			break
-	_walk_cache[key] = frames
+	if ResourceLoader.exists(base + "walk_00.png"):
+		for i in 3:
+			var path := base + "walk_%02d.png" % i
+			if ResourceLoader.exists(path):
+				frames.append(load(path))
+	_walk_cache[base] = frames
 	return frames
+
+func _chapter() -> int:
+	return int(GameState.current_stage_context.get("chapter", 1))
+
+## The frames on screen now (side or front view); empty for bosses and
+## enemies with no art of their own.
+func _current_frames() -> Array:
+	if is_boss:
+		return []
+	var art := walk_art(_art_folder(), _chapter())
+	if _view == "front" and not (art["front"] as Array).is_empty():
+		return art["front"]
+	return art["side"]
+
+func _current_facing() -> int:
+	if is_boss:
+		return 0
+	var art := walk_art(_art_folder(), _chapter())
+	if _view == "front" and not (art["front"] as Array).is_empty():
+		return 0
+	return int(art["facing"])
 
 ## What the enemy looks like right now (for the death effect).
 func death_texture() -> Texture2D:
-	var frames: Array = [] if is_boss else walk_frames(_art_folder(), int(GameState.current_stage_context.get("chapter", 1)))
+	var frames := _current_frames()
 	if not frames.is_empty():
 		return frames[0]
 	if _shared_texture == null:
@@ -401,10 +456,10 @@ func death_texture() -> Texture2D:
 	return _shared_texture
 
 func uses_own_art() -> bool:
-	return not is_boss and not walk_frames(_art_folder(), int(GameState.current_stage_context.get("chapter", 1))).is_empty()
+	return not _current_frames().is_empty()
 
 func faces_left() -> bool:
-	var facing: int = ART_FACING.get(_art_folder(), 0)
+	var facing := _current_facing()
 	return facing != 0 and ((_face_left and facing > 0) or (not _face_left and facing < 0))
 
 func _art_folder() -> String:
@@ -454,10 +509,16 @@ func _draw() -> void:
 	draw_set_transform(Vector2(0, size * 0.42), 0.0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, size * 0.36, Color(0, 0, 0, 0.28))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var frames: Array = [] if is_boss else walk_frames(_art_folder(), int(GameState.current_stage_context.get("chapter", 1)))
+	_update_view()
+	var frames := _current_frames()
 	var top := -size / 2.0
-	if elite_tier >= 2:
-		var chapter := clampi(int(GameState.current_stage_context.get("chapter", 1)), 1, 3)
+	# Mini-bosses wear their chapter boss's pose, except in chapters with a
+	# roster of their own: there they are the roster's élite, bigger.
+	var roster_miniboss := elite_tier >= 2 and ChapterCatalog.roster_folder(_chapter(), "elite") != "" and not frames.is_empty()
+	if roster_miniboss:
+		top = _draw_walk(frames, size)
+	elif elite_tier >= 2:
+		var chapter := clampi(_chapter(), 1, MINIBOSS_IDLE_TEXTURES.size())
 		var boss_texture := MINIBOSS_IDLE_TEXTURES[chapter - 1]
 		if boss_texture:
 			var boss_size := size * 0.62
@@ -482,6 +543,18 @@ func _draw() -> void:
 	draw_rect(Rect2(-bar_width / 2, top - 9, bar_width * clampf(float(hp) / float(max_hp), 0.0, 1.0), 4), Color(0.95, 0.68, 0.25) if is_boss or elite_tier > 0 else Color(0.91, 0.30, 0.29))
 	draw_status_icons(Vector2(0, top - 19))
 
+## Side view while walking clearly sideways, front view while walking clearly
+## up or down; in between it keeps the last one so it doesn't flicker.
+func _update_view() -> void:
+	var ax := absf(velocity.x)
+	var ay := absf(velocity.y)
+	if ax < 5.0 and ay < 5.0:
+		return
+	if ax > ay * 1.2:
+		_view = "side"
+	elif ay > ax * 1.2:
+		_view = "front"
+
 ## Own art: one scale for all frames (from the biggest), bottom-aligned at
 ## the shadow so the walk cycle doesn't bob in size or slide.
 func _draw_walk(frames: Array, size: float) -> float:
@@ -489,14 +562,17 @@ func _draw_walk(frames: Array, size: float) -> float:
 	for f: Texture2D in frames:
 		biggest = maxf(biggest, maxf(f.get_width(), f.get_height()))
 	var k := size * 1.15 / biggest
+	# Small pixel-art rosters are scaled up: keep their pixels sharp.
+	var wanted_filter := CanvasItem.TEXTURE_FILTER_NEAREST if walk_art(_art_folder(), _chapter())["pixel"] else CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if texture_filter != wanted_filter:
+		texture_filter = wanted_filter
 	var t := Time.get_ticks_msec() / 1000.0 + _walk_phase
 	var moving := velocity.length() > 5.0
 	var index: int = WALK_CYCLE[int(t * WALK_FPS) % WALK_CYCLE.size()] if moving else 0
 	var tex: Texture2D = frames[mini(index, frames.size() - 1)]
 	if absf(velocity.x) > 5.0:
 		_face_left = velocity.x < 0.0
-	var facing: int = ART_FACING.get(_art_folder(), 0)
-	var flip := facing != 0 and ((_face_left and facing > 0) or (not _face_left and facing < 0))
+	var flip := faces_left()
 	var drawn := tex.get_size() * k
 	var tint := Color.WHITE
 	if freeze_timer > 0.0:
