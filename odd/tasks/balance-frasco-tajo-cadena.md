@@ -1,6 +1,6 @@
 # Rebalance de Frasco Tóxico, Tajo Sombrío y Cadena Eléctrica
 
-- Estado: esperando decisión (Frasco, Eclipse Eterno y la tanda de correcciones listos; faltan los commits, Tajo y Cadena)
+- Estado: completo (falta la prueba en el teléfono)
 - Ticket del roadmap: no aplica
 - Pedido original: "Vamos despacio de a poco. Planeemos las mejoras de Frasco Tóxico, Tajo Sombrío y Cadena Eléctrica" → "Sí, empezá"
 - Última actualización: 2026-12-17
@@ -69,9 +69,9 @@ Referencias: Aura Ígnea 134 / 427, Meteoros 145 / 384, Ventisca 113 / 212.
 - [x] Frasco Tóxico: impacto, daño directo, veneno que persiste, niveles, contagio; medido en la banda.
 - [x] Agregado a pedido: Eclipse Eterno pasa a dos capas de lunas (la segunda, con la misma cantidad, gira al revés en una órbita ×1,6) y pierde el ×1,5 de daño.
 - [x] Correcciones del análisis: Tormenta de Filos, niveles 2 y 4 de Hacha/Meteoros/Familiar, pasivas de evolución, curación de Corona Solar, textos de Eclipse e Invierno, nieve en capítulos 4 y 5.
-- [ ] Tajo Sombrío: tamaño, cruz, tajo extra, Guadaña con toda muerte; medido y revisado visualmente.
-- [ ] Cadena Eléctrica: caída 10 %, electrocutado 2,5 s, ramas, Tormenta Viva con 2 cadenas; medida.
-- [ ] APK para probar en el teléfono.
+- [x] Tajo Sombrío: tamaño, cruz, tajo extra, Guadaña con toda muerte; medido y revisado visualmente.
+- [x] Cadena Eléctrica: caída 10 %, electrocutado 2,5 s, ramas, Tormenta Viva con 2 cadenas; medida.
+- [x] APK para probar en el teléfono (versión 0.10.0, código 2).
 
 ## Evidencia
 
@@ -85,9 +85,15 @@ Referencias: Aura Ígnea 134 / 427, Meteoros 145 / 384, Ventisca 113 / 212.
 - Tanda de correcciones, horda del minuto 5 (DPS), antes → después: Tormenta de Filos 1827 → 680; Hacha Nv1–5 103/126/171/173/451 → 84/125/153/278/418, EVO 587 → 532; Meteoros 24/38/86/89/145 → 19/41/94/126/168, EVO 384 → 392; Familiar 10/12/31/36/64 → 10/23/58/94/169, EVO 215 → 419; Eclipse Eterno con Fuerza 485.
 - `tools/run_tests.gd` con la prueba `evolution_pairs` (pasivas únicas, curación de Corona Solar, niveles de Hacha y Meteoros, nieve solo en el glaciar): 1569 correctas, 0 fallidas.
 - Capturas de los capítulos 4 y 5 en 390×844 y 768×1024: la nieve se ve sobre el suelo y los enemigos, por debajo del HUD. Son cuadros fijos; el movimiento no se comprobó a la vista.
+- Tajo Sombrío, horda del minuto 5 (DPS), antes → después: Nv1 0 → 10,8 · Nv3 17,8 → 53,0 · Nv5 28,2 → 201,3 · EVO 33,8 → 438,6. Primera versión (18+8×nv, ±68 px, 1,3 s, eco completo) daba 455 / 1529; quedó en 12+5×nv (+4 desde Nv2), ±60 px, 1,5 s, eco al 50 % y estallido al 40 %.
+- Cadena Eléctrica: Nv1 22,6 → 31,9 · Nv3 46,0 → 100,0 · Nv5 69,4 → 176,4 · EVO 156,2 → 447,2. Primera versión (18+7×nv, 1,6 s, Tormenta Viva 2×8 cada 1,2 s) daba 241 / 703; quedó en 14+5×nv, 1,8 s, 2×6 cada 1,5 s.
+- Capturas del Tajo en 390×844 (nivel 5, cruz) y 768×1024 (Guadaña): la cruz se lee y entra en pantalla.
+- `tools/run_tests.gd` con `tajo_sombrio` y `cadena_electrica`: 1578 correctas, 0 fallidas. `tools/check_translations.gd`: ninguno sin traducir.
+- Limitación de la medición: los enemigos quietos favorecen zonas y penalizan cuerpo a cuerpo (Tajo, Aura, Lunas a nivel bajo).
 - No probado en partida real ni en el teléfono.
 
 ## Próximo paso
 
-Con el commit del Frasco confirmado, seguir con el Tajo Sombrío:
-`_trigger_slash` en `scripts/game_world.gd` y `scripts/components/slash_fx.gd`.
+Probar el APK 0.10.0 en el teléfono y ajustar con lo que se sienta. Pendientes
+fuera de este documento: Invierno Perpetuo sigue bajo (212 evolucionada) y las
+activas no muestran qué agrega cada nivel.

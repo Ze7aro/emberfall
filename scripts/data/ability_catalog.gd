@@ -74,7 +74,7 @@ const ACTIVES := {
 		"desc": "Rayo que salta entre enemigos y los electrocuta",
 		"fallback_icon": "rebote_de_proyectiles.png",
 		"color": Color("7ff5ea"),
-		"evolution": {"passive": "amount", "name": "TORMENTA VIVA", "desc": "Rayos más seguidos que saltan sin límite"},
+		"evolution": {"passive": "amount", "name": "TORMENTA VIVA", "desc": "Dos cadenas a la vez que no pierden fuerza al saltar"},
 	},
 	"poison_bomb": {
 		"name": "FRASCO TÓXICO",
@@ -102,7 +102,7 @@ const ACTIVES := {
 		"desc": "Corte amplio a ambos lados",
 		"fallback_icon": "",
 		"color": Color("b07cff"),
-		"evolution": {"passive": "crit", "name": "GUADAÑA DEL VACÍO", "desc": "Los golpes críticos que matan hacen explotar al enemigo"},
+		"evolution": {"passive": "crit", "name": "GUADAÑA DEL VACÍO", "desc": "Cada enemigo que mata estalla; con crítico, el doble de grande"},
 	},
 	"meteor": {
 		"name": "LLUVIA DE METEOROS",

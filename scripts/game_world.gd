@@ -491,7 +491,7 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 			_fire_daggers(skill_level("daggers"))
 	if skills.has("fire") and _due("fire", FIRE_TICK_INTERVAL * haste_upgrade_multiplier()):
 		_tick_fire_aura(skill_level("fire"), delta)
-	if skills.has("chain") and _due("chain", (1.2 if is_evolved("chain") else 2.0) * cd):
+	if skills.has("chain") and _due("chain", (CHAIN_EVO_INTERVAL if is_evolved("chain") else CHAIN_INTERVAL) * cd):
 		_fire_chain(skill_level("chain"))
 	if skills.has("poison_bomb") and _due("poison_bomb", 4.0 * cd):
 		for i in poison_bomb_count(skill_level("poison_bomb")):
@@ -500,8 +500,15 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 		_trigger_blizzard(skill_level("blizzard"))
 	if skills.has("boomerang") and _due("boomerang", boomerang_interval(skill_level("boomerang")) * cd):
 		_fire_boomerang(skill_level("boomerang"))
-	if skills.has("slash") and _due("slash", 1.5 * cd):
-		_trigger_slash(skill_level("slash"))
+	if skills.has("slash"):
+		if _due("slash", SLASH_INTERVAL * cd):
+			_trigger_slash(skill_level("slash"))
+			if skill_level("slash") >= 5:
+				_slash_echo = SLASH_ECHO_DELAY
+		if _slash_echo > 0.0:
+			_slash_echo -= delta
+			if _slash_echo <= 0.0:
+				_trigger_slash(skill_level("slash"), SLASH_ECHO_DAMAGE)
 	if skills.has("meteor"):
 		if _due("meteor", meteor_interval(skill_level("meteor")) * cd):
 			_trigger_meteors(skill_level("meteor"))
@@ -608,26 +615,56 @@ func fire_aura_radius() -> float:
 	return (FIRE_AURA_BASE_RADIUS + 18.0 + 6.0 * skill_level("fire")) * area_multiplier() * (1.4 if is_evolved("fire") else 1.0)
 
 ## Cadena Eléctrica: capped per jump so the arc reads as lightning hopping
-## between nearby enemies, not teleporting across the map. Every hit
-## leaves the target electrocuted (next hit +25%).
+## between nearby enemies, not teleporting across the map. Each jump hits
+## 10% less, and every hit leaves the target electrocuted (next hit +25%)
+## long enough for the next chain to cash it in. From level 3 the chain
+## forks in two at its first target. Tormenta Viva: two chains from the
+## hero to different enemies, no damage falloff.
+const CHAIN_INTERVAL := 1.8
+const CHAIN_EVO_INTERVAL := 1.5
+const CHAIN_FALLOFF := 0.9
+const CHAIN_SHOCK_TIME := 2.5
+const CHAIN_EVO_JUMPS := 6
+
+func chain_damage(lvl: int) -> int:
+	return 14 + 5 * lvl
+
+func chain_jumps(lvl: int) -> int:
+	return 2 + lvl + amount_bonus() + bounce_bonus()
+
 func _fire_chain(lvl: int) -> void:
 	damage_source = "chain"
 	SfxPlayer.play("abilities/chain_lightning.wav")
-	var remaining := enemies.duplicate()
-	var origin := player.global_position
-	var jumps := 20 if is_evolved("chain") else 2 + lvl + amount_bonus() + bounce_bonus()
+	var hit := {}
+	if is_evolved("chain"):
+		for i in 2:
+			_run_chain(player.global_position, CHAIN_EVO_JUMPS + amount_bonus() + bounce_bonus(), 1.0, lvl, hit)
+		return
+	var jumps := chain_jumps(lvl)
+	var path := _run_chain(player.global_position, jumps, CHAIN_FALLOFF, lvl, hit)
+	if lvl >= 3 and not path.is_empty():
+		_run_chain(path[0], maxi(1, jumps / 2), CHAIN_FALLOFF, lvl, hit, 1)
+
+## One lightning path: `jumps` hops from `origin`, never hitting an enemy in
+## `hit` twice. Returns where each hop landed.
+func _run_chain(origin: Vector2, jumps: int, falloff: float, lvl: int, hit: Dictionary, first_index: int = 0) -> Array[Vector2]:
+	var path: Array[Vector2] = []
 	var jump_range := CHAIN_JUMP_RANGE * area_multiplier()
-	for i in mini(jumps, remaining.size()):
-		var target: EmberfallEnemy = nearest_from(remaining, origin, jump_range)
+	for i in jumps:
+		var candidates := enemies.filter(func(e): return is_instance_valid(e) and not e.dead and not hit.has(e))
+		var target: EmberfallEnemy = nearest_from(candidates, origin, jump_range)
 		if not target:
 			break
-		var jump_damage := maxi(1, int(round((16.0 + lvl * 6.0) * pow(0.75, i))))
-		_apply_damage(target, jump_damage)
-		if is_instance_valid(target):
-			target.apply_shock(1.5 * duration_multiplier())
-		_spawn_chain_fx(origin, target.global_position)
-		origin = target.global_position
-		remaining.erase(target)
+		hit[target] = true
+		var at := target.global_position
+		var jump_damage := maxi(1, int(round(chain_damage(lvl) * pow(falloff, first_index + i))))
+		_apply_damage(target, jump_damage, true, true, "chain")
+		if is_instance_valid(target) and not target.dead:
+			target.apply_shock(CHAIN_SHOCK_TIME * duration_multiplier())
+		_spawn_chain_fx(origin, at)
+		path.append(at)
+		origin = at
+	return path
 
 ## Ventisca: a lasting frost zone drops at a random spot near the player (not
 ## centered on them) and keeps chilling/damaging anything that stays inside
@@ -791,34 +828,68 @@ func _fire_boomerang(lvl: int) -> void:
 		add_child(axe)
 
 ## Tajo Sombrío: one wide horizontal cut to both sides at once, so it
-## covers the player's flanks no matter where they face.
-func _trigger_slash(lvl: int) -> void:
-	var half_width := (65.0 + 9.0 * lvl) * area_multiplier()
-	var half_height := 24.0 * area_multiplier()
-	var hit_damage := 14 + 6 * lvl
+## covers the player's flanks no matter where they face. Levels: 2 more
+## damage, 3 a vertical cut too (a cross), 4 longer cuts, 5 the cut repeats
+## 0.2 s later. Guadaña del Vacío: +15% crit chance on the cut, every kill
+## bursts into nearby enemies and critical kills burst twice as wide.
+const SLASH_INTERVAL := 1.5
+const SLASH_ECHO_DELAY := 0.2
+## The level-5 echo cut hits for this share of the damage.
+const SLASH_ECHO_DAMAGE := 0.5
+## Margin added to the cut's half-height so enemies whose body overlaps the
+## strip (positions are at their feet) still get hit.
+const SLASH_BODY_MARGIN := 20.0
+const GUADANA_CRIT_BONUS := 0.15
+var _slash_echo := 0.0
+## Extra crit chance for the hits being applied right now (Guadaña).
+var _bonus_crit := 0.0
+
+func slash_half_width(lvl: int) -> float:
+	return (80.0 + 12.0 * lvl) * (1.2 if lvl >= 4 else 1.0) * area_multiplier()
+
+func slash_half_height(_lvl: int) -> float:
+	return 40.0 * area_multiplier()
+
+func slash_damage(lvl: int) -> int:
+	return 12 + 5 * lvl + (4 if lvl >= 2 else 0)
+
+func _trigger_slash(lvl: int, damage_share: float = 1.0) -> void:
 	damage_source = "slash"
 	SfxPlayer.play("combat/basic_melee.wav")
-	for enemy in enemies:
+	_slash_cut(lvl, false, damage_share)
+	if lvl >= 3:
+		_slash_cut(lvl, true, damage_share)
+
+func _slash_cut(lvl: int, vertical: bool, damage_share: float = 1.0) -> void:
+	var half_width := slash_half_width(lvl)
+	var half_height := slash_half_height(lvl)
+	var hit_damage := maxi(1, int(round(slash_damage(lvl) * damage_share)))
+	var evolved_slash := is_evolved("slash")
+	_bonus_crit = GUADANA_CRIT_BONUS if evolved_slash else 0.0
+	for enemy in enemies.duplicate():
 		if not is_instance_valid(enemy) or enemy.dead:
 			continue
 		var offset: Vector2 = enemy.global_position - player.global_position
-		if absf(offset.x) > half_width or absf(offset.y) > half_height + 20.0:
+		var along := absf(offset.y if vertical else offset.x)
+		var across := absf(offset.x if vertical else offset.y)
+		if along > half_width or across > half_height + SLASH_BODY_MARGIN:
 			continue
 		var hit_pos: Vector2 = enemy.global_position
-		var killed := _apply_damage(enemy, hit_damage)
-		# Guadaña del Vacío: critical kills burst into nearby enemies.
-		if killed and _last_hit_crit and is_evolved("slash"):
-			_void_burst(hit_pos, int(hit_damage * 0.6))
+		var killed := _apply_damage(enemy, hit_damage, true, true, "slash")
+		if killed and evolved_slash:
+			_void_burst(hit_pos, int(hit_damage * 0.4), 2.0 if _last_hit_crit else 1.0)
+	_bonus_crit = 0.0
 	var fx := EmberfallSlashFx.new()
 	fx.half_width = half_width
 	fx.half_height = half_height
 	fx.color = AbilityCatalog.color("slash")
-	fx.evolved = is_evolved("slash")
+	fx.evolved = evolved_slash
 	fx.position = Vector2(0, -6)
+	fx.rotation = PI / 2.0 if vertical else 0.0
 	player.add_child(fx)
 
-func _void_burst(at: Vector2, burst_damage: int) -> void:
-	var radius := 60.0 * area_multiplier()
+func _void_burst(at: Vector2, burst_damage: int, size: float = 1.0) -> void:
+	var radius := 60.0 * area_multiplier() * size
 	for enemy in enemies:
 		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(at) < radius:
 			_apply_damage(enemy, burst_damage, false, false)
@@ -1099,7 +1170,7 @@ func _apply_damage(enemy: EmberfallEnemy, amount: int, apply_multiplier: bool = 
 		_empowered = false
 		final_amount *= 2.0
 		spawn_ring(enemy.global_position, EquipmentCatalog.RARITY_COLORS["legendary"], 46.0, 0.3, 4.0)
-	if can_crit and randf() < crit_chance():
+	if can_crit and randf() < crit_chance() + _bonus_crit:
 		_last_hit_crit = true
 		final_amount *= crit_multiplier()
 	var dealt := int(round(final_amount))

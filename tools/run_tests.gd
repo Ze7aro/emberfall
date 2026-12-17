@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica"]:
 		_current = test
 		call("_test_" + test)
 	print("")
@@ -644,3 +644,72 @@ func _test_evolution_pairs() -> void:
 	_reset_run_state()
 	for chapter in range(1, ChapterCatalog.CHAPTER_COUNT + 1):
 		_expect((ChapterCatalog.weather(chapter) == "snow") == (chapter >= 4), "nieve solo en el glaciar (capítulo %d)" % chapter)
+
+## Tajo Sombrío: the cross from level 3 and Guadaña's burst on every kill.
+func _test_tajo_sombrio() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	for enemy in world.enemies.duplicate():
+		enemy.queue_free()
+	world.enemies.clear()
+	var origin: Vector2 = world.player.global_position
+	var make := func(offset: Vector2, hp: int) -> Node:
+		var enemy: Node = world._spawn_enemy_at(origin + offset, 0)
+		enemy.max_hp = hp
+		enemy.hp = hp
+		return enemy
+	var side: Node = make.call(Vector2(90, 0), 100000)
+	var above: Node = make.call(Vector2(0, -90), 100000)
+	world._trigger_slash(2)
+	_expect(side.hp < 100000 and above.hp == 100000, "nivel 2: solo el corte horizontal")
+	world._trigger_slash(3)
+	_expect(above.hp < 100000, "nivel 3: el corte vertical forma una cruz")
+	world.evolved.append("slash")
+	var victim: Node = make.call(Vector2(-90, 50), 1)
+	# Outside the cut (across > 60) but within the burst (50 px from the victim).
+	var bystander: Node = make.call(Vector2(-90, 100), 100000)
+	world._trigger_slash(1)
+	_expect(not is_instance_valid(victim) or victim.dead, "el tajo mata al enemigo débil")
+	_expect(bystander.hp < 100000, "Guadaña del Vacío: la baja estalla aunque no sea crítica")
+	_drop_world(world)
+	_reset_run_state()
+
+## Cadena Eléctrica: 10% falloff, the fork from level 3, Tormenta Viva's two
+## chains without falloff, and a shock that outlasts the cooldown.
+func _test_cadena_electrica() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	for enemy in world.enemies.duplicate():
+		enemy.queue_free()
+	world.enemies.clear()
+	var origin: Vector2 = world.player.global_position
+	var line: Array = []
+	for i in 12:
+		# A 4×3 grid that fits on screen (targets must be visible).
+		var enemy: Node = world._spawn_enemy_at(origin + Vector2(-90 + 60 * (i % 4), -100 + 70 * (i / 4)), 0)
+		enemy.max_hp = 100000
+		enemy.hp = 100000
+		line.append(enemy)
+	world.skills["chain"] = 1
+	world._fire_chain(1)
+	var hit_count := line.filter(func(e): return e.hp < 100000).size()
+	_expect(hit_count == world.chain_jumps(1), "nivel 1: %d saltos" % world.chain_jumps(1))
+	_expect(line[0].shock_timer >= world.CHAIN_INTERVAL, "el electrocutado dura hasta la cadena siguiente")
+	for e in line:
+		e.hp = 100000
+		e.shock_timer = 0.0
+	world._fire_chain(3)
+	hit_count = line.filter(func(e): return e.hp < 100000).size()
+	_expect(hit_count == world.chain_jumps(3) + world.chain_jumps(3) / 2, "nivel 3: la cadena se divide en dos")
+	for e in line:
+		e.hp = 100000
+		e.shock_timer = 0.0
+	world.evolved.append("chain")
+	world._fire_chain(5)
+	var damages := line.filter(func(e): return e.hp < 100000).map(func(e): return 100000 - e.hp)
+	_expect(damages.size() == world.CHAIN_EVO_JUMPS * 2, "Tormenta Viva: dos cadenas de %d saltos" % world.CHAIN_EVO_JUMPS)
+	_expect(damages.min() * 1.6 >= damages.max(), "Tormenta Viva no pierde fuerza al saltar")
+	_drop_world(world)
+	_reset_run_state()
