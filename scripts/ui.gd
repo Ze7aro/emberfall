@@ -17,6 +17,9 @@ var panel: PanelContainer
 var pause_button: Button
 var pause_panel: PanelContainer
 var _confirm_exit := false
+## Debug builds: CAMBIAR's panel and the owned ability picked to leave.
+var _swap_panel: PanelContainer
+var _swap_out := ""
 var _level_up_cards: Array[PanelContainer] = []
 var _level_up_card_styles: Dictionary = {}
 var _banish_hint: Label
@@ -109,6 +112,28 @@ func setup(owner: Node) -> void:
 	pause_button.pressed.connect(_toggle_pause)
 	add_child(pause_button)
 
+	# Testing aid, editor/debug builds only (never in an exported release).
+	if OS.is_debug_build():
+		var debug_column := VBoxContainer.new()
+		debug_column.anchor_left = 1.0; debug_column.anchor_right = 1.0
+		debug_column.offset_left = -76; debug_column.offset_right = -16
+		debug_column.offset_top = top + XP_BAR_HEIGHT + 90
+		debug_column.add_theme_constant_override("separation", 4)
+		add_child(debug_column)
+		for entry in [["ACTIVA", "active"], ["PASIVA", "passive"], ["NV PJ", "hero_level"], ["CAMBIAR", "swap"]]:
+			var debug_button := Button.new()
+			debug_button.text = str(entry[0])
+			debug_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			debug_button.focus_mode = Control.FOCUS_NONE
+			debug_button.add_theme_font_size_override("font_size", 10)
+			debug_button.custom_minimum_size = Vector2(60, 26)
+			var action := str(entry[1])
+			if action == "swap":
+				debug_button.pressed.connect(_open_swap_panel)
+			else:
+				debug_button.pressed.connect(func(): world.debug_action(action))
+			debug_column.add_child(debug_button)
+
 	_announce_label = Label.new()
 	_announce_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_announce_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -183,7 +208,10 @@ func _process(_delta: float) -> void:
 	if not is_instance_valid(world):
 		return
 	pause_button.visible = GameState.screen == "playing"
-	if GameState.screen == "paused" and not pause_panel:
+	if GameState.screen != "paused" and _swap_panel:
+		_swap_panel.queue_free()
+		_swap_panel = null
+	if GameState.screen == "paused" and not pause_panel and not _swap_panel:
 		show_pause_panel()
 	if GameState.screen != "paused" and pause_panel:
 		pause_panel.queue_free()
@@ -496,6 +524,100 @@ func _reroll() -> void:
 	if world.reroll_power_choices():
 		SfxPlayer.play_ui("ui/ui_select.wav")
 		_close_level_up_panel()
+
+# --- Debug CAMBIAR ------------------------------------------------------------
+
+## Pauses the run and opens the swap panel: tap an owned ability, then the one
+## that takes its place. It uses the "paused" screen, so back and focus loss
+## work as in the pause menu. Debug builds only, hence not translated.
+func _open_swap_panel() -> void:
+	if GameState.screen != "playing" or _swap_panel:
+		return
+	_swap_out = ""
+	_swap_panel = PanelContainer.new()
+	_swap_panel.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_swap_panel.theme = UiTheme.make_theme()
+	_swap_panel.add_theme_stylebox_override("panel", UiTheme.kit("panel_modal", UiTheme.panel(UiTheme.PURPLE, UiTheme.CORNER, 4)))
+	_add_blocker_for(_swap_panel)
+	_swap_panel.anchor_left = 0.5; _swap_panel.anchor_right = 0.5
+	_swap_panel.anchor_top = 0.5; _swap_panel.anchor_bottom = 0.5
+	_swap_panel.offset_left = -SWAP_PANEL_SIZE.x / 2.0; _swap_panel.offset_right = SWAP_PANEL_SIZE.x / 2.0
+	_swap_panel.offset_top = -SWAP_PANEL_SIZE.y / 2.0; _swap_panel.offset_bottom = SWAP_PANEL_SIZE.y / 2.0
+	_swap_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_swap_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	add_child(_swap_panel)
+	_build_swap_content()
+	GameState.change_screen("paused")
+
+const SWAP_PANEL_SIZE := Vector2(350, 640)
+const SWAP_COLUMNS := 4
+
+func _build_swap_content() -> void:
+	for child in _swap_panel.get_children():
+		_swap_panel.remove_child(child)
+		child.queue_free()
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	_swap_panel.add_child(box)
+	box.add_child(_card_label("CAMBIAR", 20, UiTheme.PURPLE))
+	var actives: Array = world.debug_swappable(true)
+	var passives: Array = world.debug_swappable(false)
+	box.add_child(_card_label("1. Tocá la que sale" if not (actives + passives).is_empty() else "Todavía no tenés habilidades para cambiar", 12, UiTheme.ACCENT))
+	for group: Array in [actives, passives]:
+		if not group.is_empty():
+			box.add_child(_swap_grid(group, true))
+	if _swap_out != "":
+		box.add_child(_card_label("2. Tocá la que entra por %s" % AbilityCatalog.display_name(_swap_out), 12, UiTheme.ACCENT))
+		box.add_child(_swap_grid(world.debug_swap_candidates(_swap_out), false))
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(spacer)
+	box.add_child(_action_button("CERRAR", true, _toggle_pause))
+
+func _swap_grid(ids: Array, is_owned: bool) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = SWAP_COLUMNS
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	for id: String in ids:
+		grid.add_child(_swap_cell(id, is_owned))
+	return grid
+
+func _swap_cell(id: String, is_owned: bool) -> Control:
+	var selected := is_owned and id == _swap_out
+	var cell := PanelContainer.new()
+	cell.name = id
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.custom_minimum_size = Vector2(0, 64)
+	var style := UiTheme.slot(selected, 4)
+	if selected:
+		style.border_color = GOLD
+	cell.add_theme_stylebox_override("panel", style)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 1)
+	cell.add_child(stack)
+	var icon := _ability_icon(id, is_owned and world.is_evolved(id), 28.0)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stack.add_child(icon)
+	var label := AbilityCatalog.display_name(id)
+	if is_owned:
+		label += " %d" % world.ability_level(id)
+	stack.add_child(_card_label(label, 8, GOLD if selected else UiTheme.TEXT))
+	var pick := Button.new()
+	pick.name = "Pick"
+	pick.flat = true
+	pick.focus_mode = Control.FOCUS_NONE
+	pick.pressed.connect(_on_swap_cell.bind(id, is_owned))
+	cell.add_child(pick)
+	return cell
+
+func _on_swap_cell(id: String, is_owned: bool) -> void:
+	SfxPlayer.play_ui("ui/ui_select.wav")
+	if is_owned:
+		_swap_out = id
+		_build_swap_content()
+	elif world.debug_swap(_swap_out, id):
+		GameState.change_screen("playing")
 
 func show_pause_panel() -> void:
 	pause_panel = PanelContainer.new()

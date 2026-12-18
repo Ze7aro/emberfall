@@ -19,7 +19,8 @@ func _run() -> void:
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "translation", "language_setting",
-			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit"]:
+			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos"]:
 		_current = test
 		call("_test_" + test)
 	print("")
@@ -452,4 +453,367 @@ func _test_run_forfeit() -> void:
 	_expect(_state.equipment_inventory.size() == inventory_before + 1, "abandonar entrega el botín pendiente")
 	_expect(_state.forfeit_pending_run().is_empty(), "abandonar dos veces no entrega nada")
 	_expect(int(_state.run_stats.get("lifetime_kills", 0)) == kills_before + 7 and _state.energy == energy_before, "ni cambia bajas ni energía")
+	_reset_run_state()
+
+# --- Campaña: 5 capítulos x 3 subcapítulos --------------------------------------
+
+func _test_campaign_chapters() -> void:
+	_expect(_state.STAGE_COUNT == 15, "la campaña tiene 15 etapas")
+	_expect(ChapterCatalog.STAGE_NAMES.size() == _state.STAGE_COUNT, "cada etapa tiene nombre")
+	var expected_chapters := [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5]
+	var chapters_ok := true
+	var subs_ok := true
+	for i in 15:
+		chapters_ok = chapters_ok and ChapterCatalog.chapter_of_stage(i + 1) == expected_chapters[i]
+		subs_ok = subs_ok and ChapterCatalog.subchapter_of_stage(i + 1) == i % 3 + 1
+	_expect(chapters_ok, "las etapas se agrupan de a 3 por capítulo")
+	_expect(subs_ok, "cada capítulo numera sus subcapítulos 1-3")
+	_expect(is_equal_approx(ChapterCatalog.stage_difficulty(1), 1.0), "la etapa 1-1 no cambia de dificultad")
+	_expect(is_equal_approx(ChapterCatalog.stage_difficulty(4), 1.15), "cada capítulo suma 15%")
+	_expect(is_equal_approx(ChapterCatalog.stage_difficulty(15), 1.7), "la 5-3 es x1.7")
+	var rising := true
+	for i in range(1, 15):
+		rising = rising and ChapterCatalog.stage_difficulty(i + 1) > ChapterCatalog.stage_difficulty(i)
+	_expect(rising, "la dificultad sube en cada etapa")
+	_expect(ChapterCatalog.chapter_of_stage(99) == 5 and ChapterCatalog.chapter_of_stage(0) == 1, "índices fuera de rango no rompen")
+
+## Enemy scripts use autoloads, so they are loaded here (at run time) instead
+## of being named in this file, which compiles before autoloads exist.
+func _test_chapter_art() -> void:
+	var enemy_script: GDScript = load("res://scripts/components/enemy.gd")
+	var boss_script: GDScript = load("res://scripts/components/boss_enemy.gd")
+	var variants: Dictionary = boss_script.get_script_constant_map()["Variant"]
+	for chapter in range(1, ChapterCatalog.CHAPTER_COUNT + 1):
+		_expect(ResourceLoader.exists(ChapterCatalog.floor_path(chapter)), "el capítulo %d tiene suelo" % chapter)
+		var decor := "res://assets/mundo/decorados/cap%d/" % ChapterCatalog.decor_folder(chapter)
+		_expect(DirAccess.dir_exists_absolute(decor), "el capítulo %d tiene decorados" % chapter)
+		var variant := int(variants.get(ChapterCatalog.boss_variant_name(chapter), -1))
+		_expect(variant >= 0, "el jefe del capítulo %d existe" % chapter)
+		_expect(ResourceLoader.exists(str(boss_script.art_folder(variant)) + "idle.png"), "el jefe del capítulo %d tiene arte" % chapter)
+		for folder in ["chaser", "fast", "tank", "shooter", "charger", "elite"]:
+			var art: Dictionary = enemy_script.walk_art(folder, chapter)
+			_expect((art["side"] as Array).size() == 3, "cap %d %s tiene 3 cuadros" % [chapter, folder])
+			if ChapterCatalog.roster_folder(chapter, folder) != "":
+				_expect((art["front"] as Array).size() == 3, "cap %d %s tiene vista de frente" % [chapter, folder])
+				_expect(bool(art["pixel"]) and int(art["facing"]) == 1, "cap %d %s es pixel art mirando a la derecha" % [chapter, folder])
+	# Every roster creature has a bestiary entry with its own picture.
+	var bestiary: GDScript = load("res://scripts/data/bestiary_catalog.gd")
+	var entries: Array = bestiary.get_script_constant_map()["ENTRIES"]
+	for chapter in range(1, ChapterCatalog.CHAPTER_COUNT + 1):
+		for folder in ["chaser", "fast", "tank", "shooter", "charger", "elite"]:
+			var path := ChapterCatalog.roster_folder(chapter, folder)
+			if path == "":
+				continue
+			var listed := entries.filter(func(e): return e.has("roster") and ChapterCatalog.ENEMY_DIR + str(e["roster"]) == path)
+			_expect(listed.size() == 1, "el bestiario lista %s" % path)
+			if listed.size() == 1:
+				_expect(bestiary.texture(listed[0]) != null, "%s tiene imagen en el bestiario" % path)
+	for which in [3, 4]:
+		_expect(bestiary.has("boss_%d" % which), "el bestiario lista al jefe %d" % which)
+	_expect(not bool(enemy_script.walk_art("chaser", 1)["pixel"]), "el arte clásico se sigue suavizando")
+
+func _test_campaign_save_progress() -> void:
+	_state.load_data({"highest_stage_cleared": 10})
+	_expect(_state.highest_stage_cleared == 10, "un guardado viejo conserva su progreso por índice")
+	_expect(_state.is_stage_unlocked(11) and not _state.is_stage_unlocked(12), "desbloquea la siguiente etapa")
+	_state.load_data({"highest_stage_cleared": 99})
+	_expect(_state.highest_stage_cleared == 15, "el progreso se recorta a 15 etapas")
+	_state.load_data({"highest_stage_cleared": 8})
+	_expect(not _state.are_dungeons_unlocked(), "las mazmorras siguen cerradas antes del fin del capítulo 3")
+	_state.load_data({"highest_stage_cleared": 9})
+	_expect(_state.are_dungeons_unlocked(), "las mazmorras se abren al terminar el capítulo 3")
+
+## Frasco Tóxico: the splash, pool and stacking poison; Peste Negra's pools
+## stay plain; Plaga Abisal's contagion respects its cap.
+func _test_frasco_toxico() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var far := Vector2(900, 900)
+	var make_target := func() -> Node:
+		var enemy: Node = world._spawn_enemy_at(far, 0)
+		enemy.max_hp = 100000
+		enemy.hp = 100000
+		enemy.move_speed = 0.0
+		return enemy
+	# Stacking poison: re-poisoned between ticks it doubles, up to the cap.
+	var stacked: Node = make_target.call()
+	stacked.apply_poison(3.0, 5, 2)
+	stacked._tick_status(1.0)
+	_expect(stacked.hp == 100000 - 5, "el primer tick de veneno hace su daño base")
+	stacked.apply_poison(3.0, 5, 2)
+	stacked._tick_status(1.0)
+	_expect(stacked.hp == 100000 - 15, "renovado, el veneno se acumula ×2")
+	stacked.apply_poison(3.0, 5, 2)
+	stacked._tick_status(1.0)
+	_expect(stacked.hp == 100000 - 25, "no pasa del tope de acumulación")
+	var plain: Node = make_target.call()
+	plain.apply_poison(3.0, 5)
+	plain._tick_status(1.0)
+	plain.apply_poison(3.0, 5)
+	plain._tick_status(1.0)
+	_expect(plain.hp == 100000 - 10, "el veneno común no se acumula")
+	# Old saves have no stack fields.
+	var old_save: Dictionary = plain.to_snapshot()
+	old_save["poison"] = [2.0, 0.5, 4]
+	plain.apply_snapshot(old_save)
+	_expect(plain.poison_stacks == 1 and plain.poison_stack_cap == 1, "un guardado sin acumulación carga con 1")
+	var round_trip: Dictionary = stacked.to_snapshot()
+	plain.apply_snapshot(_through_json({"e": round_trip})["e"])
+	_expect(plain.poison_stacks == 2 and plain.poison_stack_cap == 2, "la acumulación se guarda y se restaura")
+	# The splash and the pool.
+	world.skills["poison_bomb"] = 5
+	var splashed: Node = make_target.call()
+	world._land_poison_bomb(far, 5)
+	_expect(splashed.hp < 100000, "el frasco salpica al caer")
+	var pools := world.get_children().filter(_is_pool)
+	_expect(pools.size() == 1 and pools[0].direct_damage > 0 and pools[0].stack_cap == 2, "el charco del frasco daña y acumula a nivel 5")
+	world._spawn_poison_pool(far + Vector2(300, 0), 3)
+	var weapon_pool: Node = world.get_children().filter(_is_pool).back()
+	_expect(weapon_pool.direct_damage == 0 and weapon_pool.stack_cap == 1, "los charcos de Peste Negra no cambian")
+	# Contagion only once evolved, capped.
+	world._spread_contagion(far)
+	_expect(world._contagion_pools == 0, "sin evolución no hay contagio")
+	world.evolved.append("poison_bomb")
+	for i in 10:
+		world._spread_contagion(far + Vector2(0, 20 * i))
+	_expect(world._contagion_pools == world.CONTAGION_POOL_CAP, "el contagio respeta el tope de charcos")
+	_drop_world(world)
+	_reset_run_state()
+
+func _is_pool(node: Node) -> bool:
+	return node.get_script() != null and str(node.get_script().resource_path).ends_with("poison_pool.gd")
+
+## Eclipse Eterno: a second layer with as many moons, on a wider orbit,
+## turning the other way.
+func _test_eclipse_eterno() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world.skills["orbital"] = 5
+	world._refresh_powers()
+	var wave: Node = world._orbital_wave
+	_expect(wave._moons.size() == 5, "nivel 5: una capa de 5 lunas")
+	world.passives["amount"] = 4
+	world._refresh_powers()
+	_expect(wave._moons.size() == 9, "sin límite: nivel 5 con +4 da 9 lunas")
+	world.skills["orbital"] = 1
+	world._refresh_powers()
+	_expect(wave._moons.size() == 5, "nivel 1 con +4 da 5 lunas")
+	world.passives.erase("amount")
+	world._refresh_powers()
+	_expect(wave._moons.size() == 1, "nivel 1: una sola luna")
+	world.skills["orbital"] = 5
+	world.evolved.append("orbital")
+	world._refresh_powers()
+	_expect(wave._moons.size() == 10, "evolucionada: dos capas de 5 lunas")
+	var inner_before: Vector2 = wave.moon_offset(0)
+	var outer_before: Vector2 = wave.moon_offset(5)
+	_expect(outer_before.length() > inner_before.length() * 1.3, "la segunda capa gira más lejos")
+	wave._orbit_time += 0.1
+	var inner_turn := inner_before.angle_to(wave.moon_offset(0))
+	var outer_turn := outer_before.angle_to(wave.moon_offset(5))
+	_expect(signf(inner_turn) == -signf(outer_turn) and inner_turn != 0.0, "las capas giran en sentidos opuestos")
+	world._refresh_powers()
+	_expect(wave._moons.size() == 10, "elegir otra mejora no rehace las lunas de más")
+	_drop_world(world)
+	_reset_run_state()
+
+## Evolution partners, Corona Solar's healing, the reworked levels and the
+## glacier snow.
+func _test_evolution_pairs() -> void:
+	var catalog: GDScript = load("res://scripts/data/ability_catalog.gd")
+	_expect(catalog.evolution_partner("orbital") == "might", "Eclipse Eterno evoluciona con Fuerza")
+	_expect(catalog.evolution_partner("blizzard") == "duration", "Invierno Perpetuo evoluciona con Duración")
+	_expect(catalog.evolution_partner("boomerang") == "armor", "Torbellino de Acero evoluciona con Armadura")
+	var used := {}
+	for id in catalog.ACTIVES:
+		var partner: String = catalog.evolution_partner(id)
+		_expect(not used.has(partner), "%s no comparte pasiva de evolución (%s)" % [id, partner])
+		used[partner] = true
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world.skills["fire"] = 5
+	world.evolved.append("fire")
+	world._refresh_powers()
+	world.player.hp = 1
+	var near: Node = world._spawn_enemy_at(world.player.global_position + Vector2(30, 0), 0)
+	for i in world.CORONA_KILLS_PER_HEAL - 1:
+		world._note_corona_kill(near)
+	_expect(world.player.hp == 1, "Corona Solar no cura antes de tiempo")
+	world._note_corona_kill(near)
+	_expect(world.player.hp == 2, "Corona Solar cura medio corazón cada %d muertes" % world.CORONA_KILLS_PER_HEAL)
+	var far: Node = world._spawn_enemy_at(world.player.global_position + Vector2(900, 0), 0)
+	for i in world.CORONA_KILLS_PER_HEAL:
+		world._note_corona_kill(far)
+	_expect(world.player.hp == 2, "las muertes fuera de la corona no curan")
+	_expect(world.boomerang_interval(4) < world.boomerang_interval(3) and world.boomerang_size(2) > world.boomerang_size(1), "los niveles 2 y 4 de la hacha suman algo")
+	_expect(world.meteor_interval(4) < world.meteor_interval(3) and world.meteor_radius(2) > world.meteor_radius(1) * 1.1, "los niveles 2 y 4 de los meteoros suman algo")
+	_drop_world(world)
+	_reset_run_state()
+	for chapter in range(1, ChapterCatalog.CHAPTER_COUNT + 1):
+		_expect((ChapterCatalog.weather(chapter) == "snow") == (chapter >= 4), "nieve solo en el glaciar (capítulo %d)" % chapter)
+
+## Tajo Sombrío: the cross from level 3 and Guadaña's burst on every kill.
+func _test_tajo_sombrio() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	for enemy in world.enemies.duplicate():
+		enemy.queue_free()
+	world.enemies.clear()
+	var origin: Vector2 = world.player.global_position
+	var make := func(offset: Vector2, hp: int) -> Node:
+		var enemy: Node = world._spawn_enemy_at(origin + offset, 0)
+		enemy.max_hp = hp
+		enemy.hp = hp
+		return enemy
+	var side: Node = make.call(Vector2(90, 0), 100000)
+	var above: Node = make.call(Vector2(0, -90), 100000)
+	world._trigger_slash(2)
+	_expect(side.hp < 100000 and above.hp == 100000, "nivel 2: solo el corte horizontal")
+	world._trigger_slash(3)
+	_expect(above.hp < 100000, "nivel 3: el corte vertical forma una cruz")
+	world.evolved.append("slash")
+	var victim: Node = make.call(Vector2(-90, 50), 1)
+	# Outside the cut (across > 60) but within the burst (50 px from the victim).
+	var bystander: Node = make.call(Vector2(-90, 100), 100000)
+	world._trigger_slash(1)
+	_expect(not is_instance_valid(victim) or victim.dead, "el tajo mata al enemigo débil")
+	_expect(bystander.hp < 100000, "Guadaña del Vacío: la baja estalla aunque no sea crítica")
+	_drop_world(world)
+	_reset_run_state()
+
+## Cadena Eléctrica: the rain drops exactly storm_bolts() over 3 s, only on
+## enemies in view, hurting and shocking a small circle.
+func _test_cadena_electrica() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	for enemy in world.enemies.duplicate():
+		enemy.queue_free()
+	world.enemies.clear()
+	var origin: Vector2 = world.player.global_position
+	world.skills["chain"] = 1
+	_expect(world.storm_bolts(1) == 3, "nivel 1: 3 rayos")
+	world.passives["amount"] = 1
+	_expect(world.storm_bolts(1) == 4, "nivel 1 con Amplitud: 4 rayos")
+	world._start_storm(1, world.STORM_INTERVAL)
+	_expect(world._storm_queue.size() == 4, "los 4 rayos quedan en espera")
+	_expect(world._storm_queue.max() <= world.STORM_INTERVAL and world._storm_queue.max() > world.STORM_INTERVAL * 0.7, "caen repartidos en los 3 s")
+	world._tick_storm(world.STORM_INTERVAL * 0.5)
+	_expect(world._storm_queue.size() == 2, "a mitad de tiempo cayeron 2 (sin enemigos tampoco falla)")
+	world._tick_storm(world.STORM_INTERVAL)
+	_expect(world._storm_queue.is_empty(), "a los 3 s cayeron todos")
+	var make := func(offset: Vector2) -> Node:
+		var enemy: Node = world._spawn_enemy_at(origin + offset, 0)
+		enemy.max_hp = 100000
+		enemy.hp = 100000
+		return enemy
+	var target: Node = make.call(Vector2(60, 0))
+	var far: Node = make.call(Vector2(5000, 0))
+	for i in 10:
+		world._strike_bolt(1)
+	_expect(target.hp < 100000 and target.shock_timer > 0.0, "el rayo daña y electrocuta")
+	_expect(far.hp == 100000, "no caen rayos fuera de la pantalla")
+	var near: Node = make.call(Vector2(60, 20))
+	world._strike_bolt(1)
+	_expect(near.hp < 100000, "alcanza a los que están al lado")
+	world.evolved.append("chain")
+	_expect(world.storm_bolts(1) == 8, "Tormenta Viva: el doble de rayos")
+	_drop_world(world)
+	_reset_run_state()
+
+## Imán pulls only XP gems, Imán dorado only coins; the new kind survives a save.
+func _test_iman_dorado() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var make_orb := func(gold: bool) -> Node:
+		var orb: Node = load("res://scripts/components/xp_orb.gd").new()
+		orb.setup(5, gold)
+		orb.position = world.player.position + Vector2(900, 0)
+		world.add_child(orb)
+		world.orbs.append(orb)
+		return orb
+	var gem: Node = make_orb.call(false)
+	var coin: Node = make_orb.call(true)
+	var kinds: Dictionary = load("res://scripts/components/pickup.gd").get_script_constant_map()["Kind"]
+	world.spawn_pickup(world.player.position + Vector2(500, 0), kinds["GOLD_MAGNET"])
+	var saved: Dictionary = _through_json(world.pickups.back().to_snapshot())
+	_expect(int(saved["kind"]) == 5, "el imán dorado se guarda con la partida")
+	world._collect_pickup(world.pickups.back())
+	_expect(coin.magnetized and not gem.magnetized, "el imán dorado atrae solo las monedas")
+	coin.magnetized = false
+	world.spawn_pickup(world.player.position + Vector2(500, 0), kinds["MAGNET"])
+	world._collect_pickup(world.pickups.back())
+	_expect(gem.magnetized and not coin.magnetized, "el imán común atrae solo la experiencia")
+	_drop_world(world)
+	_reset_run_state()
+
+## Debug CAMBIAR: the chosen ability leaves and the chosen one takes its slot;
+## invalid choices change nothing.
+func _test_debug_swap() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	for id in ["daggers", "orbital", "chain", "vitality", "vitality"]:
+		world._apply_upgrade(id)
+	world._refresh_powers()
+	var weapon: String = world.own_weapon_id()
+	var max_hp: int = world.player.max_hp
+	_expect(world.debug_swappable(true) == ["daggers", "orbital", "chain"], "se pueden cambiar las activas, no el arma")
+	_expect("chain" not in world.debug_swap_candidates("orbital") and "might" not in world.debug_swap_candidates("orbital"), "entran solo activas que no tenés")
+	_expect(world.debug_swap("orbital", "meteor"), "cambia Lunas por Meteoros")
+	_expect(world.skills.keys() == [weapon, "daggers", "meteor", "chain"] and world.skills["meteor"] == 1, "la nueva ocupa el mismo casillero a nivel 1")
+	_expect(not is_instance_valid(world._orbital_wave), "las lunas desaparecen")
+	_expect(not world.debug_swap("orbital", "slash"), "no cambia una que no tenés")
+	_expect(not world.debug_swap("daggers", "chain"), "no entra una que ya tenés")
+	_expect(not world.debug_swap("daggers", "might"), "no entra una pasiva por una activa")
+	_expect(not world.debug_swap(weapon, "slash"), "el arma no se cambia")
+	_expect(world.debug_swap("vitality", "might"), "cambia Vitalidad por Fuerza")
+	_expect(world.player.max_hp == max_hp - 2 * world.VITALITY_HP, "se va la vida que daba Vitalidad")
+	_drop_world(world)
+	_reset_run_state()
+
+## Élite / mini-boss chests: two different bonuses, no abilities, applied to
+## the run's stats and kept by the saved run.
+func _test_cofre_bonos() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var skills_before: Dictionary = world.skills.duplicate()
+	for epic in [false, true]:
+		world.run_bonuses = {}
+		world._open_chest(epic)
+		_expect(world.run_bonuses.size() == 2, "el cofre da 2 bonos distintos")
+		for id in world.run_bonuses:
+			_expect(world.run_bonuses[id] == world.CHEST_BONUSES[id]["value"] * (2.0 if epic else 1.0), "valor del bono %s" % id)
+		_expect(world._floating_text.lines.size() == 3, "el texto flotante muestra los 2 bonos y el oro")
+	# A ready evolution is left for the level-up cards.
+	world.skills["fire"] = 5
+	world.passives["vitality"] = 5
+	skills_before["fire"] = 5
+	for i in 20:
+		world._open_chest(true)
+	_expect(world.skills == skills_before and world.passives == {"vitality": 5} and world.evolved.is_empty(), "el cofre no da habilidades ni evoluciones")
+	world.run_bonuses = {}
+	var stats := func() -> Dictionary:
+		return {"damage": world.damage_multiplier(), "move_speed": world.speed_multiplier(), "attack_speed": -world.attack_speed_multiplier(),
+			"crit_damage": world.crit_multiplier(), "crit_chance": world.crit_chance(), "armor": world.armor_block_chance(), "area": world.area_multiplier(),
+			"gold": world.gold_multiplier(), "xp": world.xp_multiplier(), "pickup": world.pickup_radius() / 80.0}
+	var base: Dictionary = stats.call()
+	for id in world.CHEST_BONUSES:
+		world.run_bonuses = {id: 10.0}
+		var now: Dictionary = stats.call()
+		for other in base:
+			_expect(is_equal_approx(now[other] - base[other], 0.1 if other == id else 0.0), "el bono %s solo cambia su estadística (%s)" % [id, other])
+	world.run_bonuses = {"damage": 8.0, "area": 4.0}
+	var snapshot := _through_json(world.capture_snapshot())
+	snapshot["world"]["bonuses"]["inventado"] = 50.0
+	_drop_world(world)
+	var resumed := _make_world(snapshot)
+	_expect(resumed.run_bonuses == {"damage": 8.0, "area": 4.0}, "los bonos vuelven al reanudar la partida")
+	_drop_world(resumed)
 	_reset_run_state()

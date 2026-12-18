@@ -1,7 +1,8 @@
 extends Node2D
 class_name EmberfallLightning
 
-## Cadena Eléctrica's bolt between two world points: a jagged line that
+## Lightning bolt between two world points (Cadena Eléctrica's rain, weapon
+## chains): a jagged line that
 ## re-rolls its shape a few times while it fades, with a white core, the
 ## ability's color and a wide soft glow. Lives in world space (position 0).
 

@@ -2,6 +2,8 @@
 
 Fecha: 24 de septiembre de 2026. Estado: implementación parcial; pendiente revisión visual integral y validación de todas las pantallas.
 
+> **Actualización 16 de diciembre de 2026.** La carpeta `assets/ui/pixel_simple_v1/` ya no existe: el commit `214a8ea` (3 de noviembre) repartió sus piezas en `assets/ui/frames/`, `buttons/`, `bars/`, `hud/`, `icons/`, `navigation/` y `shop/`. El tema no se genera desde un `.tres`; los estilos nine-slice se construyen en tiempo de ejecución desde la tabla `KIT` de `scripts/ui/UiTheme.gd` (`UiTheme.kit(id, fallback)`), con `StyleBoxFlat` como respaldo. Se retiraron las herramientas que dependían de la carpeta antigua (`build_pixel_ui_kit.gd`, `build_pixel_ui_theme.gd`, `render_pixel_ui_catalog.gd`, `generate_pixel_ui_assets.py`, `apply_delivered_icon_set.py`); siguen en el historial de git. Las menciones a `pixel_simple_v1`, `pixel_theme.tres`, `integration.json` y el catálogo que aparecen abajo son históricas.
+
 ## Avance de implementación
 
 La base compartida ya utiliza la paleta y los recursos de `pixel_simple_v1`. Se migraron el fondo y footer del layout, el HUD, barras, iconos y controles de pausa, además de los componentes principales de inicio, tienda, equipo, misiones, mejoras, mazmorras/mapas y corazones de partida. Se conserva la lógica de juego y las rutas de navegación. El 24 de septiembre se incorporó el set entregado en `assets/ui/emberfall_icons_transparent_2026-09-24/`: controles, avisos, recursos y productos de tienda se empaquetaron en sus rejillas nativas; la navegación previamente aprobada se conservó.

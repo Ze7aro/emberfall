@@ -1,7 +1,7 @@
 extends Node2D
 class_name EmberfallOrbitalWave
 
-## Onda Orbital v2: 2-6 glowing moons continuously orbiting the player in an
+## Onda Orbital v2: glowing moons (one at level 1, no upper limit) continuously orbiting the player in an
 ## ellipse (radius_x > radius_y, matching the game's 3/4 perspective), each
 ## one damaging whatever it touches on its own per-target cooldown — replacing
 ## the old model of a single flat-radius pulse hitting everything at once.
@@ -14,13 +14,16 @@ class_name EmberfallOrbitalWave
 ## introducing a second, physics-collision-based hit path alongside it.
 
 const MOON_SCRIPT := preload("res://scripts/components/orbital_moon.gd")
-const MIN_MOONS := 2
-const MAX_MOONS := 6
+const MIN_MOONS := 1
 const RADIUS_X := 96.0
 const RADIUS_Y := 56.0
 const ANGULAR_SPEED := 2.4 # radians/sec
 const HIT_DISTANCE := 38.0 # moon radius + a typical enemy's half-size
 const HIT_COOLDOWN := 0.6 # seconds of simulated time, see _check_hits
+## Eclipse Eterno's second layer: as many moons again on a wider orbit,
+## turning the other way, offset half a slot so the two layers interleave.
+const OUTER_SCALE := 1.6
+const OUTER_SPEED := 0.8 # × ANGULAR_SPEED, in the opposite direction
 
 var game_ref: Node
 ## Moons are parented here (not to this node) so their draw order can be
@@ -34,15 +37,21 @@ var radius_scale := 1.0
 var knockback_force := 0.0
 var moon_count := MIN_MOONS:
 	set(value):
-		var clamped := clampi(value, MIN_MOONS, MAX_MOONS)
-		if clamped == moon_count and _moons.size() == clamped:
+		var clamped := maxi(value, MIN_MOONS)
+		if clamped == moon_count and _moons.size() == clamped * layer_count():
 			return
 		moon_count = clamped
 		_rebuild_moons()
 
 var _orbit_time := 0.0
-## Eclipse Eterno: draws the orbit and gives the moons a cyan halo.
-var evolved := false
+## Eclipse Eterno: draws the orbits, gives the moons a cyan halo and adds the
+## counter-rotating outer layer.
+var evolved := false:
+	set(value):
+		if value == evolved:
+			return
+		evolved = value
+		_rebuild_moons()
 var _moons: Array[EmberfallOrbitalMoon] = []
 
 func _rebuild_moons() -> void:
@@ -52,10 +61,22 @@ func _rebuild_moons() -> void:
 	_moons.clear()
 	if not is_instance_valid(player_node):
 		return
-	for i in moon_count:
+	for i in moon_count * layer_count():
 		var moon := MOON_SCRIPT.new()
 		player_node.add_child(moon)
 		_moons.append(moon)
+
+func layer_count() -> int:
+	return 2 if evolved else 1
+
+## Moon `i` of the whole set: inner layer first, then the outer one.
+func moon_offset(i: int) -> Vector2:
+	var slot := i % moon_count
+	if i < moon_count:
+		var angle := _orbit_time * ANGULAR_SPEED + TAU * float(slot) / float(moon_count)
+		return Vector2(cos(angle) * RADIUS_X, sin(angle) * RADIUS_Y) * radius_scale
+	var outer_angle := -_orbit_time * ANGULAR_SPEED * OUTER_SPEED + TAU * (float(slot) + 0.5) / float(moon_count)
+	return Vector2(cos(outer_angle) * RADIUS_X, sin(outer_angle) * RADIUS_Y) * radius_scale * OUTER_SCALE
 
 ## Moons live under the player, so they go with this node explicitly.
 func _exit_tree() -> void:
@@ -72,8 +93,7 @@ func _physics_process(delta: float) -> void:
 		var moon := _moons[i]
 		if not is_instance_valid(moon):
 			continue
-		var angle := _orbit_time * ANGULAR_SPEED + TAU * float(i) / float(moon_count)
-		moon.position = Vector2(cos(angle) * RADIUS_X, sin(angle) * RADIUS_Y) * radius_scale
+		moon.position = moon_offset(i)
 		# Passes in front of the player for the lower half of the orbit,
 		# behind for the upper half — a cheap pseudo-depth cue for the 3/4
 		# view. Done by reordering as a sibling of the player's own sprite
@@ -91,13 +111,17 @@ func _physics_process(delta: float) -> void:
 func _draw() -> void:
 	if not evolved:
 		return
-	var orbit := EmberfallFx.ellipse(Vector2.ZERO, RADIUS_X * radius_scale, RADIUS_Y * radius_scale, 48)
-	orbit.append(orbit[0])
-	draw_polyline(orbit, Color(0.55, 0.9, 1.0, 0.30), 2.0)
-	for i in 8:
-		var a := _orbit_time * 0.5 + TAU * float(i) / 8.0
-		var rune_at := Vector2(cos(a) * RADIUS_X, sin(a) * RADIUS_Y) * radius_scale
-		draw_rect(Rect2(rune_at - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color("b9fbff", 0.7))
+	# Both orbits, each with runes drifting the way its moons turn.
+	for layer in 2:
+		var layer_scale := radius_scale * (OUTER_SCALE if layer == 1 else 1.0)
+		var orbit := EmberfallFx.ellipse(Vector2.ZERO, RADIUS_X * layer_scale, RADIUS_Y * layer_scale, 64 if layer == 1 else 48)
+		orbit.append(orbit[0])
+		draw_polyline(orbit, Color(0.55, 0.9, 1.0, 0.30 if layer == 0 else 0.22), 2.0)
+		var drift := _orbit_time * 0.5 * (-OUTER_SPEED if layer == 1 else 1.0)
+		for i in 8:
+			var a := drift + TAU * float(i) / 8.0
+			var rune_at := Vector2(cos(a) * RADIUS_X, sin(a) * RADIUS_Y) * layer_scale
+			draw_rect(Rect2(rune_at - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color("b9fbff", 0.7))
 
 ## Cooldown state lives as metadata on the enemy itself (same trick
 ## spawn_projectile already uses for pierce tracking), keyed per moon, so it

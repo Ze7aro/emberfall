@@ -22,7 +22,17 @@ godot --headless --path . --script tools/check_translations.gd
 - `run_tests.gd`: energía, catálogo y entregas de la tienda, anuncios de un solo uso, misiones y puntos de actividad, mejoras permanentes, idioma y partidas guardadas (guardar, salir, reanudar, subida de nivel y jefe pendientes, derrota y abandono sin premio doble, instantáneas dañadas).
 - `check_translations.gd`: recorre todas las pantallas en inglés y lista los textos que quedaron sin traducir.
 
-Lo que no cubren: el combate en sí, las compras y los anuncios reales (solo se pueden probar en un teléfono con el juego subido a Play) y el rendimiento.
+### Medición de habilidades
+
+No es una prueba (no aprueba ni falla): mide el daño de habilidades activas en escenarios fijos (un objetivo, horda del minuto 1 y del minuto 5), en niveles 1–5 y evolucionada, para comparar un balance antes y después de cambiarlo. `--fixed-fps 60` es obligatorio; con los valores por defecto (Dagas y Esquirla, 30 s simulados) tarda unos 5 minutos.
+
+```
+godot --headless --fixed-fps 60 --path . --script tools/measure_skill_dps.gd -- --skills=daggers,shard --seconds=30
+```
+
+Para agregar otra habilidad, sumarla a `SKILLS` en el script con la pasiva que exige su evolución.
+
+Lo que no cubren: el combate en sí (salvo esa medición), las compras y los anuncios reales (solo se pueden probar en un teléfono con el juego subido a Play) y el rendimiento.
 
 ## Generar la versión para Google Play
 

@@ -12,7 +12,14 @@ const EDGE_POINTS := 28
 
 var radius := 55.0
 var lifetime := 4.0
+## Poison damage per second applied to whoever stands inside.
 var tick_damage := 3
+## Frasco Tóxico only (Peste Negra's pools keep the plain poison): direct
+## damage every tick, how long the poison lasts after leaving the pool and
+## how many times it stacks.
+var direct_damage := 0
+var poison_duration := 1.0
+var stack_cap := 1
 var game_ref: Node
 ## Plaga Abisal: the pool slowly drifts toward the nearest enemy.
 var chase_speed := 0.0
@@ -28,12 +35,16 @@ var _restored := false
 
 func to_snapshot() -> Dictionary:
 	return {"kind": "pool", "pos": [global_position.x, global_position.y], "radius": radius, "lifetime": lifetime,
-		"tick": tick_damage, "chase": chase_speed, "elapsed": _elapsed, "tick_clock": _tick_clock}
+		"tick": tick_damage, "direct": direct_damage, "poison_duration": poison_duration,
+		"stack_cap": stack_cap, "chase": chase_speed, "elapsed": _elapsed, "tick_clock": _tick_clock}
 
 func apply_snapshot(data: Dictionary) -> void:
 	radius = clampf(RunSnapshot.f(data.get("radius"), radius), 1.0, 600.0)
 	lifetime = clampf(RunSnapshot.f(data.get("lifetime"), lifetime), 0.0, 60.0)
 	tick_damage = maxi(0, RunSnapshot.i(data.get("tick"), tick_damage))
+	direct_damage = maxi(0, RunSnapshot.i(data.get("direct"), 0))
+	poison_duration = clampf(RunSnapshot.f(data.get("poison_duration"), 1.0), 0.0, 10.0)
+	stack_cap = clampi(RunSnapshot.i(data.get("stack_cap"), 1), 1, 5)
 	chase_speed = maxf(0.0, RunSnapshot.f(data.get("chase"), 0.0))
 	_elapsed = clampf(RunSnapshot.f(data.get("elapsed"), 0.0), 0.0, lifetime)
 	_tick_clock = RunSnapshot.f(data.get("tick_clock"), 0.0)
@@ -92,9 +103,13 @@ func _physics_process(delta: float) -> void:
 func _apply_tick() -> void:
 	if not is_instance_valid(game_ref):
 		return
-	for enemy in game_ref.enemies:
-		if is_instance_valid(enemy) and not enemy.dead and global_position.distance_to(enemy.global_position) < radius:
-			enemy.apply_poison(1.0, tick_damage)
+	for enemy in game_ref.enemies.duplicate():
+		if not is_instance_valid(enemy) or enemy.dead or global_position.distance_to(enemy.global_position) >= radius:
+			continue
+		if direct_damage > 0 and game_ref._apply_damage(enemy, direct_damage, true, true, "poison_bomb", false):
+			continue
+		if is_instance_valid(enemy) and not enemy.dead:
+			enemy.apply_poison(poison_duration, tick_damage, stack_cap)
 
 func _draw() -> void:
 	var grow := minf(1.0, _elapsed / FADE_IN)

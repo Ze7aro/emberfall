@@ -2,17 +2,6 @@ extends Control
 
 const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 
-const STAGE_NAMES := [
-	"CRIPTAS DEL VACÍO", "RUINAS VERDANTES", "FORJA DE EMBER", "BOSQUE CENIZO",
-	"CAVERNAS ROTAS", "TORRE OLVIDADA", "PANTANO NEGRO", "CUMBRE HELADA",
-	"FOSA DE MAGMA", "TRONO DE EMBERFALL",
-]
-## Stage card art: the chapter's own floor, so the card shows where you'll fight.
-const CHAPTER_PREVIEWS := {
-	1: "res://assets/mundo/suelos/cap1_criptas.png",
-	2: "res://assets/mundo/suelos/cap2_cavernas.png",
-	3: "res://assets/mundo/suelos/cap3_forja.png",
-}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -203,14 +192,17 @@ func _build_stages() -> Array[Dictionary]:
 	var stages: Array[Dictionary] = []
 	for i in GameState.STAGE_COUNT:
 		var index := i + 1
+		var chapter := ChapterCatalog.chapter_of_stage(index)
 		stages.append({
 			"id": StringName("stage_%02d" % index),
 			"type": "stage",
 			"index": index,
-			"name": STAGE_NAMES[i],
-			"chapter": 1 + (i / 4),
-			"level": index,
-			"preview": CHAPTER_PREVIEWS.get(1 + (i / 4), CHAPTER_PREVIEWS[3]),
+			"name": ChapterCatalog.stage_name(index),
+			"chapter": chapter,
+			# Shown as "Capítulo N · Nivel S": the sub-chapter inside the chapter.
+			"level": ChapterCatalog.subchapter_of_stage(index),
+			# Stage card art: the chapter's own floor, so it shows where you'll fight.
+			"preview": ChapterCatalog.floor_path(chapter),
 			"gold_reward": 40 + index * 20,
 			"gems_reward": 1 + index / 2,
 		})

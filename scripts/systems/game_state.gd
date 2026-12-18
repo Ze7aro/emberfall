@@ -22,8 +22,11 @@ const SAVE_PATH := "user://emberfall_save.json"
 const MAX_ENERGY := 25
 const ENERGY_COST := 5
 const ENERGY_INTERVAL := 300.0
-const STAGE_COUNT := 10
-const DUNGEON_UNLOCK_STAGE := 10
+## 5 chapters x 3 sub-chapters (ChapterCatalog). Saves keep their stage
+## index: stages 1-9 are the same fights they were before the split.
+const STAGE_COUNT := ChapterCatalog.STAGE_COUNT
+## Dungeons open after the last stage of chapter 3.
+const DUNGEON_UNLOCK_STAGE := 9
 
 ## Six equipment slots; items, stats and rarities live in EquipmentCatalog.
 const EQUIPMENT_TYPES := EquipmentCatalog.TYPES

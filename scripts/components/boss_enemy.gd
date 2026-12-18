@@ -13,12 +13,17 @@ class_name EmberfallBoss
 ##   (3 rune bolts).
 ## - Matriarca de Ceniza (chapter 3): Cono de Fuego (short frontal cone) and
 ##   Zonas Rúnicas (3 circles on the map that explode after a delay).
+## - Glaciar Eterno (chapter 4) and Glaciar Arcano (chapter 5): the Guardián's
+##   and the Matriarca's patterns. Their art goes in 04_glaciar/ and
+##   05_glaciar_arcano/ (idle, attack_01, attack_02, like the others); until
+##   it exists they borrow the pattern's original art tinted ice blue.
 
 enum Pattern { CHARGE, SLAM, SWEEP, RUNE_FAN, FIRE_CONE, ZONES }
 
 ## Kept under these names because game_world picks it per chapter.
 ## STANDARD = Coloso, HEAVY = Guardián, AGGRESSIVE = Matriarca.
-enum Variant { STANDARD, HEAVY, AGGRESSIVE }
+## New variants go at the end: saved runs store the number.
+enum Variant { STANDARD, HEAVY, AGGRESSIVE, GLACIAL, GLACIAL_ARCANE }
 
 const ART_DIR := "res://assets/personajes/jefes/"
 const VARIANT_INFO := {
@@ -37,6 +42,20 @@ const VARIANT_INFO := {
 		"name": "Matriarca de Ceniza", "folder": "03_matriarca_ceniza",
 		"patterns": [Pattern.FIRE_CONE, Pattern.ZONES],
 		"facing": [1, 0],
+	},
+	# "fallback": folder borrowed (with "tint") while the variant's own art
+	# is missing; "facing" describes the fallback poses until then.
+	Variant.GLACIAL: {
+		"name": "Coloso del Glaciar", "folder": "04_glaciar",
+		"patterns": [Pattern.SWEEP, Pattern.RUNE_FAN],
+		"facing": [-1, 1],
+		"fallback": "02_guardian_hueco", "tint": Color(0.62, 0.86, 1.15),
+	},
+	Variant.GLACIAL_ARCANE: {
+		"name": "Archimago Glacial", "folder": "05_glaciar_arcano",
+		"patterns": [Pattern.FIRE_CONE, Pattern.ZONES],
+		"facing": [1, 0],
+		"fallback": "03_matriarca_ceniza", "tint": Color(0.6, 0.8, 1.2),
 	},
 }
 
@@ -72,6 +91,7 @@ var pattern_cooldown := PATTERN_COOLDOWN
 var _patterns: Array = [Pattern.CHARGE, Pattern.SLAM]
 var _facing: Array = [-1, 0]
 var _poses: Array[Texture2D] = []
+var _tint := Color.WHITE
 var _state := "chase" # chase, telegraph, charge, recover
 var _pattern_clock := 0.0
 var _pattern_index := 0 # 0 or 1 inside _patterns
@@ -90,23 +110,40 @@ func configure_variant(new_variant: int) -> void:
 	display_name = str(info["name"])
 	_patterns = info["patterns"]
 	_facing = info["facing"]
-	var folder := ART_DIR + str(info["folder"]) + "/"
+	var folder := art_folder(variant)
+	_tint = art_tint(variant)
 	_poses.clear()
 	for file in ["idle.png", "attack_01.png", "attack_02.png"]:
 		_poses.append(load(folder + file) as Texture2D)
 	match variant:
-		Variant.HEAVY: # tankier and slower, but hits a wide area
+		Variant.HEAVY, Variant.GLACIAL: # tankier and slower, but hits a wide area
 			hp = int(hp * 1.25)
 			max_hp = hp
 			move_speed *= 0.85
 			pattern_cooldown = PATTERN_COOLDOWN * 1.1
-		Variant.AGGRESSIVE: # finale: faster and attacks more often
+		Variant.AGGRESSIVE, Variant.GLACIAL_ARCANE: # faster and attacks more often
 			hp = int(hp * 1.1)
 			max_hp = hp
 			move_speed *= 1.1
 			pattern_cooldown = PATTERN_COOLDOWN * 0.8
 		_:
 			pass
+
+## res:// folder with the variant's idle/attack poses: its own, or the
+## borrowed one while its art is missing.
+static func art_folder(which: int) -> String:
+	var info: Dictionary = VARIANT_INFO.get(which, VARIANT_INFO[Variant.STANDARD])
+	var folder := ART_DIR + str(info["folder"]) + "/"
+	if info.has("fallback") and not ResourceLoader.exists(folder + "idle.png"):
+		folder = ART_DIR + str(info["fallback"]) + "/"
+	return folder
+
+## Color multiplied over the poses: ice blue on borrowed art, else white.
+static func art_tint(which: int) -> Color:
+	var info: Dictionary = VARIANT_INFO.get(which, VARIANT_INFO[Variant.STANDARD])
+	if info.has("fallback") and not ResourceLoader.exists(ART_DIR + str(info["folder"]) + "/idle.png"):
+		return info["tint"]
+	return Color.WHITE
 
 func to_snapshot() -> Dictionary:
 	var data := super.to_snapshot()
@@ -293,7 +330,7 @@ func _draw() -> void:
 		var flip := (facing < 0 and _look_right) or (facing > 0 and not _look_right) or (facing == 0 and not _look_right and pose == 0)
 		var glow := 1.0 + hit_flash * (0.6 if GameState.reduce_motion else 2.5)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0 if flip else 1.0, 1.0))
-		draw_texture_rect(texture, Rect2(-SPRITE_SIZE / 2.0, -SPRITE_SIZE * 0.6, SPRITE_SIZE, SPRITE_SIZE), false, Color(glow, glow, glow))
+		draw_texture_rect(texture, Rect2(-SPRITE_SIZE / 2.0, -SPRITE_SIZE * 0.6, SPRITE_SIZE, SPRITE_SIZE), false, _tint * Color(glow, glow, glow))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Name + health bar over the head (the HUD keeps the top of the screen
 	# for the hero's own XP and hearts).
