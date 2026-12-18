@@ -29,7 +29,7 @@ El conjunto de arquetipos que se repite en todos ellos es: proyectil dirigido, p
 - **El ataque básico deja de ser una habilidad.** Hoy `directed` ocupa un espacio y es el ataque del héroe. Pasa a mejorarse solo con pasivas y con el equipo, y cada héroe conserva su sprite y su estado garantizado.
 - **4 espacios de activas y 4 de pasivas.** Con 6 y 6 una partida de 15 minutos en el móvil no llega a llenarlos. Cuando los espacios están llenos, solo se ofrecen mejoras de lo que ya tenés.
 - **Nivel máximo 5** para activas y pasivas (hoy es 6).
-- **Evolución:** activa al nivel 5 + su pasiva emparejada al nivel 5. En la siguiente subida, o al abrir un cofre de élite, aparece una carta dorada de evolución. La activa se transforma y libera su potencial.
+- **Evolución:** activa al nivel 5 + su pasiva emparejada al nivel 5. En la siguiente subida aparece una carta dorada de evolución. La activa se transforma y libera su potencial.
 - **Se quita la alternancia rígida activas/pasivas.** Cada subida ofrece 3 cartas mezcladas (4 con la mejora permanente "Suerte"), con más peso para lo que ya tenés.
 - **Opciones en la subida de nivel:** Cambiar (ya existe), **Descartar** (la carta no vuelve en la partida) y **Saltar** (da un poco de oro o cura).
 - **Los estados vienen de las armas.** Se eliminan las pasivas "probabilidad de veneno, quemadura y congelamiento". El fuego quema, el hielo congela, el veneno envenena y el rayo electrocuta (un nuevo estado: el siguiente golpe recibido hace +25 % de daño).
@@ -39,9 +39,9 @@ El conjunto de arquetipos que se repite en todos ellos es: proyectil dirigido, p
 | # | Nombre | Arquetipo (equivalente en el género) | Comportamiento | Mejora por nivel | Evolución (+ pasiva) |
 |---|---|---|---|---|---|
 | 1 | **Dagas Rúnicas** | Direccional (Knife) | Ráfaga rápida, cada daga a un enemigo distinto | +1 daga (niv. 2 y 4), +daño; perforan 1 desde niv. 4 | **Tormenta de Filos** (+ Celeridad): +1 daga, ráfaga cada 0,6 s, cada daga atraviesa 3 enemigos |
-| 2 | **Lunas Orbitales** *(ya existe)* | Orbital (King Bible) | Lunas que giran a tu alrededor | +1 luna, +radio | **Eclipse Eterno** (+ Fuerza): una segunda capa con la misma cantidad de lunas gira al revés en una órbita 1,6 veces más grande; todas empujan y cada luna pega el 70 % (son el doble y Fuerza las potencia) |
+| 2 | **Lunas Orbitales** *(ya existe)* | Orbital (King Bible) | Lunas que giran a tu alrededor; una al nivel 1, sin tope (nivel + Amplitud + Cantidad) | +1 luna, +daño | **Eclipse Eterno** (+ Fuerza): una segunda capa con la misma cantidad de lunas gira al revés en una órbita 1,6 veces más grande; todas empujan y cada luna pega el 70 % (son el doble y Fuerza las potencia) |
 | 3 | **Aura Ígnea** *(Fuego Constante)* | Aura (Garlic/Radiant) | Daño continuo cerca tuyo y quemadura | +radio, +daño | **Corona Solar** (+ Vitalidad): aura más grande y fuerte; cada 25 enemigos que mueren dentro curan medio corazón |
-| 4 | **Cadena Eléctrica** *(ya existe)* | Cadena | Rayo que salta entre enemigos (−10 % por salto) y electrocuta 2,5 s (+25 % al próximo golpe, también de la cadena siguiente); cada 1,8 s | +1 salto por nivel; Nv3 la cadena se divide en dos en el primer objetivo | **Tormenta Viva** (+ Amplitud): dos cadenas a la vez de 6 saltos, sin pérdida de daño, cada 1,5 s |
+| 4 | **Cadena Eléctrica** | Lluvia de rayos (Lightning Ring) | Cada 3 s reparte 2 + nivel rayos (más Amplitud, Cantidad y Rebote) en momentos al azar de esos 3 s; cada uno cae sobre un enemigo al azar en pantalla, daña un círculo chico y electrocuta 2,5 s (+25 % al próximo golpe) | +1 rayo, +daño, +radio por nivel | **Tormenta Viva** (+ Amplitud): el doble de rayos, radio 30 % mayor, cada uno al 70 % del daño |
 | 5 | **Frasco Tóxico** *(Bomba Venenosa)* | Zona (Santa Water / Molotov) | Frasco a un enemigo: salpica y deja un charco que daña y envenena (el veneno dura 2 s al salir) | Nv2 +15 % tamaño, Nv3 segundo frasco, Nv4 +1 s de duración, Nv5 el veneno se acumula ×2 | **Plaga Abisal** (+ Área): los charcos persiguen a los enemigos y quien muere envenenado deja un charco chico (máx. 6) |
 | 6 | **Ventisca** *(ya existe)* | Zona de control | Zona que ralentiza y congela | +radio | **Invierno Perpetuo** (+ Duración): sigue al jugador; la ralentización dura 1,2 s y crece con Duración |
 | 7 | **Hacha Bumerán** | Bumerán (Cross/Axe) | Va y vuelve atravesando | Nv2 hachas +25 % de tamaño y alcance, Nv3 segunda hacha, Nv4 enfriamiento 2,2 → 1,7 s, Nv5 +30 % de daño | **Torbellino de Acero** (+ Armadura): +1 hacha; giran en espiral a tu alrededor |
@@ -99,9 +99,9 @@ Las 5 fusiones actuales se reemplazan por las 12 evoluciones. Se pueden conserva
 ## 4. Mejoras funcionales y funcionalidades que faltan
 
 ### 4.1 Dentro de la partida
-- **Élites y cofres:** un élite cada 90–120 s, más grande, con aura y más vida. Suelta un cofre que da evolución o 1–3 mejoras, con animación de apertura (ya existe `chest_open.wav`).
+- **Élites y cofres:** un élite cada 90–120 s, más grande, con aura y más vida. Suelta un cofre que da 2 bonos distintos al azar para el resto de la partida y oro, nunca habilidades ni evoluciones; un texto flotante sobre el héroe dice qué salió. Élite: daño +4 %, vel. de movimiento +3 %, vel. de ataque +3 %, daño crítico +10 %, prob. de crítico +3 %, armadura (bloqueo) +3 %, área +4 %, oro +10 %, experiencia +5 %, área de recolección +10 %. Mini-jefe: el doble.
 - **Oleadas con eventos:** hordas en anillo, enjambres en fila y un mini-jefe a los 6 minutos. Hoy solo se acelera el intervalo de aparición.
-- **Recolectables especiales:** poción (cura 1 corazón), imán (atrae toda la XP) y bomba (limpia la pantalla). El icono `probabilidad_de_pocion.png` ya existe.
+- **Recolectables especiales:** poción (cura 1 corazón), imán (atrae toda la XP), imán dorado (atrae todas las monedas) y bomba (limpia la pantalla). El icono `probabilidad_de_pocion.png` ya existe.
 - **Fusión de orbes de XP** cuando hay demasiados en pantalla (rendimiento y legibilidad).
 - **Resultado detallado:** tiempo, bajas, nivel, daño por habilidad (ranking), oro ganado y próximo objetivo. Hoy es una tarjeta simple.
 - **La pausa muestra la build completa** y las estadísticas finales, no solo las fusiones.
@@ -320,7 +320,7 @@ Ya resuelto en el código: el botón Atrás cierra ventanas, pausa la partida y 
 | Lunas Orbitales | Sprite de luna | ✅ Esferas blancas. Evolución: halo cian y línea tenue de la órbita | No |
 | Dagas Rúnicas | Triángulo | Hoja fina con núcleo blanco, halo cian y estela de 3 puntos | Opcional (§6.5) |
 | Aura Ígnea | Anillo de fuego (3 frames muy distintos) | Usar solo el frame 0 girando lento + pulso aditivo; chispas que suben | No |
-| Cadena Eléctrica | Sprite estirado entre enemigos | Rayo en zigzag dibujado por código que cambia cada 2 frames, núcleo blanco + halo cian, chispa en cada salto | No |
+| Cadena Eléctrica | Sprite estirado entre enemigos | Rayo en zigzag que cae del cielo, dibujado por código, núcleo blanco + halo cian, chispa y anillo en el impacto | No |
 | Frasco Tóxico | Sprite bomba + charco | Mantener la bomba; charco como elipse con burbujas que suben y revientan | No |
 | Ventisca | Sprite de anillo helado | Mantener, en elipse; copos que caen dentro del área | No |
 | Hacha Bumerán | 2 triángulos girando | Hacha con arcos de movimiento (estela circular) y brillo en los filos | Opcional (§6.5) |

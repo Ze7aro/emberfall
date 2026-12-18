@@ -7,7 +7,7 @@ var is_gold := false
 ## XP gem rarity: 0 normal (cyan), 1 orange (élites / random drops after the
 ## first élite falls, x2 XP), 2 golden (mini-boss, x4 XP). Gold coins ignore it.
 var tier := 0
-## Set by the Imán pickup: flies to the player from anywhere on the map.
+## Set by the Imán (gems) or Imán dorado (coins) pickup: flies to the player from anywhere on the map.
 var magnetized := false
 ## Magnet pull: starts slow and keeps accelerating, so the whole map visibly
 ## converges on the player and nothing is left behind however far it was.
@@ -81,6 +81,10 @@ static func _tier_material(gem_tier: int) -> Material:
 			mat.set_shader_parameter("tint", t)
 			_tier_materials.append(mat)
 	return _tier_materials[gem_tier]
+
+## The golden recolour, shared with the golden magnet pickup.
+static func gold_material() -> Material:
+	return _tier_material(2)
 
 func _draw() -> void:
 	var texture: Texture2D

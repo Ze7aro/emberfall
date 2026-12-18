@@ -1,7 +1,7 @@
 extends Node2D
 class_name EmberfallOrbitalWave
 
-## Onda Orbital v2: 2-6 glowing moons continuously orbiting the player in an
+## Onda Orbital v2: glowing moons (one at level 1, no upper limit) continuously orbiting the player in an
 ## ellipse (radius_x > radius_y, matching the game's 3/4 perspective), each
 ## one damaging whatever it touches on its own per-target cooldown — replacing
 ## the old model of a single flat-radius pulse hitting everything at once.
@@ -14,8 +14,7 @@ class_name EmberfallOrbitalWave
 ## introducing a second, physics-collision-based hit path alongside it.
 
 const MOON_SCRIPT := preload("res://scripts/components/orbital_moon.gd")
-const MIN_MOONS := 2
-const MAX_MOONS := 6
+const MIN_MOONS := 1
 const RADIUS_X := 96.0
 const RADIUS_Y := 56.0
 const ANGULAR_SPEED := 2.4 # radians/sec
@@ -38,7 +37,7 @@ var radius_scale := 1.0
 var knockback_force := 0.0
 var moon_count := MIN_MOONS:
 	set(value):
-		var clamped := clampi(value, MIN_MOONS, MAX_MOONS)
+		var clamped := maxi(value, MIN_MOONS)
 		if clamped == moon_count and _moons.size() == clamped * layer_count():
 			return
 		moon_count = clamped

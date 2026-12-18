@@ -71,10 +71,10 @@ const ACTIVES := {
 	},
 	"chain": {
 		"name": "CADENA ELÉCTRICA",
-		"desc": "Rayo que salta entre enemigos y los electrocuta",
+		"desc": "Lluvia de rayos al azar en pantalla que electrocuta a los enemigos",
 		"fallback_icon": "rebote_de_proyectiles.png",
 		"color": Color("7ff5ea"),
-		"evolution": {"passive": "amount", "name": "TORMENTA VIVA", "desc": "Dos cadenas a la vez que no pierden fuerza al saltar"},
+		"evolution": {"passive": "amount", "name": "TORMENTA VIVA", "desc": "Llueve el doble de rayos y cada uno alcanza un área mayor"},
 	},
 	"poison_bomb": {
 		"name": "FRASCO TÓXICO",

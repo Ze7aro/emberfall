@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos"]:
 		_current = test
 		call("_test_" + test)
 	print("")
@@ -593,19 +593,29 @@ func _test_eclipse_eterno() -> void:
 	world.skills["orbital"] = 5
 	world._refresh_powers()
 	var wave: Node = world._orbital_wave
-	_expect(wave._moons.size() == 6, "nivel 5: una capa de 6 lunas")
+	_expect(wave._moons.size() == 5, "nivel 5: una capa de 5 lunas")
+	world.passives["amount"] = 4
+	world._refresh_powers()
+	_expect(wave._moons.size() == 9, "sin límite: nivel 5 con +4 da 9 lunas")
+	world.skills["orbital"] = 1
+	world._refresh_powers()
+	_expect(wave._moons.size() == 5, "nivel 1 con +4 da 5 lunas")
+	world.passives.erase("amount")
+	world._refresh_powers()
+	_expect(wave._moons.size() == 1, "nivel 1: una sola luna")
+	world.skills["orbital"] = 5
 	world.evolved.append("orbital")
 	world._refresh_powers()
-	_expect(wave._moons.size() == 12, "evolucionada: dos capas de 6 lunas")
+	_expect(wave._moons.size() == 10, "evolucionada: dos capas de 5 lunas")
 	var inner_before: Vector2 = wave.moon_offset(0)
-	var outer_before: Vector2 = wave.moon_offset(6)
+	var outer_before: Vector2 = wave.moon_offset(5)
 	_expect(outer_before.length() > inner_before.length() * 1.3, "la segunda capa gira más lejos")
 	wave._orbit_time += 0.1
 	var inner_turn := inner_before.angle_to(wave.moon_offset(0))
-	var outer_turn := outer_before.angle_to(wave.moon_offset(6))
+	var outer_turn := outer_before.angle_to(wave.moon_offset(5))
 	_expect(signf(inner_turn) == -signf(outer_turn) and inner_turn != 0.0, "las capas giran en sentidos opuestos")
 	world._refresh_powers()
-	_expect(wave._moons.size() == 12, "elegir otra mejora no rehace las lunas de más")
+	_expect(wave._moons.size() == 10, "elegir otra mejora no rehace las lunas de más")
 	_drop_world(world)
 	_reset_run_state()
 
@@ -675,8 +685,8 @@ func _test_tajo_sombrio() -> void:
 	_drop_world(world)
 	_reset_run_state()
 
-## Cadena Eléctrica: 10% falloff, the fork from level 3, Tormenta Viva's two
-## chains without falloff, and a shock that outlasts the cooldown.
+## Cadena Eléctrica: the rain drops exactly storm_bolts() over 3 s, only on
+## enemies in view, hurting and shocking a small circle.
 func _test_cadena_electrica() -> void:
 	_reset_run_state()
 	_state.begin_stage(STAGE_ONE)
@@ -685,31 +695,125 @@ func _test_cadena_electrica() -> void:
 		enemy.queue_free()
 	world.enemies.clear()
 	var origin: Vector2 = world.player.global_position
-	var line: Array = []
-	for i in 12:
-		# A 4×3 grid that fits on screen (targets must be visible).
-		var enemy: Node = world._spawn_enemy_at(origin + Vector2(-90 + 60 * (i % 4), -100 + 70 * (i / 4)), 0)
+	world.skills["chain"] = 1
+	_expect(world.storm_bolts(1) == 3, "nivel 1: 3 rayos")
+	world.passives["amount"] = 1
+	_expect(world.storm_bolts(1) == 4, "nivel 1 con Amplitud: 4 rayos")
+	world._start_storm(1, world.STORM_INTERVAL)
+	_expect(world._storm_queue.size() == 4, "los 4 rayos quedan en espera")
+	_expect(world._storm_queue.max() <= world.STORM_INTERVAL and world._storm_queue.max() > world.STORM_INTERVAL * 0.7, "caen repartidos en los 3 s")
+	world._tick_storm(world.STORM_INTERVAL * 0.5)
+	_expect(world._storm_queue.size() == 2, "a mitad de tiempo cayeron 2 (sin enemigos tampoco falla)")
+	world._tick_storm(world.STORM_INTERVAL)
+	_expect(world._storm_queue.is_empty(), "a los 3 s cayeron todos")
+	var make := func(offset: Vector2) -> Node:
+		var enemy: Node = world._spawn_enemy_at(origin + offset, 0)
 		enemy.max_hp = 100000
 		enemy.hp = 100000
-		line.append(enemy)
-	world.skills["chain"] = 1
-	world._fire_chain(1)
-	var hit_count := line.filter(func(e): return e.hp < 100000).size()
-	_expect(hit_count == world.chain_jumps(1), "nivel 1: %d saltos" % world.chain_jumps(1))
-	_expect(line[0].shock_timer >= world.CHAIN_INTERVAL, "el electrocutado dura hasta la cadena siguiente")
-	for e in line:
-		e.hp = 100000
-		e.shock_timer = 0.0
-	world._fire_chain(3)
-	hit_count = line.filter(func(e): return e.hp < 100000).size()
-	_expect(hit_count == world.chain_jumps(3) + world.chain_jumps(3) / 2, "nivel 3: la cadena se divide en dos")
-	for e in line:
-		e.hp = 100000
-		e.shock_timer = 0.0
+		return enemy
+	var target: Node = make.call(Vector2(60, 0))
+	var far: Node = make.call(Vector2(5000, 0))
+	for i in 10:
+		world._strike_bolt(1)
+	_expect(target.hp < 100000 and target.shock_timer > 0.0, "el rayo daña y electrocuta")
+	_expect(far.hp == 100000, "no caen rayos fuera de la pantalla")
+	var near: Node = make.call(Vector2(60, 20))
+	world._strike_bolt(1)
+	_expect(near.hp < 100000, "alcanza a los que están al lado")
 	world.evolved.append("chain")
-	world._fire_chain(5)
-	var damages := line.filter(func(e): return e.hp < 100000).map(func(e): return 100000 - e.hp)
-	_expect(damages.size() == world.CHAIN_EVO_JUMPS * 2, "Tormenta Viva: dos cadenas de %d saltos" % world.CHAIN_EVO_JUMPS)
-	_expect(damages.min() * 1.6 >= damages.max(), "Tormenta Viva no pierde fuerza al saltar")
+	_expect(world.storm_bolts(1) == 8, "Tormenta Viva: el doble de rayos")
 	_drop_world(world)
+	_reset_run_state()
+
+## Imán pulls only XP gems, Imán dorado only coins; the new kind survives a save.
+func _test_iman_dorado() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var make_orb := func(gold: bool) -> Node:
+		var orb: Node = load("res://scripts/components/xp_orb.gd").new()
+		orb.setup(5, gold)
+		orb.position = world.player.position + Vector2(900, 0)
+		world.add_child(orb)
+		world.orbs.append(orb)
+		return orb
+	var gem: Node = make_orb.call(false)
+	var coin: Node = make_orb.call(true)
+	var kinds: Dictionary = load("res://scripts/components/pickup.gd").get_script_constant_map()["Kind"]
+	world.spawn_pickup(world.player.position + Vector2(500, 0), kinds["GOLD_MAGNET"])
+	var saved: Dictionary = _through_json(world.pickups.back().to_snapshot())
+	_expect(int(saved["kind"]) == 5, "el imán dorado se guarda con la partida")
+	world._collect_pickup(world.pickups.back())
+	_expect(coin.magnetized and not gem.magnetized, "el imán dorado atrae solo las monedas")
+	coin.magnetized = false
+	world.spawn_pickup(world.player.position + Vector2(500, 0), kinds["MAGNET"])
+	world._collect_pickup(world.pickups.back())
+	_expect(gem.magnetized and not coin.magnetized, "el imán común atrae solo la experiencia")
+	_drop_world(world)
+	_reset_run_state()
+
+## Debug CAMBIAR: the chosen ability leaves and the chosen one takes its slot;
+## invalid choices change nothing.
+func _test_debug_swap() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	for id in ["daggers", "orbital", "chain", "vitality", "vitality"]:
+		world._apply_upgrade(id)
+	world._refresh_powers()
+	var weapon: String = world.own_weapon_id()
+	var max_hp: int = world.player.max_hp
+	_expect(world.debug_swappable(true) == ["daggers", "orbital", "chain"], "se pueden cambiar las activas, no el arma")
+	_expect("chain" not in world.debug_swap_candidates("orbital") and "might" not in world.debug_swap_candidates("orbital"), "entran solo activas que no tenés")
+	_expect(world.debug_swap("orbital", "meteor"), "cambia Lunas por Meteoros")
+	_expect(world.skills.keys() == [weapon, "daggers", "meteor", "chain"] and world.skills["meteor"] == 1, "la nueva ocupa el mismo casillero a nivel 1")
+	_expect(not is_instance_valid(world._orbital_wave), "las lunas desaparecen")
+	_expect(not world.debug_swap("orbital", "slash"), "no cambia una que no tenés")
+	_expect(not world.debug_swap("daggers", "chain"), "no entra una que ya tenés")
+	_expect(not world.debug_swap("daggers", "might"), "no entra una pasiva por una activa")
+	_expect(not world.debug_swap(weapon, "slash"), "el arma no se cambia")
+	_expect(world.debug_swap("vitality", "might"), "cambia Vitalidad por Fuerza")
+	_expect(world.player.max_hp == max_hp - 2 * world.VITALITY_HP, "se va la vida que daba Vitalidad")
+	_drop_world(world)
+	_reset_run_state()
+
+## Élite / mini-boss chests: two different bonuses, no abilities, applied to
+## the run's stats and kept by the saved run.
+func _test_cofre_bonos() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var skills_before: Dictionary = world.skills.duplicate()
+	for epic in [false, true]:
+		world.run_bonuses = {}
+		world._open_chest(epic)
+		_expect(world.run_bonuses.size() == 2, "el cofre da 2 bonos distintos")
+		for id in world.run_bonuses:
+			_expect(world.run_bonuses[id] == world.CHEST_BONUSES[id]["value"] * (2.0 if epic else 1.0), "valor del bono %s" % id)
+		_expect(world._floating_text.lines.size() == 3, "el texto flotante muestra los 2 bonos y el oro")
+	# A ready evolution is left for the level-up cards.
+	world.skills["fire"] = 5
+	world.passives["vitality"] = 5
+	skills_before["fire"] = 5
+	for i in 20:
+		world._open_chest(true)
+	_expect(world.skills == skills_before and world.passives == {"vitality": 5} and world.evolved.is_empty(), "el cofre no da habilidades ni evoluciones")
+	world.run_bonuses = {}
+	var stats := func() -> Dictionary:
+		return {"damage": world.damage_multiplier(), "move_speed": world.speed_multiplier(), "attack_speed": -world.attack_speed_multiplier(),
+			"crit_damage": world.crit_multiplier(), "crit_chance": world.crit_chance(), "armor": world.armor_block_chance(), "area": world.area_multiplier(),
+			"gold": world.gold_multiplier(), "xp": world.xp_multiplier(), "pickup": world.pickup_radius() / 80.0}
+	var base: Dictionary = stats.call()
+	for id in world.CHEST_BONUSES:
+		world.run_bonuses = {id: 10.0}
+		var now: Dictionary = stats.call()
+		for other in base:
+			_expect(is_equal_approx(now[other] - base[other], 0.1 if other == id else 0.0), "el bono %s solo cambia su estadística (%s)" % [id, other])
+	world.run_bonuses = {"damage": 8.0, "area": 4.0}
+	var snapshot := _through_json(world.capture_snapshot())
+	snapshot["world"]["bonuses"]["inventado"] = 50.0
+	_drop_world(world)
+	var resumed := _make_world(snapshot)
+	_expect(resumed.run_bonuses == {"damage": 8.0, "area": 4.0}, "los bonos vuelven al reanudar la partida")
+	_drop_world(resumed)
 	_reset_run_state()

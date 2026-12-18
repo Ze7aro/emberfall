@@ -28,6 +28,7 @@ const WAVE_EVENTS := [
 const DROP_POTION := 0.008
 const DROP_MAGNET := 0.004
 const DROP_BOMB := 0.003
+const DROP_GOLD_MAGNET := 0.004
 const POTION_HEAL := 2 # 1 full heart
 const MAX_ABILITY_LEVEL := AbilityCatalog.MAX_LEVEL
 const SkillProjectileScript := preload("res://scripts/components/skill_projectile.gd")
@@ -409,7 +410,6 @@ static func make_light(radius: float, color: Color, energy: float) -> PointLight
 ## level 1; everything else comes from level-ups.
 func _grant_hero_weapon() -> void:
 	skills[own_weapon_id()] = 1
-	_debug_order.append(own_weapon_id())
 	_refresh_powers()
 
 func own_weapon_id() -> String:
@@ -491,8 +491,10 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 			_fire_daggers(skill_level("daggers"))
 	if skills.has("fire") and _due("fire", FIRE_TICK_INTERVAL * haste_upgrade_multiplier()):
 		_tick_fire_aura(skill_level("fire"), delta)
-	if skills.has("chain") and _due("chain", (CHAIN_EVO_INTERVAL if is_evolved("chain") else CHAIN_INTERVAL) * cd):
-		_fire_chain(skill_level("chain"))
+	if skills.has("chain"):
+		if _due("chain", STORM_INTERVAL * cd):
+			_start_storm(skill_level("chain"), STORM_INTERVAL * cd)
+		_tick_storm(delta)
 	if skills.has("poison_bomb") and _due("poison_bomb", 4.0 * cd):
 		for i in poison_bomb_count(skill_level("poison_bomb")):
 			_trigger_poison_bomb(skill_level("poison_bomb"))
@@ -614,57 +616,68 @@ func _note_corona_kill(enemy: EmberfallEnemy) -> void:
 func fire_aura_radius() -> float:
 	return (FIRE_AURA_BASE_RADIUS + 18.0 + 6.0 * skill_level("fire")) * area_multiplier() * (1.4 if is_evolved("fire") else 1.0)
 
-## Cadena Eléctrica: capped per jump so the arc reads as lightning hopping
-## between nearby enemies, not teleporting across the map. Each jump hits
-## 10% less, and every hit leaves the target electrocuted (next hit +25%)
-## long enough for the next chain to cash it in. From level 3 the chain
-## forks in two at its first target. Tormenta Viva: two chains from the
-## hero to different enemies, no damage falloff.
-const CHAIN_INTERVAL := 1.8
-const CHAIN_EVO_INTERVAL := 1.5
-const CHAIN_FALLOFF := 0.9
-const CHAIN_SHOCK_TIME := 2.5
-const CHAIN_EVO_JUMPS := 6
+## Cadena Eléctrica: a rain of lightning. Every STORM_INTERVAL seconds it
+## rolls storm_bolts() bolts and spreads them at random over that same time;
+## each one falls from the sky on a random enemy in view (or a random spot on
+## screen if there is nobody), hurting and electrocuting (next hit +25%)
+## everything in a small circle. Tormenta Viva: twice the bolts, wider,
+## each at 70% damage.
+const STORM_INTERVAL := 3.0
+const STORM_SHOCK_TIME := 2.5
+const STORM_EVO_RADIUS := 1.3
+const STORM_EVO_DAMAGE := 0.7
+## Seconds left for each bolt still to fall.
+var _storm_queue: Array[float] = []
 
-func chain_damage(lvl: int) -> int:
-	return 14 + 5 * lvl
+func storm_bolts(lvl: int) -> int:
+	var count := 2 + lvl + amount_bonus() + bounce_bonus()
+	return count * 2 if is_evolved("chain") else count
 
-func chain_jumps(lvl: int) -> int:
-	return 2 + lvl + amount_bonus() + bounce_bonus()
+func storm_damage(lvl: int) -> int:
+	return int(round((14 + 5 * lvl) * (STORM_EVO_DAMAGE if is_evolved("chain") else 1.0)))
 
-func _fire_chain(lvl: int) -> void:
+func storm_radius(lvl: int) -> float:
+	return (36.0 + 4.0 * lvl) * area_multiplier() * (STORM_EVO_RADIUS if is_evolved("chain") else 1.0)
+
+## One bolt at a random moment of each equal slice of `window`, so the rain
+## is irregular but never bunches up or leaves a long gap.
+func _start_storm(lvl: int, window: float) -> void:
+	var count := storm_bolts(lvl)
+	for i in count:
+		_storm_queue.append((float(i) + randf()) / float(count) * window)
+
+func _tick_storm(delta: float) -> void:
+	if _storm_queue.is_empty():
+		return
+	var waiting: Array[float] = []
+	var falling := 0
+	for left in _storm_queue:
+		if left - delta > 0.0:
+			waiting.append(left - delta)
+		else:
+			falling += 1
+	_storm_queue = waiting
+	for i in falling:
+		_strike_bolt(skill_level("chain"))
+
+func _strike_bolt(lvl: int) -> void:
+	var in_view := enemies.filter(func(e): return is_instance_valid(e) and not e.dead and is_on_screen(e.global_position))
+	var at: Vector2 = _random_screen_point() if in_view.is_empty() else in_view.pick_random().global_position
 	damage_source = "chain"
 	SfxPlayer.play("abilities/chain_lightning.wav")
-	var hit := {}
-	if is_evolved("chain"):
-		for i in 2:
-			_run_chain(player.global_position, CHAIN_EVO_JUMPS + amount_bonus() + bounce_bonus(), 1.0, lvl, hit)
-		return
-	var jumps := chain_jumps(lvl)
-	var path := _run_chain(player.global_position, jumps, CHAIN_FALLOFF, lvl, hit)
-	if lvl >= 3 and not path.is_empty():
-		_run_chain(path[0], maxi(1, jumps / 2), CHAIN_FALLOFF, lvl, hit, 1)
+	var radius := storm_radius(lvl)
+	_spawn_chain_fx(at + Vector2(randf_range(-50.0, 50.0), -320.0), at)
+	spawn_ring(at, AbilityCatalog.color("chain"), radius, 0.3, 4.0, true)
+	for enemy in enemies.duplicate():
+		if not is_instance_valid(enemy) or enemy.dead or at.distance_to(enemy.global_position) > radius:
+			continue
+		if not _apply_damage(enemy, storm_damage(lvl), true, true, "chain") and is_instance_valid(enemy) and not enemy.dead:
+			enemy.apply_shock(STORM_SHOCK_TIME * duration_multiplier())
 
-## One lightning path: `jumps` hops from `origin`, never hitting an enemy in
-## `hit` twice. Returns where each hop landed.
-func _run_chain(origin: Vector2, jumps: int, falloff: float, lvl: int, hit: Dictionary, first_index: int = 0) -> Array[Vector2]:
-	var path: Array[Vector2] = []
-	var jump_range := CHAIN_JUMP_RANGE * area_multiplier()
-	for i in jumps:
-		var candidates := enemies.filter(func(e): return is_instance_valid(e) and not e.dead and not hit.has(e))
-		var target: EmberfallEnemy = nearest_from(candidates, origin, jump_range)
-		if not target:
-			break
-		hit[target] = true
-		var at := target.global_position
-		var jump_damage := maxi(1, int(round(chain_damage(lvl) * pow(falloff, first_index + i))))
-		_apply_damage(target, jump_damage, true, true, "chain")
-		if is_instance_valid(target) and not target.dead:
-			target.apply_shock(CHAIN_SHOCK_TIME * duration_multiplier())
-		_spawn_chain_fx(origin, at)
-		path.append(at)
-		origin = at
-	return path
+func _random_screen_point(inset: float = 40.0) -> Vector2:
+	var screen := get_viewport_rect().grow(-inset)
+	var point := screen.position + Vector2(randf() * screen.size.x, randf() * screen.size.y)
+	return get_viewport().get_canvas_transform().affine_inverse() * point
 
 ## Ventisca: a lasting frost zone drops at a random spot near the player (not
 ## centered on them) and keeps chilling/damaging anything that stays inside
@@ -1042,7 +1055,7 @@ func _refresh_powers() -> void:
 			player.add_child(_orbital_wave)
 			SfxPlayer.play("abilities/orbital.wav", false)
 		var orbital_level := skill_level("orbital")
-		_orbital_wave.moon_count = EmberfallOrbitalWave.MAX_MOONS if is_evolved("orbital") else orbital_level + 1 + amount_bonus()
+		_orbital_wave.moon_count = orbital_level + amount_bonus()
 		# Eclipse Eterno doubles the moons and pairs with Fuerza (+50% damage at
 		# max), so each moon hits for 70%.
 		_orbital_wave.damage = int(round((6 + orbital_level * 3) * (0.7 if is_evolved("orbital") else 1.0)))
@@ -1100,8 +1113,6 @@ func _refresh_powers() -> void:
 ## Lunas' orbit so the two don't fight for the same screen space.
 const FIRE_AURA_BASE_RADIUS := 60.0
 const FIRE_TICK_INTERVAL := 0.25
-## Cadena Eléctrica: bounded to a believable lightning hop.
-const CHAIN_JUMP_RANGE := 220.0
 
 ## Area burst (bomb, evolution, revive, void burst, Bastión): a filled ring
 ## out to the hit radius plus sparks, drawn in code like the rest of §8.
@@ -1120,7 +1131,8 @@ func _spawn_impact_flash(pos: Vector2, color: Color) -> void:
 	flash.color = color
 	add_child(flash)
 
-## Cadena Eléctrica: a jagged bolt drawn between the two points.
+## A jagged bolt drawn between the two points (Cadena Eléctrica's rain and
+## the weapons that chain).
 func _spawn_chain_fx(from: Vector2, to: Vector2) -> void:
 	var bolt := EmberfallLightning.new()
 	bolt.from = from
@@ -1461,6 +1473,14 @@ func _roll_small_drop(at: Vector2) -> void:
 		spawn_pickup(at, EmberfallPickup.Kind.MAGNET)
 	elif roll < DROP_POTION + DROP_MAGNET + DROP_BOMB:
 		spawn_pickup(at, EmberfallPickup.Kind.BOMB)
+	elif roll < DROP_POTION + DROP_MAGNET + DROP_BOMB + DROP_GOLD_MAGNET:
+		spawn_pickup(at, EmberfallPickup.Kind.GOLD_MAGNET)
+
+## Pulls every coin (gold) or every XP gem on the map to the player.
+func _magnetize_orbs(gold: bool) -> void:
+	for orb in orbs:
+		if is_instance_valid(orb) and orb.is_gold == gold:
+			orb.magnetized = true
 
 func _collect_pickup(pickup: EmberfallPickup) -> void:
 	pickups.erase(pickup)
@@ -1474,38 +1494,66 @@ func _collect_pickup(pickup: EmberfallPickup) -> void:
 			player.heal(POTION_HEAL)
 			SfxPlayer.play("progression/power_selected.wav", false)
 		EmberfallPickup.Kind.MAGNET:
-			for orb in orbs:
-				if is_instance_valid(orb):
-					orb.magnetized = true
+			_magnetize_orbs(false)
 			SfxPlayer.play("economy/pickup_xp.wav", false)
+		EmberfallPickup.Kind.GOLD_MAGNET:
+			_magnetize_orbs(true)
+			SfxPlayer.play("economy/pickup_gold.wav", false)
 		EmberfallPickup.Kind.BOMB:
 			_detonate_bomb(at)
 	pickup.queue_free()
 
-## Chest: a ready evolution if there is one (common chest stops there), then
-## 1-2 upgrades (common) or 2-3 (epic) picked like the level-up cards, plus gold.
+## What élite and mini-boss chests give: stats for the rest of the run, in
+## percentage points. An epic chest gives EPIC_BONUS_SCALE times as much.
+const CHEST_BONUSES := {
+	"damage": {"label": "Daño", "value": 4.0, "color": Color("ff8a6a")},
+	"move_speed": {"label": "Velocidad de movimiento", "value": 3.0, "color": Color("8ff0a8")},
+	"attack_speed": {"label": "Velocidad de ataque", "value": 3.0, "color": Color("ffb84d")},
+	"crit_damage": {"label": "Daño crítico", "value": 10.0, "color": Color("ff6f91")},
+	"crit_chance": {"label": "Probabilidad de crítico", "value": 3.0, "color": Color("ffe06a")},
+	"armor": {"label": "Armadura", "value": 3.0, "color": Color("9fc4ff")},
+	"area": {"label": "Área", "value": 4.0, "color": Color("c99bff")},
+	"gold": {"label": "Ganancia de oro", "value": 10.0, "color": Color("ffd23a")},
+	"xp": {"label": "Ganancia de experiencia", "value": 5.0, "color": Color("6be0ff")},
+	"pickup": {"label": "Área de recolección", "value": 10.0, "color": Color("7ff5c8")},
+}
+const CHEST_BONUS_COUNT := 2
+const EPIC_BONUS_SCALE := 2.0
+## Totals from the chests opened this run: {bonus id: percentage points}.
+var run_bonuses: Dictionary = {}
+
+func _bonus(id: String) -> float:
+	return float(run_bonuses.get(id, 0.0)) / 100.0
+
+## Chest: two different random bonuses and some gold, never abilities; a text
+## floating over the hero says what came out.
 func _open_chest(epic: bool) -> void:
 	SfxPlayer.play("economy/chest_open.wav", false)
-	var gained: Array[String] = []
-	for id in skills.keys():
-		if can_evolve(id):
-			_apply_evolution(id)
-			gained.append(AbilityCatalog.display_name(id, true))
-			break
-	var count := randi_range(2, 3) if epic else (0 if not gained.is_empty() else randi_range(1, 2))
-	for i in count:
-		var candidates := _upgrade_candidates()
-		if candidates.is_empty():
-			break
-		var pick := _weighted_pick(candidates)
-		_apply_upgrade(pick)
-		gained.append("%s Nv.%d" % [AbilityCatalog.display_name(pick), ability_level(pick)])
+	var ids: Array = CHEST_BONUSES.keys()
+	ids.shuffle()
+	var lines: Array = []
+	for id: String in ids.slice(0, CHEST_BONUS_COUNT):
+		var info: Dictionary = CHEST_BONUSES[id]
+		var value := float(info["value"]) * (EPIC_BONUS_SCALE if epic else 1.0)
+		run_bonuses[id] = float(run_bonuses.get(id, 0.0)) + value
+		lines.append({"text": "+%d%% %s" % [int(value), tr(str(info["label"]))], "color": info["color"]})
 	_refresh_powers()
 	var gold := int(round((30 if epic else 15) * gold_multiplier()))
 	GameState.add_gold(gold)
 	_chests_opened += 1
-	var text := "Cofre: " + (", ".join(PackedStringArray(gained)) if not gained.is_empty() else "+%d de oro" % gold)
-	announced.emit(text, VIOLET if epic else GOLD)
+	lines.append({"text": tr("+%d de oro" % gold), "color": GOLD})
+	_show_floating_text(lines)
+
+## Only one at a time: a second chest replaces the text of the first.
+var _floating_text: Node2D
+
+func _show_floating_text(lines: Array) -> void:
+	if is_instance_valid(_floating_text):
+		_floating_text.queue_free()
+	_floating_text = preload("res://scripts/components/floating_text.gd").new()
+	_floating_text.lines = lines
+	_floating_text.target = player
+	add_child(_floating_text)
 
 ## Bomba: clears regular enemies on screen; élites and the boss take a chunk.
 func _detonate_bomb(at: Vector2) -> void:
@@ -1540,22 +1588,14 @@ func debug_action(action: String) -> void:
 		"horde":
 			run_wave_event("ring" if randf() < 0.5 else "swarm")
 		"drops":
-			for i in 3:
-				spawn_pickup(player.position + Vector2.from_angle(TAU * i / 3.0) * 90.0, [EmberfallPickup.Kind.POTION, EmberfallPickup.Kind.MAGNET, EmberfallPickup.Kind.BOMB][i])
+			for i in 4:
+				spawn_pickup(player.position + Vector2.from_angle(TAU * i / 4.0) * 90.0, [EmberfallPickup.Kind.POTION, EmberfallPickup.Kind.MAGNET, EmberfallPickup.Kind.BOMB, EmberfallPickup.Kind.GOLD_MAGNET][i])
 		"active":
 			_debug_grow("active")
 		"passive":
 			_debug_grow("passive")
 		"hero_level":
 			add_xp(maxi(1, xp_needed - xp))
-		"swap":
-			_debug_swap_next()
-
-## Debug: owned abilities in the order they were picked, for CAMBIAR. Kept
-## outside the run snapshot; _debug_sync_order() rebuilds it after a resume.
-var _debug_order: Array[String] = []
-## Debug: next position in _debug_order that CAMBIAR swaps.
-var _debug_swap_cursor := 0
 
 ## Debug ACTIVA / PASIVA: add the next unowned ability of that kind at level 1;
 ## with every slot full, level the first one below max, and once all are
@@ -1590,43 +1630,27 @@ func _debug_grow(kind: String) -> void:
 	_refresh_powers()
 	announced.emit("PRUEBA: %s NV. %d" % [AbilityCatalog.display_name(target), ability_level(target)], GOLD)
 
-## Drops abilities no longer owned and appends owned ones the list missed
-## (a resumed run), so _debug_order always mirrors the current build.
-func _debug_sync_order() -> void:
-	var owned: Array[String] = []
-	for id: String in skills:
-		owned.append(id)
-	for id: String in passives:
-		owned.append(id)
-	_debug_order = _debug_order.filter(func(id: String) -> bool: return id in owned)
-	for id in owned:
-		if id not in _debug_order:
-			_debug_order.append(id)
+## Debug CAMBIAR: owned abilities of a kind that can be swapped out. Heroes'
+## weapons are left out: they are the basic attack.
+func debug_swappable(active_kind: bool) -> Array:
+	var owned: Dictionary = skills if active_kind else passives
+	return owned.keys().filter(func(id: String) -> bool: return not AbilityCatalog.is_weapon(id))
 
-## Debug CAMBIAR: replace the next owned ability (pick order, wrapping) with
-## the next unowned one of the same kind in catalog order, at level 1 and in
-## the same slot. Heroes' weapons are skipped: they are the basic attack.
-func _debug_swap_next() -> void:
-	_debug_sync_order()
-	var swappable := _debug_order.filter(func(id: String) -> bool: return not AbilityCatalog.is_weapon(id))
-	if swappable.is_empty():
-		announced.emit("PRUEBA: no hay habilidades para cambiar", GOLD)
-		return
-	var old_id: String = swappable[posmod(_debug_swap_cursor, swappable.size())]
-	_debug_swap_cursor = posmod(_debug_swap_cursor, swappable.size()) + 1
+## Debug CAMBIAR: abilities that can take `old_id`'s place (same kind, unowned).
+func debug_swap_candidates(old_id: String) -> Array:
 	var is_active_kind := AbilityCatalog.is_active(old_id)
 	var catalog: Array = AbilityCatalog.ACTIVES.keys() if is_active_kind else AbilityCatalog.PASSIVES.keys()
 	var owned: Dictionary = skills if is_active_kind else passives
-	var start := catalog.find(old_id)
-	var new_id := ""
-	for step in range(1, catalog.size()):
-		var candidate := str(catalog[(start + step) % catalog.size()])
-		if not owned.has(candidate):
-			new_id = candidate
-			break
-	if new_id.is_empty():
-		announced.emit("PRUEBA: no queda otra habilidad para %s" % AbilityCatalog.display_name(old_id), GOLD)
-		return
+	return catalog.filter(func(id: String) -> bool: return not owned.has(id))
+
+## Debug CAMBIAR: replace `old_id` with `new_id` at level 1, in the same slot.
+func debug_swap(old_id: String, new_id: String) -> bool:
+	if not OS.is_debug_build():
+		return false
+	var is_active_kind := AbilityCatalog.is_active(old_id)
+	if old_id not in debug_swappable(is_active_kind) or new_id not in debug_swap_candidates(old_id):
+		return false
+	var owned: Dictionary = skills if is_active_kind else passives
 	_debug_remove_ability(old_id)
 	# Rebuild the dict so the new ability keeps the old one's slot.
 	var rebuilt := {}
@@ -1639,9 +1663,9 @@ func _debug_swap_next() -> void:
 		if new_id == "vitality":
 			player.max_hp += VITALITY_HP
 			player.heal(VITALITY_HP)
-	_debug_order[_debug_order.find(old_id)] = new_id
 	_refresh_powers()
 	announced.emit("PRUEBA: %s → %s NV. 1" % [AbilityCatalog.display_name(old_id), AbilityCatalog.display_name(new_id)], GOLD)
+	return true
 
 ## Undoes what owning `id` set up: its evolution, its persistent nodes and,
 ## for Vitalidad, the max HP it granted. Leaves the dict entry to the caller.
@@ -1654,6 +1678,8 @@ func _debug_remove_ability(id: String) -> void:
 	# queue_free is deferred: drop the references now so _refresh_powers
 	# builds fresh nodes this same frame.
 	match id:
+		"chain":
+			_storm_queue.clear()
 		"orbital":
 			if is_instance_valid(_orbital_wave):
 				_orbital_wave.queue_free()
@@ -2131,19 +2157,19 @@ func _up(id: String) -> int:
 	return int(_run_upgrades.get(id, 0))
 
 func pickup_radius() -> float:
-	return (80.0 + passive_level("magnet") * 35.0 + _up("magnet") * 20.0 + (60.0 if is_evolved("familiar") else 0.0)) * (1.0 + _eq("magnet") / 100.0)
+	return (80.0 + passive_level("magnet") * 35.0 + _up("magnet") * 20.0 + (60.0 if is_evolved("familiar") else 0.0)) * (1.0 + _eq("magnet") / 100.0 + _bonus("pickup"))
 
 func damage_multiplier() -> float:
-	return 1.0 + passive_level("might") * 0.10 + _up("damage") * 0.03 + _eq("damage_pct") / 100.0
+	return 1.0 + passive_level("might") * 0.10 + _up("damage") * 0.03 + _eq("damage_pct") / 100.0 + _bonus("damage")
 
 func boss_damage_multiplier() -> float:
 	return 1.0 + _up("boss_damage") * 0.10
 
 func xp_multiplier() -> float:
-	return 1.0 + _up("growth") * 0.04 + _eq("xp") / 100.0
+	return 1.0 + _up("growth") * 0.04 + _eq("xp") / 100.0 + _bonus("xp")
 
 func gold_multiplier() -> float:
-	return 1.0 + _up("greed") * 0.10 + _eq("gold") / 100.0
+	return 1.0 + _up("greed") * 0.10 + _eq("gold") / 100.0 + _bonus("gold")
 
 func luck_multiplier() -> float:
 	return 1.0 + _up("luck") * 0.25
@@ -2152,26 +2178,25 @@ func luck_multiplier() -> float:
 func invuln_bonus() -> float:
 	return _up("invuln") * 0.15
 
-## Movement speed is no longer an in-run pick (it moved to permanent
-## upgrades); kept so player.gd's movement code needs no special case.
+## Movement speed is not a level-up pick: in a run it only grows with chests.
 func speed_multiplier() -> float:
-	return 1.0
+	return 1.0 + _bonus("move_speed")
 
 ## Half-hearts per second.
 func regen_per_second() -> float:
 	return passive_level("regen") * 0.03 + _up("regen") * (1.0 / 30.0)
 
 func armor_block_chance() -> float:
-	return passive_level("armor") * 0.08 + _up("armor") * 0.03 + _eq("block") / 100.0
+	return passive_level("armor") * 0.08 + _up("armor") * 0.03 + _eq("block") / 100.0 + _bonus("armor")
 
 func crit_chance() -> float:
-	return passive_level("crit") * 0.08 + _up("crit") * 0.03 + _eq("crit") / 100.0
+	return passive_level("crit") * 0.08 + _up("crit") * 0.03 + _eq("crit") / 100.0 + _bonus("crit_chance")
 
 func crit_multiplier() -> float:
-	return 1.5 + passive_level("crit") * 0.2
+	return 1.5 + passive_level("crit") * 0.2 + _bonus("crit_damage")
 
 func attack_speed_multiplier() -> float:
-	return maxf(0.5, 1.0 - passive_level("haste") * 0.08 - _up("haste") * 0.01)
+	return maxf(0.5, 1.0 - passive_level("haste") * 0.08 - _up("haste") * 0.01 - _bonus("attack_speed"))
 
 func haste_upgrade_multiplier() -> float:
 	return 1.0 - _up("haste") * 0.01
@@ -2180,7 +2205,7 @@ func cooldown_multiplier() -> float:
 	return maxf(0.4, 1.0 - passive_level("cooldown") * 0.08 - _up("cooldown") * 0.03 - _eq("cooldown") / 100.0 - _up("haste") * 0.01)
 
 func area_multiplier() -> float:
-	return 1.0 + passive_level("area") * 0.10 + _up("area") * 0.05 + _eq("area") / 100.0
+	return 1.0 + passive_level("area") * 0.10 + _up("area") * 0.05 + _eq("area") / 100.0 + _bonus("area")
 
 func duration_multiplier() -> float:
 	return 1.0 + passive_level("duration") * 0.15 + _up("duration") * 0.08
@@ -2188,7 +2213,7 @@ func duration_multiplier() -> float:
 func amount_bonus() -> int:
 	return passive_level("amount") + _up("amount")
 
-## Rebote (permanent): extra jumps for Cadena Eléctrica, extra wall bounces
+## Rebote (permanent): extra bolts for Cadena Eléctrica, extra wall bounces
 ## for Esquirla Errante.
 func bounce_bonus() -> int:
 	return _up("bounce")
@@ -2319,16 +2344,12 @@ func choose_power(option_id: String) -> void:
 	_refresh_powers()
 	_finish_level_choice()
 
-## Shared by the level-up cards and the chests. Callers run _refresh_powers().
+## Callers run _refresh_powers().
 func _apply_upgrade(id: String) -> void:
 	if AbilityCatalog.takes_active_slot(id):
 		skills[id] = skill_level(id) + 1
-		if skills[id] == 1:
-			_debug_order.append(id)
 	else:
 		passives[id] = passive_level(id) + 1
-		if passives[id] == 1:
-			_debug_order.append(id)
 		if id == "vitality":
 			player.max_hp += VITALITY_HP
 			player.heal(VITALITY_HP)
@@ -2521,6 +2542,7 @@ func capture_snapshot() -> Dictionary:
 			"damage_by_source": damage_by_source.duplicate(), "gold_collected": gold_this_run(),
 			"weapon_attacks": _weapon_attack_counts.duplicate(), "autosave_clock": _autosave_clock,
 			"equip": _equip.duplicate(), "effects": _effects.keys(), "upgrades": _run_upgrades.duplicate(),
+			"bonuses": run_bonuses.duplicate(),
 		},
 		"player": player.to_snapshot(),
 		"enemies": saved_enemies,
@@ -2581,6 +2603,11 @@ func _restore(snapshot: Dictionary) -> void:
 	for drop in RunSnapshot.list(snapshot.get("loot")):
 		if drop is Dictionary and not EquipmentCatalog.recipe(str(drop.get("id", ""))).is_empty():
 			_loot.append({"id": str(drop["id"]), "rarity": RunSnapshot.s(drop.get("rarity"), "common")})
+	run_bonuses = {}
+	var saved_bonuses := RunSnapshot.float_map(w.get("bonuses"))
+	for id: String in saved_bonuses:
+		if CHEST_BONUSES.has(id):
+			run_bonuses[id] = maxf(0.0, float(saved_bonuses[id]))
 	skills = {}
 	var saved_skills := RunSnapshot.int_map(w.get("skills"))
 	var initial_weapon := own_weapon_id()
