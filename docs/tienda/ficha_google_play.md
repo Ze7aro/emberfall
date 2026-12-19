@@ -213,7 +213,7 @@ Datos que solo el desarrollador puede aportar:
 - [x] ID de aplicación real de AdMob en Project Settings > admob/general/android/app_id: `ca-app-pub-4856775590726819~9395850037`
 - [ ] Unidad de anuncio recompensado real. En `scripts/systems/monetization.gd` la constante `REWARDED_UNIT` sigue usando la unidad de prueba de Google. Valor: `[ID_UNIDAD_RECOMPENSADA_ADMOB]`
 - [ ] Mensaje de consentimiento en AdMob (UMP) para usuarios de la UE y el Reino Unido.
-- [ ] Productos in-app en Play Console con los IDs exactos de `scripts/systems/game_state.gd`: `recarga_oro_baja`, `recarga_oro_media`, `bolsa_oro_media`, `cofre_oro_medio`, `cofre_oro_grande`, `recarga_energia_media`, `recarga_energia_grande`. Precios de referencia (el definitivo se fija en la consola): 500 monedas USD 0,99 · 1.200 USD 1,99 · 3.200 USD 4,99 · 7.000 USD 9,99 · 15.000 USD 19,99 · 60 de energía USD 0,99 · 150 de energía USD 1,99.
+- [ ] Productos in-app en Play Console con los IDs exactos de `scripts/systems/game_state.gd`: `recarga_oro_baja`, `recarga_oro_media`, `bolsa_oro_media`, `cofre_oro_medio`, `cofre_oro_grande`, `recarga_energia_media`, `recarga_energia_grande`, `recarga_esencia_baja`, `recarga_esencia_media`, `recarga_esencia_grande`. Precios de referencia (el definitivo se fija en la consola): 500 monedas USD 0,99 · 1.200 USD 1,99 · 3.200 USD 4,99 · 7.000 USD 9,99 · 15.000 USD 19,99 · 60 de energía USD 0,99 · 150 de energía USD 1,99 · 200 de Esencia USD 0,99 · 500 de Esencia USD 1,99 · 1.500 de Esencia USD 4,99.
 - [ ] Versión de la app: `export_presets.cfg` tiene `version/name=0.9.0` y `version/code=1`. Subir el código de versión antes de cada envío.
 - [ ] Firma de la app: el keystore de release se genera con `tools/create_release_keystore.ps1`. Guardarlo y su contraseña fuera del repositorio.
 - [ ] Cuestionario de clasificación de contenido (IARC) completado en Play Console.
@@ -250,7 +250,7 @@ Datos que solo el desarrollador puede aportar:
 | Misiones semanales | 6 fijas | `WEEKLY_MISSIONS` en `scripts/systems/game_state.gd`. |
 | Recompensas de misiones | Oro, gemas y puntos de actividad | Campos `gold`, `gems` y `points` de las misiones. |
 | Costo de energía por partida | 5 | `ENERGY_COST := 5` en `scripts/systems/game_state.gd`. La energía se recarga con el tiempo (mensaje en `scripts/MainLayout.gd`). |
-| Productos de pago | 7 con precio real | `COIN_OFFERS` y `ENERGY_OFFERS` en `scripts/systems/game_state.gd`, con `cost = -1`. |
+| Productos de pago | 10 con precio real | `COIN_OFFERS`, `ENERGY_OFFERS` y `ESSENCE_OFFERS` en `scripts/systems/game_state.gd`, con `cost = -1`. |
 | Anuncios recompensados | Sí | `scripts/systems/monetization.gd`, con backend Play y AdMob. |
 | Compras | Sí | `scripts/systems/monetization.gd`, con Google Play Billing. |
 | Jefes al final de la partida | Sí | Dato indicado en el encargo; `scripts/game_world.gd` contiene la lógica de jefes (59 menciones). |
@@ -259,7 +259,6 @@ Datos que solo el desarrollador puede aportar:
 
 - **Plugins instalados:** no verifiqué en `addons/` que los plugins de facturación y AdMob estén activos en el proyecto. Los textos dan por supuesto que sí, según la descripción del juego.
 - **Unidad de anuncio de prueba:** `monetization.gd` sigue apuntando a la unidad de prueba de Google. Hay que reemplazarla antes de publicar, o los anuncios no pagarán.
-- **Comentario desactualizado:** el comentario de `scripts/systems/game_state.gd` junto a `COIN_OFFERS` dice que las ofertas son solo visuales hasta conectar la tienda. El código de compra ya está conectado. No lo cambié, porque el encargo era no modificar otros archivos.
 - **Capturas de `tmp/`:** no abrí las imágenes de `tmp/` para comprobar su contenido. Solo las señalé como posibles reutilizables.
 - **Clasificación y formulario de datos:** son estimaciones basadas en el código y en la descripción. Deben confirmarse en Play Console.
 - **Jefes:** la descripción dice que cada partida termina con un jefe, tal como indicó el encargo. Revisé que haya lógica de jefes en `game_world.gd`, pero no seguí el flujo completo de una partida.

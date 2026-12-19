@@ -43,6 +43,12 @@ func _rebuild() -> void:
 	_add_section("ENERGÍA")
 	var energy := HBoxContainer.new(); energy.add_theme_constant_override("separation", 5); content.add_child(energy)
 	for i in GameState.ENERGY_OFFERS.size(): energy.add_child(_product_card(GameState.ENERGY_OFFERS[i], "ENERGÍA", i))
+	_add_section("ESENCIA")
+	var essence := HBoxContainer.new(); essence.add_theme_constant_override("separation", 5); content.add_child(essence)
+	for i in GameState.ESSENCE_OFFERS.size(): essence.add_child(_product_card(GameState.ESSENCE_OFFERS[i], "ESENCIA", i))
+	_add_section("RELOJ DE ARENA")
+	var hourglasses := HBoxContainer.new(); hourglasses.add_theme_constant_override("separation", 5); content.add_child(hourglasses)
+	for i in GameState.HOURGLASS_OFFERS.size(): hourglasses.add_child(_product_card(GameState.HOURGLASS_OFFERS[i], "RELOJ DE ARENA", i))
 	_add_section("BAÚLES")
 	var chests := HBoxContainer.new(); chests.add_theme_constant_override("separation", 5); content.add_child(chests)
 	for i in GameState.CHEST_TIERS.size(): chests.add_child(_chest_card(GameState.CHEST_TIERS[i], i))
@@ -54,7 +60,8 @@ func _on_store_finished(_offer_id: String, success: bool, message: String) -> vo
 	_rebuild()
 	_show_toast(message, success)
 
-const SECTION_NOTES := {}
+const SECTION_NOTES := {"RELOJ DE ARENA": "Campaña ×2 durante 20 min"}
+const KIND_COLORS := {"MONEDAS": GOLD, "ENERGÍA": TURQ, "ESENCIA": UiTheme.PURPLE, "RELOJ DE ARENA": GOLD}
 
 func _add_section(text_value: String) -> void:
 	var row := UiTheme.section_title(text_value, str(SECTION_NOTES.get(text_value, "")), GOLD)
@@ -74,6 +81,12 @@ const OFFER_ART := {
 	"recarga_energia_gratuita": "icons/energy.png",
 	"recarga_energia_media": "shop/energy_bottle.png",
 	"recarga_energia_grande": "shop/energy_bottles.png",
+	"recarga_esencia_baja": "shop/essence_small.png",
+	"recarga_esencia_media": "shop/essence_medium.png",
+	"recarga_esencia_grande": "shop/essence_large.png",
+	"reloj_arena_1": "icons/hourglass.png",
+	"reloj_arena_3": "shop/hourglass_3.png",
+	"reloj_arena_5": "shop/hourglass_5.png",
 	"baul_comun": "shop/chest_common.png",
 	"baul_epico": "shop/chest_epic.png",
 }
@@ -84,7 +97,7 @@ func _art_node(offer_id: String, fallback: Label, height: float) -> Control:
 	var path := ART_DIR + str(OFFER_ART.get(offer_id, ""))
 	if path == "" or not ResourceLoader.exists(path):
 		return fallback
-	var glow_color := TURQ if offer_id.contains("energia") else (UiTheme.PURPLE if offer_id.contains("epico") else GOLD)
+	var glow_color := TURQ if offer_id.contains("energia") else (UiTheme.PURPLE if offer_id.contains("epico") or offer_id.contains("esencia") else GOLD)
 	var rect := _GlowRect.new()
 	rect.glow = glow_color
 	rect.texture = load(path) as Texture2D
@@ -104,9 +117,9 @@ func _product_card(offer: Dictionary, kind: String, index: int) -> Control:
 	var box := VBoxContainer.new(); box.add_theme_constant_override("separation", 6); card.add_child(box)
 	if int(offer.cost) == 0:
 		var tag := Label.new(); tag.text = "GRATIS"; tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; tag.add_theme_font_size_override("font_size", 13); tag.add_theme_font_override("font", UiTheme.bold_font()); tag.add_theme_color_override("font_color", UiTheme.ACCENT); box.add_child(tag)
-	var art := Label.new(); art.text = str(offer.art); art.custom_minimum_size = Vector2(0, 62); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_font_size_override("font_size", 14); art.add_theme_color_override("font_color", TURQ if kind == "ENERGÍA" else GOLD); box.add_child(_art_node(str(offer.get("id", "")), art, 62))
-	var amount := Label.new(); amount.text = str(offer.amount); amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.clip_text = true; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", TURQ if kind == "ENERGÍA" else GOLD); box.add_child(amount)
-	var unit := Label.new(); unit.text = kind.to_lower(); unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
+	var art := Label.new(); art.text = str(offer.art); art.custom_minimum_size = Vector2(0, 62); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_font_size_override("font_size", 14); art.add_theme_color_override("font_color", KIND_COLORS[kind]); box.add_child(_art_node(str(offer.get("id", "")), art, 62))
+	var amount := Label.new(); amount.text = str(offer.amount); amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.clip_text = true; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", KIND_COLORS[kind]); box.add_child(amount)
+	var unit := Label.new(); unit.text = kind.to_lower() if kind != "RELOJ DE ARENA" else ("reloj" if int(offer.amount) == 1 else "relojes"); unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
 	box.add_theme_constant_override("separation", 2)
 	var is_usd := offer.has("usd")
 	var is_free := not is_usd and int(offer.cost) == 0
@@ -139,7 +152,10 @@ func _chest_card(chest: Dictionary, index: int) -> Control:
 	var title := Label.new(); title.text = chest.title; title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; title.add_theme_color_override("font_color", GOLD); UiTheme.style_title(title, 15, GOLD); box.add_child(title)
 	var art := Label.new(); art.text = str(chest.art); art.custom_minimum_size = Vector2(0, 105); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_font_size_override("font_size", 23); art.add_theme_color_override("font_color", TURQ if chest.art == "EPIC" else Color("a87955")); box.add_child(_art_node(str(chest.get("id", "")), art, 105))
 	var rarity := Label.new(); rarity.text = " · ".join(chest.rarities); rarity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; rarity.add_theme_font_size_override("font_size", 13); rarity.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); rarity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; box.add_child(rarity)
-	var buy := Button.new(); buy.name = "Buy"; buy.text = str(int(chest.cost)); _gem_icon(buy); buy.custom_minimum_size = Vector2(0, 48); UiTheme.apply_primary(buy); buy.pressed.connect(_buy_chest.bind(index)); box.add_child(buy)
+	for count in [1, GameState.CHEST_BULK]:
+		if count > 1:
+			var off := Label.new(); off.text = "Abrir %d: %d %% menos" % [count, GameState.CHEST_BULK_DISCOUNT]; off.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; off.add_theme_font_size_override("font_size", 13); off.add_theme_color_override("font_color", TURQ); box.add_child(off)
+		var buy := Button.new(); buy.name = "Buy%d" % count; buy.text = str(GameState.chest_price(index, count)); _gem_icon(buy); buy.custom_minimum_size = Vector2(0, 48); UiTheme.apply_primary(buy); buy.pressed.connect(_buy_chests.bind(index, count)); box.add_child(buy)
 	return card
 
 func _gem_icon(button: Button) -> void:
@@ -186,32 +202,37 @@ func _show_toast(message: String, success: bool) -> void:
 func _buy_product(kind: String, index: int) -> void:
 	if kind == "MONEDAS":
 		GameState.buy_coin_offer(index)
+	elif kind == "RELOJ DE ARENA":
+		if not GameState.buy_hourglass_offer(index):
+			_show_toast("No tienes gemas suficientes", false)
+			return
 	else:
 		GameState.buy_energy_offer(index)
 	_rebuild()
 
-## Opens a baúl and shows what came out of it; without enough gems it says
-## so instead of doing nothing.
-func _buy_chest(index: int) -> void:
+## Opens one baúl (or CHEST_BULK at once) and shows what came out; without
+## enough gems it says so instead of doing nothing.
+func _buy_chests(index: int, count: int) -> void:
 	if index < 0 or index >= GameState.CHEST_TIERS.size():
 		return
-	var tier: Dictionary = GameState.CHEST_TIERS[index]
-	if GameState.gems < int(tier.cost):
+	if GameState.gems < GameState.chest_price(index, count):
 		_show_toast("No tienes gemas suficientes", false)
 		return
-	var item: Dictionary = GameState.open_chest_with_gems(index)
-	if item.is_empty():
+	var items: Array = GameState.open_chests_with_gems(index, count)
+	if items.is_empty():
 		_show_toast("No se pudo abrir el baúl", false)
 		return
 	SfxPlayer.play("economy/chest_open.wav", false)
-	_show_chest_reward(str(tier.title), item)
+	_show_chest_reward(str(GameState.CHEST_TIERS[index].title), items)
 
-## Full-screen overlay with the item: its picture on a rarity frame, name in
-## the rarity colour, rarity and slot, and its stats. Tap CONTINUAR (or
-## anywhere outside the card) to close, or VER EN EQUIPO to go to the backpack.
-func _show_chest_reward(chest_title: String, item: Dictionary) -> void:
-	var rarity := str(item.get("rarity", "common"))
-	var rarity_color: Color = EquipmentCatalog.RARITY_COLORS.get(rarity, UiTheme.TEXT)
+## Full-screen overlay with what came out. One item: its picture on a rarity
+## frame, name, rarity and slot, and its stats. Several: all of them in a
+## grid, best first, and the details of the one tapped. CONTINUAR (or a tap
+## outside the card) closes it, VER EN EQUIPO goes to the backpack.
+func _show_chest_reward(chest_title: String, items: Array) -> void:
+	items = items.duplicate()
+	items.sort_custom(func(a, b): return EquipmentCatalog.rarity_index(str(a.rarity)) > EquipmentCatalog.rarity_index(str(b.rarity)))
+	var best: Dictionary = items[0]
 	var overlay := Control.new()
 	overlay.name = "ChestReward"
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -230,7 +251,7 @@ func _show_chest_reward(chest_title: String, item: Dictionary) -> void:
 	overlay.add_child(center)
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(300, 0)
-	var style := UiTheme.panel(rarity_color, UiTheme.CORNER, 3)
+	var style := UiTheme.panel(EquipmentCatalog.RARITY_COLORS.get(str(best.get("rarity", "common")), UiTheme.TEXT), UiTheme.CORNER, 3)
 	style.content_margin_left = 18; style.content_margin_right = 18
 	style.content_margin_top = 16; style.content_margin_bottom = 16
 	card.add_theme_stylebox_override("panel", style)
@@ -239,27 +260,34 @@ func _show_chest_reward(chest_title: String, item: Dictionary) -> void:
 	box.add_theme_constant_override("separation", 8)
 	card.add_child(box)
 	box.add_child(_reward_label(chest_title, 14, UiTheme.TEXT_MUTED))
-	var heading := _reward_label("BAÚL ABIERTO", 22, GOLD)
+	var heading := _reward_label("BAÚL ABIERTO" if items.size() == 1 else "%d BAÚLES ABIERTOS" % items.size(), 22, GOLD)
 	UiTheme.style_title(heading, 22, GOLD)
 	box.add_child(heading)
-	var slot_row := CenterContainer.new()
-	box.add_child(slot_row)
-	var slot := EquipmentSlot.new()
-	slot.custom_minimum_size = Vector2(96, 96)
-	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	slot.set_item(EquipmentCatalog.icon(item), rarity, "", false, false, 0)
-	slot_row.add_child(slot)
-	var item_name := _reward_label(str(item.get("name", "")), 18, rarity_color)
-	item_name.add_theme_font_override("font", UiTheme.bold_font())
-	box.add_child(item_name)
-	box.add_child(_reward_label("%s · %s" % [str(EquipmentCatalog.RARITY_LABELS.get(rarity, "")),
-		str(EquipmentCatalog.TYPE_LABELS.get(str(item.get("equipment_type", "")), ""))], 13, rarity_color))
-	var level := int(item.get("level", 1))
-	var main: Dictionary = item.get("main", {})
-	if not main.is_empty():
-		box.add_child(_reward_label(EquipmentCatalog.stat_text(str(main.stat), EquipmentCatalog.value_at(float(main.base), level)), 16, UiTheme.TEXT))
-	for sub: Dictionary in item.get("subs", []):
-		box.add_child(_reward_label(EquipmentCatalog.stat_text(str(sub.stat), EquipmentCatalog.value_at(float(sub.base), level)), 13, UiTheme.TEXT_MUTED))
+	var details := VBoxContainer.new()
+	details.add_theme_constant_override("separation", 8)
+	if items.size() > 1:
+		# Room for the tallest item, so the card doesn't jump between taps.
+		details.custom_minimum_size = Vector2(0, 130)
+		var grid := GridContainer.new()
+		grid.columns = 5
+		grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		box.add_child(grid)
+		for item: Dictionary in items:
+			var cell := EquipmentSlot.new()
+			cell.custom_minimum_size = Vector2(52, 52)
+			cell.set_item(EquipmentCatalog.icon(item), str(item.get("rarity", "common")))
+			cell.pressed.connect(_fill_item_details.bind(details, item))
+			grid.add_child(cell)
+	else:
+		var slot_row := CenterContainer.new()
+		box.add_child(slot_row)
+		var slot := EquipmentSlot.new()
+		slot.custom_minimum_size = Vector2(96, 96)
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.set_item(EquipmentCatalog.icon(best), str(best.get("rarity", "common")))
+		slot_row.add_child(slot)
+	box.add_child(details)
+	_fill_item_details(details, best)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
 	box.add_child(buttons)
@@ -288,6 +316,25 @@ func _show_chest_reward(chest_title: String, item: Dictionary) -> void:
 	var tween := card.create_tween().set_parallel()
 	tween.tween_property(card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_property(card, "modulate:a", 1.0, 0.15)
+
+## Name, rarity, slot and stats of one item, replacing what `details` showed.
+func _fill_item_details(details: VBoxContainer, item: Dictionary) -> void:
+	for child in details.get_children():
+		details.remove_child(child)
+		child.queue_free()
+	var rarity := str(item.get("rarity", "common"))
+	var rarity_color: Color = EquipmentCatalog.RARITY_COLORS.get(rarity, UiTheme.TEXT)
+	var item_name := _reward_label(str(item.get("name", "")), 18, rarity_color)
+	item_name.add_theme_font_override("font", UiTheme.bold_font())
+	details.add_child(item_name)
+	details.add_child(_reward_label("%s · %s" % [str(EquipmentCatalog.RARITY_LABELS.get(rarity, "")),
+		str(EquipmentCatalog.TYPE_LABELS.get(str(item.get("equipment_type", "")), ""))], 13, rarity_color))
+	var level := int(item.get("level", 1))
+	var main: Dictionary = item.get("main", {})
+	if not main.is_empty():
+		details.add_child(_reward_label(EquipmentCatalog.stat_text(str(main.stat), EquipmentCatalog.value_at(float(main.base), level)), 16, UiTheme.TEXT))
+	for sub: Dictionary in item.get("subs", []):
+		details.add_child(_reward_label(EquipmentCatalog.stat_text(str(sub.stat), EquipmentCatalog.value_at(float(sub.base), level)), 13, UiTheme.TEXT_MUTED))
 
 func _reward_label(text_value: String, size: int, color: Color) -> Label:
 	var label := Label.new()

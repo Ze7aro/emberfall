@@ -11,7 +11,6 @@ var max_hp := 30
 var move_speed := 80.0
 var contact_damage := 10
 var target: Node2D
-var xp_value := 10
 var gold_value := 6
 var hit_clock := 0.0
 var dead := false
@@ -70,7 +69,6 @@ func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype:
 		hp = int(600.0 * difficulty)
 		move_speed = 52.0
 		contact_damage = 2 # 1 full heart per hit, regardless of difficulty
-		xp_value = 150
 		gold_value = 120
 	else:
 		match archetype:
@@ -94,7 +92,6 @@ func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype:
 				hp = int(30.0 * difficulty)
 				move_speed = 68.0 + difficulty * 10.0
 				contact_damage = 1
-		xp_value = 10
 		gold_value = 6
 	max_hp = hp
 
@@ -145,7 +142,6 @@ func make_elite(tier: int) -> void:
 	max_hp = hp
 	contact_damage += 1
 	move_speed *= 0.9 if tier >= 2 else 0.95
-	xp_value *= 8 if tier >= 2 else 5
 	gold_value *= 5 if tier >= 2 else 3
 
 ## RUN-RESUME: plain data for the run snapshot (no node references). Visual
@@ -153,7 +149,7 @@ func make_elite(tier: int) -> void:
 func to_snapshot() -> Dictionary:
 	return {
 		"pos": [global_position.x, global_position.y], "arch": archetype, "elite": elite_tier, "boss": is_boss,
-		"hp": hp, "max_hp": max_hp, "speed": move_speed, "contact": contact_damage, "xp": xp_value, "gold": gold_value,
+		"hp": hp, "max_hp": max_hp, "speed": move_speed, "contact": contact_damage, "gold": gold_value,
 		"hit_clock": hit_clock, "poison": [poison_timer, poison_tick_clock, poison_damage, poison_stacks, poison_stack_cap],
 		"burn": [burn_timer, burn_tick_clock, burn_damage], "freeze": freeze_timer, "frozen_once": _was_frozen,
 		"shock": shock_timer, "shoot": _shoot_clock,
@@ -167,7 +163,6 @@ func apply_snapshot(data: Dictionary) -> void:
 	hp = clampi(RunSnapshot.i(data.get("hp"), max_hp), 1, max_hp)
 	move_speed = maxf(0.0, RunSnapshot.f(data.get("speed"), move_speed))
 	contact_damage = maxi(0, RunSnapshot.i(data.get("contact"), contact_damage))
-	xp_value = maxi(0, RunSnapshot.i(data.get("xp"), xp_value))
 	gold_value = maxi(0, RunSnapshot.i(data.get("gold"), gold_value))
 	hit_clock = maxf(0.0, RunSnapshot.f(data.get("hit_clock"), 0.0))
 	var poison := RunSnapshot.arr(data.get("poison"), 5)

@@ -70,7 +70,7 @@ El juego está escrito en español: los textos del código son la fuente. El ing
 
 ### Tienda
 
-Los paquetes están en `COIN_OFFERS` y `ENERGY_OFFERS` de `GameState`. El `id` de cada paquete de pago es el identificador del producto en Play Console. El precio que ve el jugador es el que devuelve Google en su moneda; el del catálogo solo se muestra mientras no hay conexión con la tienda.
+Los paquetes están en `COIN_OFFERS`, `ENERGY_OFFERS` y `ESSENCE_OFFERS` de `GameState`. El `id` de cada paquete de pago es el identificador del producto en Play Console. El precio que ve el jugador es el que devuelve Google en su moneda; el del catálogo solo se muestra mientras no hay conexión con la tienda.
 
 | Producto | Contenido | Precio de referencia |
 |---|---|---|
@@ -81,11 +81,29 @@ Los paquetes están en `COIN_OFFERS` y `ENERGY_OFFERS` de `GameState`. El `id` d
 | `cofre_oro_grande` | 15.000 monedas | USD 19,99 |
 | `recarga_energia_media` | 60 de energía (la primera vez, con anuncio) | USD 0,99 |
 | `recarga_energia_grande` | 150 de energía | USD 1,99 |
+| `recarga_esencia_baja` | 200 de Esencia | USD 0,99 |
+| `recarga_esencia_media` | 500 de Esencia | USD 1,99 |
+| `recarga_esencia_grande` | 1.500 de Esencia | USD 4,99 |
+
+Con gemas se compran los baúles y los relojes de arena:
+
+- Baúles (`CHEST_TIERS`): de a uno o de a 10, con un 10 % de descuento (`CHEST_BULK_DISCOUNT`).
+- Reloj de arena (`HOURGLASS_OFFERS`): packs de 1, 3 y 5 por 30, 80 y 125 gemas. Se usa desde Inicio y la campaña va a ×2 durante 20 minutos de tiempo real; las mazmorras no se aceleran. Usar otro suma sus 20 minutos. La pausa, la subida de nivel y los menús siguen a velocidad normal.
+
+### Experiencia en la partida
+
+Las gemas dan un porcentaje del nivel actual del héroe, no una cantidad fija. La tabla está en `BLUE_GEM_PERCENT` (`game_world.gd`):
+
+| Nivel | 1 | 2–3 | 4–5 | 6–7 | 8–9 | 10 | 11–12 | 13–14 | 15+ |
+|---|---|---|---|---|---|---|---|---|---|
+| Gema celeste | 15 % | 10 % | 8 % | 6 % | 5 % | 4 % | 3 % | 2 % | 1 % |
+
+La gema naranja vale 6 celestes y la dorada, 12 (`GEM_TIER_VALUE`). Los bonos de experiencia multiplican ese porcentaje.
 
 ## Contenido
 
 - 14 héroes con animaciones y arma propias. Cada arma se desbloquea para todos con un desafío y tiene su evolución.
-- 12 habilidades activas y 12 pasivas, 6 espacios de cada una, nivel máximo 5 y una evolución por activa.
+- 12 habilidades activas y 11 pasivas, 6 espacios de cada una, nivel máximo 5 y una evolución por activa.
 - Campaña de 10 etapas y 3 mazmorras con modificadores, 3 jefes, élites, hordas y un mini-jefe.
 - Equipo: 6 espacios, 24 objetos, 6 rarezas, 3 sets con bonus, forja y fusión.
 - Árbol de 21 mejoras permanentes (cada fila se abre al tener todas las de arriba), misiones diarias y semanales con cofres de actividad, Códex y bestiario.

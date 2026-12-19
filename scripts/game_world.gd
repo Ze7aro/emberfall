@@ -72,9 +72,9 @@ const STAGE_SPAWN_INTERVAL_MULT := {
 
 var player: EmberfallPlayer
 var elapsed := 0.0
+## Progress inside the current level, out of XP_PER_LEVEL.
 var xp := 0
 var level := 1
-var xp_needed := 50
 var kills := 0
 var spawn_clock := 0.0
 var spawn_interval := 2.2
@@ -1285,17 +1285,34 @@ func record_damage(source: String, amount: int) -> void:
 const HIT_PUSH := 150.0
 const HIT_STOP_COOLDOWN := 0.25
 var _hit_stop_ready_at := 0
+var _hit_stopped := false
 
 ## Freezes the game for a few milliseconds (crits, boss hits) so heavy hits
 ## land with weight. Throttled so a crit-heavy build doesn't stutter.
 func hit_stop(duration: float) -> void:
 	var now := Time.get_ticks_msec()
-	if GameState.reduce_motion or now < _hit_stop_ready_at or Engine.time_scale < 1.0:
+	if GameState.reduce_motion or now < _hit_stop_ready_at or _hit_stopped:
 		return
 	_hit_stop_ready_at = now + int(HIT_STOP_COOLDOWN * 1000.0)
+	_hit_stopped = true
 	Engine.time_scale = 0.05
 	await get_tree().create_timer(duration, true, false, true).timeout
-	Engine.time_scale = 1.0
+	_hit_stopped = false
+	_update_time_scale()
+
+## Whether the hourglass was running the last time it was checked.
+var _hourglass_on := false
+
+## The hourglass (GameState.use_hourglass) doubles the speed of a campaign run
+## while it's being played; menus, pause and level-ups keep the normal speed.
+func _update_time_scale() -> void:
+	if _hit_stopped:
+		return
+	var on := GameState.run_boost_seconds_left() > 0
+	if _hourglass_on and not on:
+		announced.emit("El reloj de arena se agotó", GOLD)
+	_hourglass_on = on
+	Engine.time_scale = GameState.HOURGLASS_SPEED if on and GameState.screen == "playing" else 1.0
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
@@ -1622,7 +1639,7 @@ func debug_action(action: String) -> void:
 		"passive":
 			_debug_grow("passive")
 		"hero_level":
-			add_xp(maxi(1, xp_needed - xp))
+			add_xp(maxi(1, XP_PER_LEVEL - xp))
 
 ## Debug ACTIVA / PASIVA: add the next unowned ability of that kind at level 1;
 ## with every slot full, level the first one below max, and once all are
@@ -1942,6 +1959,7 @@ func _trigger_melee_aoe(id: String, hero_data: CharacterData, hit_damage: int) -
 	add_child(fx)
 
 func _process(_delta: float) -> void:
+	_update_time_scale()
 	if GameState.screen != "playing":
 		return
 	for projectile in projectiles:
@@ -2110,14 +2128,14 @@ func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 		spawn_pickup(enemy.global_position, chest)
 		# Élites drop an orange gem, mini-bosses a golden one.
 		var gem_tier := 2 if enemy.elite_tier >= 2 else 1
-		spawn_xp(enemy.global_position + Vector2(24, 0), enemy.xp_value * GEM_TIER_XP[gem_tier], gem_tier)
+		spawn_xp(enemy.global_position + Vector2(24, 0), gem_tier)
 		spawn_gold(enemy.global_position + Vector2(-24, 0), enemy.gold_value)
 	elif randf() < 0.15:
 		spawn_gold(enemy.global_position, enemy.gold_value)
 	elif _elite_kills > 0 and not enemy.is_boss and randf() < ORANGE_GEM_CHANCE:
-		spawn_xp(enemy.global_position, enemy.xp_value * GEM_TIER_XP[1], 1)
+		spawn_xp(enemy.global_position, 1)
 	else:
-		spawn_xp(enemy.global_position, enemy.xp_value)
+		spawn_xp(enemy.global_position)
 	if enemy.elite_tier == 0 and not enemy.is_boss:
 		_roll_small_drop(enemy.global_position)
 	else:
@@ -2160,13 +2178,13 @@ func _spawn_death_fx(enemy: EmberfallEnemy) -> void:
 ## Past this many orbs on the field, new drops merge into the nearest orb of
 ## the same kind instead of adding nodes (keeps late game fast and readable).
 const ORB_CAP := 120
-## XP multiplier per gem tier: normal, orange (x2), golden (x2 the orange).
-const GEM_TIER_XP := [1, 2, 4]
+## What each gem tier is worth, in blue gems: blue, orange (x6), golden (x2 the orange).
+const GEM_TIER_VALUE := [1, 6, 12]
 ## Once the first élite of the run falls, regular kills may drop orange gems.
 const ORANGE_GEM_CHANCE := 0.08
 
-func spawn_xp(at: Vector2, amount: int, gem_tier: int = 0) -> void:
-	_spawn_orb(at, amount, false, gem_tier)
+func spawn_xp(at: Vector2, gem_tier: int = 0) -> void:
+	_spawn_orb(at, GEM_TIER_VALUE[gem_tier], false, gem_tier)
 
 func spawn_gold(at: Vector2, amount: int) -> void:
 	_spawn_orb(at, amount, true)
@@ -2273,13 +2291,40 @@ func proj_speed_multiplier() -> float:
 
 # --- Level-up -------------------------------------------------------------------
 
+## Every level is the same length: what changes is the share of it that a gem
+## fills (blue_gem_percent). Large enough that a +4 % bonus still counts when a
+## gem is worth 1 %.
+const XP_PER_LEVEL := 10000
+## Percentage of the level a blue gem fills: [up to this level, %]. From
+## there on, BLUE_GEM_LAST_PERCENT.
+const BLUE_GEM_PERCENT := [[1, 15], [3, 10], [5, 8], [7, 6], [9, 5], [10, 4], [12, 3], [14, 2]]
+const BLUE_GEM_LAST_PERCENT := 1
+
+static func blue_gem_percent(hero_level: int) -> int:
+	for step in BLUE_GEM_PERCENT:
+		if hero_level <= int(step[0]):
+			return int(step[1])
+	return BLUE_GEM_LAST_PERCENT
+
+## A gem worth `blue_gems` blue ones. They are added one by one, so a pile
+## that crosses a level fills the next one at that level's percentage.
+func collect_gem(blue_gems: int) -> void:
+	for i in blue_gems:
+		_gain_xp(int(round(XP_PER_LEVEL * blue_gem_percent(level) / 100.0 * xp_multiplier())))
+	_open_pending_level_up()
+
 func add_xp(amount: int) -> void:
+	_gain_xp(amount)
+	_open_pending_level_up()
+
+func _gain_xp(amount: int) -> void:
 	xp += amount
-	while xp >= xp_needed:
-		xp -= xp_needed
-		xp_needed = int(xp_needed * 1.35)
+	while xp >= XP_PER_LEVEL:
+		xp -= XP_PER_LEVEL
 		level += 1
 		pending_levels += 1
+
+func _open_pending_level_up() -> void:
 	if pending_levels > 0 and GameState.screen != "level_up":
 		_present_level_up()
 
@@ -2578,7 +2623,7 @@ func capture_snapshot() -> Dictionary:
 		"report": _run_report(),
 		"loot": _loot.duplicate(true),
 		"world": {
-			"elapsed": elapsed, "xp": xp, "level": level, "xp_needed": xp_needed, "kills": kills,
+			"elapsed": elapsed, "xp": xp, "level": level, "kills": kills,
 			"spawn_clock": spawn_clock, "spawn_interval": spawn_interval, "next_elite": _next_elite_time,
 			"chests": _chests_opened, "evolutions": _evolutions_done, "kills_by_type": _kills_by_type.duplicate(),
 			"frozen": _frozen_count, "poison_kills": _poison_kills, "elite_kills": _elite_kills,
@@ -2630,7 +2675,11 @@ func _restore(snapshot: Dictionary) -> void:
 	elapsed = maxf(0.0, RunSnapshot.f(w.get("elapsed"), 0.0))
 	xp = maxi(0, RunSnapshot.i(w.get("xp"), 0))
 	level = maxi(1, RunSnapshot.i(w.get("level"), 1))
-	xp_needed = maxi(1, RunSnapshot.i(w.get("xp_needed"), xp_needed))
+	# Runs saved before XP became a percentage carry their own level length.
+	var old_xp := w.has("xp_needed")
+	if old_xp:
+		xp = int(XP_PER_LEVEL * float(xp) / maxi(1, RunSnapshot.i(w.get("xp_needed"), 1)))
+	xp = mini(xp, XP_PER_LEVEL - 1)
 	kills = maxi(0, RunSnapshot.i(w.get("kills"), 0))
 	spawn_clock = maxf(0.0, RunSnapshot.f(w.get("spawn_clock"), 0.0))
 	spawn_interval = clampf(RunSnapshot.f(w.get("spawn_interval"), spawn_interval), 0.55, 2.2)
@@ -2707,7 +2756,7 @@ func _restore(snapshot: Dictionary) -> void:
 	boss_spawned = is_instance_valid(boss)
 	for entry in RunSnapshot.list(snapshot.get("orbs")):
 		if entry is Dictionary:
-			_restore_orb(entry)
+			_restore_orb(entry, old_xp)
 	for entry in RunSnapshot.list(snapshot.get("pickups")):
 		if entry is Dictionary:
 			var kind := RunSnapshot.i(entry.get("kind"), -1)
@@ -2764,10 +2813,14 @@ func _restore_enemy(data: Dictionary) -> void:
 		boss = enemy
 		GameState.set_boss_encounter(true)
 
-func _restore_orb(data: Dictionary) -> void:
+func _restore_orb(data: Dictionary, old_xp := false) -> void:
 	var amount := RunSnapshot.i(data.get("value"), 0)
 	if amount <= 0:
 		return
+	if old_xp and not RunSnapshot.b(data.get("gold"), false):
+		# Old gems stored XP points, 10 for a blue one.
+		var tier := clampi(RunSnapshot.i(data.get("tier"), 0), 0, 2)
+		amount = GEM_TIER_VALUE[tier] if tier > 0 else maxi(1, amount / 10)
 	var orb := EmberfallXPOrb.new()
 	orb.position = RunSnapshot.v2(data.get("pos"), player.position)
 	orb.setup(amount, RunSnapshot.b(data.get("gold"), false), RunSnapshot.i(data.get("tier"), 0))
@@ -2795,7 +2848,7 @@ func _on_orb_removed(orb: EmberfallXPOrb) -> void:
 		if orb.is_gold:
 			GameState.add_gold(int(round(orb.value * gold_multiplier())))
 		else:
-			add_xp(int(round(orb.value * xp_multiplier())))
+			collect_gem(orb.value)
 	orbs.erase(orb)
 
 func _on_pickup_removed(pickup: EmberfallPickup) -> void:

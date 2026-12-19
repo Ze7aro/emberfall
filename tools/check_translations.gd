@@ -53,6 +53,24 @@ func _run() -> void:
 		_collect(main, "modal " + str(modal))
 		main.close_active_modal()
 		await _frames(2)
+	# Ventanas que solo aparecen al tocar algo.
+	main.navigate_to(&"home")
+	for owned in [0, 2]:
+		_state.hourglasses = owned
+		await _frames(2)
+		main.current_screen._open_hourglass()
+		await _frames(4)
+		_collect(main, "reloj de arena")
+		main.close_active_modal()
+		await _frames(2)
+	_state.gems = 100000
+	main.navigate_to(&"shop")
+	await _frames(2)
+	for count in [1, _state.CHEST_BULK]:
+		main.current_screen._buy_chests(0, count)
+		await _frames(4)
+		_collect(main, "baúl abierto x%d" % count)
+	_check("El reloj de arena se agotó", "partida")
 	_check_catalogues()
 	print("Textos revisados: %d" % _seen)
 	if _missing.is_empty():

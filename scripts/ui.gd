@@ -223,9 +223,12 @@ func _process(_delta: float) -> void:
 		_tutorial_hint.queue_free()
 		_tutorial_hint = null
 	level_label.text = "NV. %d" % world.level
-	xp_bar.value = float(world.xp) / float(world.xp_needed) * 100.0
+	xp_bar.value = float(world.xp) / float(world.XP_PER_LEVEL) * 100.0
 	hearts.set_hearts(world.player.hp, world.player.max_hp)
 	timer_label.text = "%02d:%02d  ·  %d BAJAS" % [int(world.elapsed) / 60, int(world.elapsed) % 60, world.kills]
+	var boost := GameState.run_boost_seconds_left()
+	if boost > 0:
+		timer_label.text += "  ·  ×2 %02d:%02d" % [boost / 60, boost % 60]
 	# The boss draws its own name and health bar over its head.
 	_refresh_build_bar()
 	if GameState.screen == "level_up" and not panel:

@@ -235,7 +235,7 @@ func close_active_modal() -> void:
 func has_open_modal() -> bool: return is_instance_valid(active_modal)
 
 ## Centered yes/no panel. payload: {title, lines: Array[String], confirm,
-## cancel, on_confirm: Callable}. Lines are separate labels (no autowrap, see
+## cancel, on_confirm: Callable, friendly: true when confirming loses nothing}. Lines are separate labels (no autowrap, see
 ## ui.gd's pause confirmation) and must fit 300 px.
 func _confirm_modal(payload: Dictionary) -> Control:
 	var panel := PanelContainer.new()
@@ -264,7 +264,11 @@ func _confirm_modal(payload: Dictionary) -> Control:
 	var confirm := Button.new()
 	confirm.text = str(payload.get("confirm", "ACEPTAR"))
 	confirm.custom_minimum_size = Vector2(0, 52)
-	confirm.add_theme_color_override("font_color", UiTheme.DANGER)
+	var friendly := bool(payload.get("friendly", false))
+	if friendly:
+		UiTheme.apply_primary(confirm)
+	else:
+		confirm.add_theme_color_override("font_color", UiTheme.DANGER)
 	var on_confirm: Callable = payload.get("on_confirm", Callable())
 	confirm.pressed.connect(func():
 		close_active_modal()
@@ -275,7 +279,8 @@ func _confirm_modal(payload: Dictionary) -> Control:
 	var cancel := Button.new()
 	cancel.text = str(payload.get("cancel", "CANCELAR"))
 	cancel.custom_minimum_size = Vector2(0, 52)
-	UiTheme.apply_primary(cancel)
+	if not friendly:
+		UiTheme.apply_primary(cancel)
 	cancel.pressed.connect(close_active_modal)
 	box.add_child(cancel)
 	# Height from the content, centered on any screen size.

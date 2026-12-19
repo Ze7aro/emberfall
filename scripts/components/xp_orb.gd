@@ -1,11 +1,13 @@
 extends Node2D
 class_name EmberfallXPOrb
 
-var value := 10
+## Gems: how many blue gems it is worth (the hero's level turns that into XP,
+## see game_world.collect_gem). Coins: the gold.
+var value := 1
 var collected := false
 var is_gold := false
 ## XP gem rarity: 0 normal (cyan), 1 orange (élites / random drops after the
-## first élite falls, x2 XP), 2 golden (mini-boss, x4 XP). Gold coins ignore it.
+## first élite falls, worth 6 blue ones), 2 golden (mini-boss, worth 12). Gold coins ignore it.
 var tier := 0
 ## Set by the Imán (gems) or Imán dorado (coins) pickup: flies to the player from anywhere on the map.
 var magnetized := false
@@ -95,9 +97,9 @@ func _draw() -> void:
 	if is_gold:
 		texture = GOLD_STACK if value >= 15 else GOLD_COIN
 		height = 20.0 if value >= 15 else 15.0
-	elif value >= 60:
+	elif value >= 6:
 		texture = XP_LARGE; height = 26.0
-	elif value >= 20:
+	elif value >= 2:
 		texture = XP_MEDIUM; height = 21.0
 	else:
 		texture = XP_SMALL; height = 16.0

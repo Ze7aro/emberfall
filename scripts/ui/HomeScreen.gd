@@ -41,9 +41,9 @@ func _build_resume_card() -> void:
 	style.content_margin_left = 8; style.content_margin_right = 8
 	style.content_margin_top = 5; style.content_margin_bottom = 6
 	card.add_theme_stylebox_override("panel", style)
-	# From the left edge to just before Misiones (the row is right-anchored).
+	# From the left edge to just before the hourglass (the row is right-anchored).
 	card.anchor_left = 0.0; card.anchor_right = 1.0
-	card.offset_left = 16; card.offset_right = -196
+	card.offset_left = 16; card.offset_right = -254
 	card.offset_top = UiTheme.CONTENT_TOP + 4.0; card.offset_bottom = UiTheme.CONTENT_TOP + 76.0
 	add_child(card)
 	var column := VBoxContainer.new()
@@ -80,7 +80,7 @@ func _build_resume_card() -> void:
 	)
 	column.add_child(resume)
 
-## Floating shortcuts in a row under the HUD: Misiones, Avisos y Ajustes.
+## Floating shortcuts in a row under the HUD: Reloj, Misiones, Avisos y Ajustes.
 func _build_missions_side() -> void:
 	var top := UiTheme.CONTENT_TOP + 8.0
 	_side_button(Vector2(74, top), "res://assets/ui/icons/mail.png", "Avisos", func():
@@ -100,7 +100,45 @@ func _build_missions_side() -> void:
 			main_layout.open_modal(&"settings")
 	, func() -> bool: return false, GameState.notifications_changed, true)
 
-func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press: Callable, has_news: Callable, changed: Signal, on_right := false) -> void:
+	var side := _side_button(Vector2(190, top), "res://assets/ui/icons/hourglass.png", "Reloj", _open_hourglass
+	, func() -> bool: return false, GameState.notifications_changed, true)
+	var caption: Label = side.get_node("Caption")
+	var ring: StyleBoxFlat = (side.get_node("Ring") as Panel).get_theme_stylebox("panel")
+	# How many are left, or the countdown while one is running.
+	var refresh := func() -> void:
+		var left := GameState.hourglass_seconds_left()
+		caption.text = "%02d:%02d" % [left / 60, left % 60] if left > 0 else "Reloj (%d)" % GameState.hourglasses
+		caption.add_theme_color_override("font_color", UiTheme.GOLD if left > 0 else UiTheme.TEXT)
+		ring.border_color = Color(UiTheme.GOLD, 1.0) if left > 0 else Color(UiTheme.GOLD, 0.6)
+		ring.bg_color = Color(0.34, 0.22, 0.05, 0.92) if left > 0 else Color(0.06, 0.04, 0.12, 0.85)
+	refresh.call()
+	GameState.hourglass_changed.connect(refresh)
+	side.tree_exiting.connect(func(): GameState.hourglass_changed.disconnect(refresh))
+
+## Asks before using an hourglass; without any, offers the way to the shop.
+func _open_hourglass() -> void:
+	var main_layout := _find_navigator()
+	if main_layout == null:
+		return
+	var payload := {
+		"title": "RELOJ DE ARENA",
+		"lines": ["La campaña va al doble de velocidad", "durante 20 minutos, aunque salgas del juego.", "No afecta a las mazmorras."],
+		"cancel": "VOLVER",
+		"friendly": true,
+	}
+	if GameState.hourglasses <= 0:
+		payload["lines"].append("No tienes ninguno.")
+		payload["confirm"] = "IR A LA TIENDA"
+		payload["on_confirm"] = func(): main_layout.navigate_to(&"shop")
+	else:
+		payload["lines"].append("Tienes %d." % GameState.hourglasses)
+		payload["confirm"] = "SUMAR 20 MINUTOS" if GameState.hourglass_seconds_left() > 0 else "USAR"
+		payload["on_confirm"] = func():
+			if GameState.use_hourglass():
+				SfxPlayer.play_ui("economy/purchase_success.wav")
+	main_layout.open_modal(&"confirm", payload)
+
+func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press: Callable, has_news: Callable, changed: Signal, on_right := false) -> Control:
 	var side := Control.new()
 	side.name = caption_text + "Side"
 	add_child(side)
@@ -116,6 +154,7 @@ func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press
 		side.position = at
 		side.size = Vector2(50, 50)
 	var ring := Panel.new()
+	ring.name = "Ring"
 	var ring_style := StyleBoxFlat.new()
 	ring_style.bg_color = Color(0.06, 0.04, 0.12, 0.85)
 	ring_style.border_color = Color(UiTheme.GOLD, 0.6)
@@ -128,6 +167,7 @@ func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press
 	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	side.add_child(ring)
 	var caption := Label.new()
+	caption.name = "Caption"
 	caption.text = caption_text
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.position = Vector2(-10, 50)
@@ -179,6 +219,7 @@ func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press
 	button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button.pressed.connect(on_press)
 	side.add_child(button)
+	return side
 
 func _find_navigator() -> Node:
 	var node := get_parent()

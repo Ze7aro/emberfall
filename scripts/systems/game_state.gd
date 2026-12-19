@@ -5,6 +5,8 @@ signal energy_changed(value: int)
 signal gold_changed(value: int)
 signal gems_changed(value: int)
 signal essence_changed(value: int)
+## Hourglasses owned or time left on the running one (every second while it runs).
+signal hourglass_changed
 signal run_finished(victory: bool)
 signal level_changed(value: int)
 signal experience_changed(current: int, needed: int)
@@ -184,6 +186,7 @@ var _save_batch_depth := 0
 func _ready() -> void:
 	load_save()
 	refresh_energy()
+	_tick_hourglass()
 	_check_period_resets()
 	var timer := Timer.new()
 	timer.wait_time = 1.0
@@ -194,6 +197,7 @@ func _ready() -> void:
 func _on_energy_tick() -> void:
 	refresh_energy()
 	energy_countdown_changed.emit(seconds_until_next_energy())
+	_tick_hourglass()
 	_check_period_resets()
 	# AUD-11: gold picked up mid-run only lives in memory until something else
 	# triggers a save (finish_run, buying, etc.) — a force-close or crash
@@ -676,10 +680,9 @@ func mark_tutorial_completed() -> void:
 ## caller passed it — a UI bug (or a hand-edited call) could buy any amount
 ## for any price. These are now the single source of truth; ShopScreen reads
 ## them for display and buys by index, never by raw amount/cost.
-## "usd" marks a real-money offer: there is no payment SDK yet, so those
-## offers cannot be bought with gems (cost -1) and buy_*_offer() refuses them.
+## "usd" marks a real-money offer, sold by the Monetization autoload: it
+## cannot be bought with gems (cost -1) and buy_*_offer() refuses it.
 ## "ad_first" additionally offers the first purchase through a rewarded ad.
-## Both are display-only until a store/ads integration is connected.
 const COIN_OFFERS := [
 	{"id": "recarga_oro_gratis", "amount": 100, "cost": 0, "art": "COINS"},
 	{"id": "recarga_oro_baja", "amount": 500, "cost": -1, "usd": "0,99", "ad_first": true, "art": "STACK"},
@@ -693,6 +696,22 @@ const ENERGY_OFFERS := [
 	{"id": "recarga_energia_media", "amount": 60, "cost": -1, "usd": "0,99", "ad_first": true, "art": "BOTTLE"},
 	{"id": "recarga_energia_grande", "amount": 150, "cost": -1, "usd": "1,99", "art": "BOTTLES"},
 ]
+const ESSENCE_OFFERS := [
+	{"id": "recarga_esencia_baja", "amount": 200, "cost": -1, "usd": "0,99", "art": "ESSENCE"},
+	{"id": "recarga_esencia_media", "amount": 500, "cost": -1, "usd": "1,99", "art": "ESSENCE"},
+	{"id": "recarga_esencia_grande", "amount": 1500, "cost": -1, "usd": "4,99", "art": "ESSENCE"},
+]
+## Every catalogue that may hold real-money offers, by delivery kind.
+const STORE_OFFERS := {"coin": COIN_OFFERS, "energy": ENERGY_OFFERS, "essence": ESSENCE_OFFERS}
+## Hourglass packs, bought with gems.
+const HOURGLASS_OFFERS := [
+	{"id": "reloj_arena_1", "amount": 1, "cost": 30, "art": "x1"},
+	{"id": "reloj_arena_3", "amount": 3, "cost": 80, "art": "x3"},
+	{"id": "reloj_arena_5", "amount": 5, "cost": 125, "art": "x5"},
+]
+## Buying this many chests at once takes CHEST_BULK_DISCOUNT % off.
+const CHEST_BULK := 10
+const CHEST_BULK_DISCOUNT := 10
 const CHEST_TIERS := [
 	{"id": "baul_comun", "title": "BAÚL COMÚN", "cost": 150, "rarities": ["COMÚN", "POCO COMÚN"], "art": "COMMON",
 		"weights": {"common": 65, "uncommon": 35}},
@@ -777,11 +796,11 @@ const ENERGY_OVERFLOW_CAP := 999
 const PROCESSED_PURCHASES_KEPT := 200
 var processed_purchases: Array = []
 
-## {"kind": "coin"|"energy", "index": int, "offer": Dictionary}, or {} when
+## {"kind": a STORE_OFFERS key, "index": int, "offer": Dictionary}, or {} when
 ## `offer_id` isn't a real-money offer.
 func find_store_offer(offer_id: String) -> Dictionary:
-	for kind in ["coin", "energy"]:
-		var offers: Array = COIN_OFFERS if kind == "coin" else ENERGY_OFFERS
+	for kind in STORE_OFFERS:
+		var offers: Array = STORE_OFFERS[kind]
 		for i in offers.size():
 			if str(offers[i].get("id", "")) == offer_id and offers[i].has("usd"):
 				return {"kind": kind, "index": i, "offer": offers[i]}
@@ -790,9 +809,10 @@ func find_store_offer(offer_id: String) -> Dictionary:
 ## Product ids to register in the store console: one per real-money offer.
 func store_offer_ids() -> Array[String]:
 	var ids: Array[String] = []
-	for offer in COIN_OFFERS + ENERGY_OFFERS:
-		if offer.has("usd"):
-			ids.append(str(offer.id))
+	for kind in STORE_OFFERS:
+		for offer in STORE_OFFERS[kind]:
+			if offer.has("usd"):
+				ids.append(str(offer.id))
 	return ids
 
 ## Key in claimed_free_offers marking an offer's one-time "watch an ad" claim.
@@ -808,13 +828,16 @@ func is_ad_offer_pending(offer_id: String) -> bool:
 
 func _deliver_store_offer(found: Dictionary) -> void:
 	var amount := int(found.offer.get("amount", 0))
-	if str(found.kind) == "coin":
-		gold += amount
-		gold_changed.emit(gold)
-	else:
-		energy = mini(ENERGY_OVERFLOW_CAP, energy + amount)
-		energy_changed.emit(energy)
-		energy_countdown_changed.emit(seconds_until_next_energy())
+	match str(found.kind):
+		"coin":
+			gold += amount
+			gold_changed.emit(gold)
+		"essence":
+			add_essence(amount)
+		"energy":
+			energy = mini(ENERGY_OVERFLOW_CAP, energy + amount)
+			energy_changed.emit(energy)
+			energy_countdown_changed.emit(seconds_until_next_energy())
 	SfxPlayer.play("economy/purchase_success.wav", false)
 
 ## Delivers a paid offer. `purchase_token` identifies the store purchase: the
@@ -843,17 +866,86 @@ func grant_ad_offer(offer_id: String) -> bool:
 	save()
 	return true
 
-func open_chest_with_gems(tier_index: int) -> Dictionary:
-	if tier_index < 0 or tier_index >= CHEST_TIERS.size():
-		return {}
-	var tier: Dictionary = CHEST_TIERS[tier_index]
-	var cost := int(tier.cost)
-	if gems < cost:
-		return {}
-	gems -= cost; gems_changed.emit(gems)
-	var item := _grant_item(_roll_rarity(tier.weights))
-	inventory_changed.emit(); daily_chests += 1; weekly_chests += 1; missions_changed.emit(); save()
-	return item
+## Gems for `count` chests of a tier; CHEST_BULK or more get the discount.
+func chest_price(tier_index: int, count := 1) -> int:
+	var price := int(CHEST_TIERS[tier_index].cost) * count
+	return price * (100 - CHEST_BULK_DISCOUNT) / 100 if count >= CHEST_BULK else price
+
+## Opens `count` chests at once, all or nothing. Returns the items, or []
+## when they couldn't be bought.
+func open_chests_with_gems(tier_index: int, count := 1) -> Array:
+	if tier_index < 0 or tier_index >= CHEST_TIERS.size() or count < 1:
+		return []
+	var price := chest_price(tier_index, count)
+	if gems < price:
+		return []
+	gems -= price; gems_changed.emit(gems)
+	var items: Array = []
+	for i in count:
+		items.append(_grant_item(_roll_rarity(CHEST_TIERS[tier_index].weights)))
+	inventory_changed.emit(); daily_chests += count; weekly_chests += count; missions_changed.emit(); save()
+	return items
+
+## -- Hourglass: campaign runs go twice as fast for 20 minutes of real time --
+
+const HOURGLASS_SPEED := 2.0
+const HOURGLASS_SECONDS := 1200
+var hourglasses := 0
+## Unix time when the running hourglass ends; 0 when none is running.
+var hourglass_ends_at := 0.0
+## Last time the running one was checked, to notice the clock going back.
+var _hourglass_seen_at := 0.0
+
+func hourglass_seconds_left() -> int:
+	if hourglass_ends_at <= 0.0:
+		return 0
+	return maxi(0, int(ceil(hourglass_ends_at - Time.get_unix_time_from_system())))
+
+## The same, for the current run: dungeons are never sped up.
+func run_boost_seconds_left() -> int:
+	return 0 if str(current_stage_context.get("type", "")) == "dungeon" else hourglass_seconds_left()
+
+func buy_hourglass_offer(index: int) -> bool:
+	if index < 0 or index >= HOURGLASS_OFFERS.size():
+		return false
+	var offer: Dictionary = HOURGLASS_OFFERS[index]
+	if gems < int(offer.cost):
+		SfxPlayer.play("economy/purchase_failed.wav", false)
+		return false
+	gems -= int(offer.cost)
+	gems_changed.emit(gems)
+	hourglasses += int(offer.amount)
+	hourglass_changed.emit()
+	SfxPlayer.play("economy/purchase_success.wav", false)
+	save()
+	return true
+
+## Starts an hourglass, or adds its time to the one already running. Only
+## from the menus: never in the middle of a run.
+func use_hourglass() -> bool:
+	if hourglasses <= 0 or screen in ["playing", "paused", "level_up"]:
+		return false
+	var now := Time.get_unix_time_from_system()
+	hourglasses -= 1
+	hourglass_ends_at = maxf(now, hourglass_ends_at) + HOURGLASS_SECONDS
+	_hourglass_seen_at = now
+	hourglass_changed.emit()
+	save()
+	return true
+
+## Every second. Setting the device clock back doesn't give time back: the end
+## moves back with it.
+func _tick_hourglass() -> void:
+	if hourglass_ends_at <= 0.0:
+		return
+	var now := Time.get_unix_time_from_system()
+	if now < _hourglass_seen_at:
+		hourglass_ends_at -= _hourglass_seen_at - now
+	_hourglass_seen_at = now
+	if hourglass_seconds_left() <= 0:
+		hourglass_ends_at = 0.0
+		_save_dirty = true
+	hourglass_changed.emit()
 
 func buy_upgrade(kind: String) -> bool:
 	if not UpgradeCatalog.has(kind):
@@ -1649,6 +1741,7 @@ func save_payload() -> Dictionary:
 		"save_version": SAVE_FORMAT_VERSION,
 		"energy": energy, "energy_timestamp": energy_timestamp, "gold": gold, "high_score": high_score,
 		"damage": permanent_damage, "health": permanent_health, "speed": permanent_speed, "gems": gems, "essence": essence,
+		"hourglasses": hourglasses, "hourglass_ends_at": hourglass_ends_at, "hourglass_seen_at": _hourglass_seen_at,
 		"permanent_upgrades": permanent_upgrades, "run_stats": run_stats, "unlocked_abilities": unlocked_abilities,
 		"hero_stats": hero_stats, "unlocked_weapons": unlocked_weapons,
 		"discovered_abilities": discovered_abilities, "discovered_evolutions": discovered_evolutions, "bestiary": bestiary,
@@ -1717,6 +1810,9 @@ func load_data(data: Dictionary) -> void:
 	gold = maxi(0, _safe_int(data.get("gold"), 0))
 	gems = maxi(0, _safe_int(data.get("gems"), 0))
 	essence = maxi(0, _safe_int(data.get("essence"), 0))
+	hourglasses = maxi(0, _safe_int(data.get("hourglasses"), 0))
+	hourglass_ends_at = maxf(0.0, _safe_float(data.get("hourglass_ends_at"), 0.0))
+	_hourglass_seen_at = maxf(0.0, _safe_float(data.get("hourglass_seen_at"), 0.0))
 	high_score = maxi(0, _safe_int(data.get("high_score"), 0))
 	permanent_damage = clampi(_safe_int(data.get("damage"), 0), 0, 10)
 	permanent_health = clampi(_safe_int(data.get("health"), 0), 0, 10)

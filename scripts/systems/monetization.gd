@@ -7,7 +7,7 @@ extends Node
 ##   Monetization.show_rewarded(offer_id)  -> rewarded_finished(offer_id, ok, message)
 ##   Monetization.price_text(offer_id)     -> the store's localized price, or the catalogue's
 ##
-## What each offer gives lives in GameState (COIN_OFFERS / ENERGY_OFFERS); this
+## What each offer gives lives in GameState (STORE_OFFERS); this
 ## node only moves the money/ad part and then asks GameState to grant.
 ##
 ## Backends, picked once in _ready:

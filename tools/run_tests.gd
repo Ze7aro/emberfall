@@ -20,9 +20,9 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida"]:
 		_current = test
-		call("_test_" + test)
+		await call("_test_" + test)
 	print("")
 	print("%d comprobaciones correctas, %d fallidas." % [_passed, _failed.size()])
 	for line in _failed:
@@ -56,7 +56,8 @@ func _price(offer: Dictionary) -> float:
 
 ## Cada paquete más caro tiene que dar más cantidad y mejor valor por dólar.
 func _test_store_catalogue() -> void:
-	for offers in [_state.COIN_OFFERS, _state.ENERGY_OFFERS]:
+	for kind in _state.STORE_OFFERS:
+		var offers: Array = _state.STORE_OFFERS[kind]
 		var paid: Array = offers.filter(func(offer): return offer.has("usd"))
 		_expect(paid.size() >= 2, "hay paquetes de pago")
 		for i in range(1, paid.size()):
@@ -92,6 +93,200 @@ func _test_store_purchases() -> void:
 	_state.grant_store_offer(str(energy_offer.id), "")
 	_expect(_state.energy == _state.ENERGY_OVERFLOW_CAP, "y se detiene en el tope de reserva")
 	_state.energy = _state.MAX_ENERGY
+
+func _test_esencia() -> void:
+	var essence: int = _state.essence
+	for offer in _state.ESSENCE_OFFERS:
+		_expect(_state.store_offer_ids().has(str(offer.id)), "%s se registra en la tienda" % offer.id)
+		var before: int = _state.essence
+		_expect(_state.grant_store_offer(str(offer.id), "token-" + str(offer.id)), "%s se entrega" % offer.id)
+		_state.grant_store_offer(str(offer.id), "token-" + str(offer.id))
+		_expect(_state.essence == before + int(offer.amount), "%s da su cantidad una sola vez" % offer.id)
+		_state.processed_purchases.erase("token-" + str(offer.id))
+	_state.essence = essence
+
+func _test_baules_x10() -> void:
+	var gems: int = _state.gems
+	var items: Array = _state.equipment_inventory.duplicate()
+	for i in _state.CHEST_TIERS.size():
+		var ten: int = _state.chest_price(i, 10)
+		var loose: int = _state.chest_price(i) * 10
+		_expect(ten == loose * 9 / 10, "10 baúles cuestan un 10 %% menos (%d)" % ten)
+		_expect(_state.chest_price(i) == int(_state.CHEST_TIERS[i].cost), "uno solo mantiene su precio")
+		_state.gems = ten - 1
+		_expect(_state.open_chests_with_gems(i, 10).is_empty() and _state.gems == ten - 1, "sin gemas para los 10 no se abre ni cobra nada")
+		_state.gems = ten
+		var owned: int = _state.equipment_inventory.size()
+		var daily: int = _state.daily_chests
+		var opened: Array = _state.open_chests_with_gems(i, 10)
+		_expect(opened.size() == 10 and _state.gems == 0, "con el precio justo se abren los 10")
+		_expect(_state.equipment_inventory.size() == owned + 10 and _state.daily_chests == daily + 10, "los 10 llegan a la mochila y cuentan para las misiones")
+		var uids := {}
+		for item in opened:
+			uids[str(item.uid)] = true
+			_expect(_state.CHEST_TIERS[i].weights.has(str(item.rarity)), "rareza propia del baúl")
+		_expect(uids.size() == 10, "sin identificadores repetidos")
+	_expect(_state.open_chests_with_gems(0, 0).is_empty() and _state.open_chests_with_gems(9, 1).is_empty(), "cantidad o baúl inválidos se rechazan")
+	_state.gems = gems
+	_state.equipment_inventory = items
+
+func _test_reloj_de_arena() -> void:
+	var gems: int = _state.gems
+	_state.hourglasses = 0
+	_state.hourglass_ends_at = 0.0
+	_expect(not _state.use_hourglass(), "sin relojes no se puede usar ninguno")
+	var amounts: Array = _state.HOURGLASS_OFFERS.map(func(o): return int(o.amount))
+	_expect(amounts == [1, 3, 5], "se vende en packs de 1, 3 y 5")
+	for i in _state.HOURGLASS_OFFERS.size():
+		var offer: Dictionary = _state.HOURGLASS_OFFERS[i]
+		if i > 0:
+			var previous: Dictionary = _state.HOURGLASS_OFFERS[i - 1]
+			_expect(float(offer.cost) / offer.amount < float(previous.cost) / previous.amount, "el pack de %d sale mejor por unidad" % offer.amount)
+		var owned: int = _state.hourglasses
+		_state.gems = int(offer.cost) - 1
+		_expect(not _state.buy_hourglass_offer(i) and _state.hourglasses == owned, "sin gemas no se compra")
+		_state.gems = int(offer.cost)
+		_expect(_state.buy_hourglass_offer(i) and _state.gems == 0 and _state.hourglasses == owned + int(offer.amount), "el pack de %d se entrega y se cobra" % offer.amount)
+	_expect(not _state.buy_hourglass_offer(-1) and not _state.buy_hourglass_offer(3), "un pack inexistente se rechaza")
+	for screen in ["playing", "paused", "level_up"]:
+		_state.screen = screen
+		_expect(not _state.use_hourglass() and _state.hourglasses == 9, "no se activa con una partida en marcha (%s)" % screen)
+	_state.screen = "menu"
+	_expect(_state.use_hourglass() and _state.hourglasses == 8, "usarlo gasta uno")
+	_expect(absi(_state.hourglass_seconds_left() - 1200) <= 1, "dura 20 minutos")
+	_state.use_hourglass()
+	_expect(absi(_state.hourglass_seconds_left() - 2400) <= 1, "otro suma sus 20 minutos")
+	# Guardar, cargar, y datos dañados.
+	var payload: Dictionary = _through_json(_state.save_payload())
+	_state.load_data(payload.duplicate(true))
+	_expect(_state.hourglasses == 7 and absi(_state.hourglass_seconds_left() - 2400) <= 1, "los relojes y el tiempo se guardan")
+	# El reloj del dispositivo retrocede una hora: no regala tiempo.
+	_state.hourglass_ends_at += 3600.0
+	_state._hourglass_seen_at += 3600.0
+	_state._tick_hourglass()
+	_expect(absi(_state.hourglass_seconds_left() - 2400) <= 2, "atrasar el reloj del dispositivo no da más tiempo")
+	_state.hourglass_ends_at = Time.get_unix_time_from_system() - 1.0
+	_state._tick_hourglass()
+	_expect(_state.hourglass_seconds_left() == 0 and _state.hourglass_ends_at == 0.0, "al terminar se apaga")
+	for key in ["hourglasses", "hourglass_ends_at", "hourglass_seen_at"]:
+		payload[key] = "roto"
+	_state.load_data(payload)
+	_expect(_state.hourglasses == 0 and _state.hourglass_seconds_left() == 0, "un guardado dañado carga sin relojes")
+	_state.gems = gems
+
+func _test_reloj_en_partida() -> void:
+	_reset_run_state()
+	_state.hourglasses = 1
+	_state.use_hourglass()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var told: Array = []
+	world.announced.connect(func(text, _color): told.append(text))
+	world._process(0.0)
+	_expect(is_equal_approx(Engine.time_scale, 2.0), "con el reloj la partida va a x2")
+	for screen in ["paused", "level_up"]:
+		_state.screen = screen
+		world._process(0.0)
+		_expect(is_equal_approx(Engine.time_scale, 1.0), "en %s el tiempo es normal" % screen)
+	_state.screen = "playing"
+	var reduce: bool = _state.reduce_motion
+	_state.reduce_motion = false
+	world._hit_stop_ready_at = 0
+	world.hit_stop(0.02)
+	world._process(0.0)
+	_expect(Engine.time_scale < 0.1, "el golpe fuerte sigue congelando la imagen")
+	await create_timer(0.1, true, false, true).timeout
+	_expect(is_equal_approx(Engine.time_scale, 2.0), "y después vuelve a x2")
+	_state.reduce_motion = reduce
+	_expect(told.is_empty(), "no avisa mientras dura")
+	_drop_world(world)
+	# En una mazmorra el reloj sigue corriendo, pero no acelera.
+	_reset_run_state()
+	_state.current_stage_context = {"type": "dungeon", "index": 1, "chapter": 1, "modifier": "swarm"}
+	world = _make_world()
+	world.announced.connect(func(text, _color): told.append(text))
+	world._process(0.0)
+	_expect(is_equal_approx(Engine.time_scale, 1.0) and _state.run_boost_seconds_left() == 0, "una mazmorra no se acelera")
+	_expect(_state.hourglass_seconds_left() > 0 and told.is_empty(), "y el reloj sigue corriendo sin avisos")
+	_drop_world(world)
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	world = _make_world()
+	world.announced.connect(func(text, _color): told.append(text))
+	world._process(0.0)
+	_expect(is_equal_approx(Engine.time_scale, 2.0), "la campaña después de la mazmorra sí va a x2")
+	_state.hourglass_ends_at = 0.0
+	world._process(0.0)
+	world._process(0.0)
+	_expect(is_equal_approx(Engine.time_scale, 1.0) and told.size() == 1, "al agotarse vuelve a x1 y avisa una vez")
+	_state.hourglass_ends_at = Time.get_unix_time_from_system() + 60.0
+	world._process(0.0)
+	_drop_world(world)
+	_expect(is_equal_approx(Engine.time_scale, 1.0), "salir de la partida deja los menús a velocidad normal")
+	_state.hourglass_ends_at = 0.0
+	_reset_run_state()
+
+# --- Experiencia ----------------------------------------------------------------
+
+func _test_experiencia() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._run_upgrades = {}
+	world._equip = {}
+	var table := {1: 15, 2: 10, 3: 10, 4: 8, 5: 8, 6: 6, 7: 6, 8: 5, 9: 5, 10: 4, 11: 3, 12: 3, 13: 2, 14: 2, 15: 1, 16: 1, 60: 1}
+	for hero_level in table:
+		for tier in 3:
+			world.level = hero_level
+			world.xp = 0
+			# Se recoge desde el suelo, como en la partida.
+			world.spawn_xp(Vector2(400, 0), tier)
+			var orb: Node = world.orbs.back()
+			_expect(orb.tier == tier, "la gema conserva su color")
+			orb.collected = true
+			orb.free()
+			var percent: int = int(table[hero_level]) * [1, 6, 12][tier]
+			if percent < 100:
+				_expect(world.level == hero_level and world.xp == percent * world.XP_PER_LEVEL / 100, "nivel %d, gema %d: %d %%" % [hero_level, tier, percent])
+			else:
+				_expect(world.level == hero_level + 1, "nivel %d, gema %d: sube un nivel" % [hero_level, tier])
+	# 7 celestes llenan el nivel 1 (105 %); las 5 restantes valen 10 % en el 2.
+	world.level = 1
+	world.xp = 0
+	world.pending_levels = 0
+	world.collect_gem(12)
+	_expect(world.level == 2 and world.xp == 5500, "lo que sobra cuenta con el porcentaje del nivel nuevo")
+	world.level = 15
+	world.xp = 0
+	world._run_upgrades = {"growth": 1}
+	world.collect_gem(1)
+	_expect(world.xp == 104, "el bono de experiencia se nota aunque la gema dé 1 %")
+	_drop_world(world)
+	_reset_run_state()
+
+## Una partida guardada antes del cambio guardaba puntos: se convierte.
+func _test_experiencia_guardada() -> void:
+	_reset_run_state()
+	var world := _busy_world()
+	var old: Dictionary = _through_json(world.capture_snapshot())
+	_drop_world(world)
+	_reset_run_state()
+	old["world"]["level"] = 4
+	old["world"]["xp"] = 61
+	old["world"]["xp_needed"] = 122
+	old["orbs"] = [
+		{"pos": [400, 0], "value": 10, "gold": false, "mag": false, "tier": 0},
+		{"pos": [400, 0], "value": 30, "gold": false, "mag": false, "tier": 0},
+		{"pos": [400, 0], "value": 100, "gold": false, "mag": false, "tier": 1},
+		{"pos": [400, 0], "value": 320, "gold": false, "mag": false, "tier": 2},
+		{"pos": [400, 0], "value": 6, "gold": true, "mag": false, "tier": 0},
+	]
+	_state.active_run = old
+	var resumed := _make_world(_state.prepare_resume())
+	_expect(resumed.level == 4 and resumed.xp == 5000, "la barra vuelve a la misma altura (mitad)")
+	_expect(resumed.orbs.map(func(o): return o.value) == [1, 3, 6, 12, 6], "las gemas viejas se convierten y las monedas no cambian")
+	_drop_world(resumed)
+	_reset_run_state()
 
 func _test_ad_offers() -> void:
 	var id := str(_state.COIN_OFFERS[1].id)
@@ -325,7 +520,7 @@ func _busy_world() -> Node:
 	world._events_fired.append(0)
 	world.passives["might"] = 2
 	world.spawn_elite(1)
-	world.spawn_xp(Vector2(200, 0), 10)
+	world.spawn_xp(Vector2(200, 0), 1)
 	world.spawn_gold(Vector2(-200, 0), 6)
 	world.spawn_pickup(Vector2(0, 220), EmberfallPickup.Kind.CHEST)
 	world._spawn_poison_pool(Vector2(150, 150), 2)
@@ -422,7 +617,7 @@ func _test_run_resume_level_up_and_boss() -> void:
 	_reset_run_state()
 	var world := _busy_world()
 	world.spawn_boss()
-	world.add_xp(world.xp_needed)
+	world.add_xp(world.XP_PER_LEVEL)
 	var options: Array = Array(world.current_level_up_options)
 	_expect(_state.screen == "level_up" and not options.is_empty(), "subir de nivel abre la elección")
 	var rerolls: int = world.rerolls
@@ -815,7 +1010,7 @@ func _test_autoguardado() -> void:
 	_state.persistence_enabled = true
 	_state.begin_stage(STAGE_ONE)
 	var world := _make_world()
-	world.spawn_xp(Vector2(300, 0), 7)
+	world.spawn_xp(Vector2(300, 0))
 	_state.gold = 111
 	_state.save_in_background()
 	_state.gold = 222 # posterior a la copia: no entra en ese guardado
