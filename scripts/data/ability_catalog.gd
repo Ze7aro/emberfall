@@ -53,7 +53,7 @@ const ACTIVES := {
 		"desc": "Ráfaga de dagas al enemigo más cercano",
 		"fallback_icon": "proyectiles.png",
 		"color": Color("2de1d0"),
-		"evolution": {"passive": "haste", "name": "TORMENTA DE FILOS", "desc": "Una daga más en ráfagas seguidas que atraviesan a 3 enemigos"},
+		"evolution": {"passive": "cooldown", "name": "TORMENTA DE FILOS", "desc": "Una daga más en ráfagas seguidas que atraviesan a 3 enemigos"},
 	},
 	"orbital": {
 		"name": "LUNAS ORBITALES",
@@ -139,8 +139,7 @@ const PASSIVES := {
 	"vitality": {"name": "VITALIDAD", "desc": "+1 corazón y te cura", "fallback_icon": "corazon_extra.png"},
 	"regen": {"name": "REGENERACIÓN", "desc": "Recuperas vida con el tiempo", "fallback_icon": "corazon_extra_II.png"},
 	"armor": {"name": "ARMADURA", "desc": "+8% de probabilidad de bloquear un golpe", "fallback_icon": "mejora_armadura.png"},
-	"haste": {"name": "CELERIDAD", "desc": "+8% de velocidad de ataque", "fallback_icon": "velocidad_de_ataque.png"},
-	"cooldown": {"name": "ENFRIAMIENTO", "desc": "-8% de tiempo de reutilización", "fallback_icon": "cooldown.png"},
+	"cooldown": {"name": "ENFRIAMIENTO", "desc": "-6% de tiempo entre ataques y habilidades", "fallback_icon": "cooldown.png"},
 	"area": {"name": "ÁREA", "desc": "+10% de tamaño de las habilidades", "fallback_icon": "area.png"},
 	"duration": {"name": "DURACIÓN", "desc": "+15% de duración de efectos y zonas", "fallback_icon": "duracion.png"},
 	"amount": {"name": "AMPLITUD", "desc": "+1 proyectil en ataques y habilidades", "fallback_icon": "proyectiles.png"},
@@ -202,7 +201,7 @@ const WEAPON_EVOLUTIONS := {
 	"variante_02": {"passive": "duration", "name": "CERO ABSOLUTO", "trait": "blast", "desc": "Los disparos estallan y congelan alrededor"},
 	"variante_03": {"passive": "cooldown", "name": "PESTE NEGRA", "trait": "pool", "desc": "Cada disparo deja un charco de veneno"},
 	"variante_04": {"passive": "amount", "name": "LUNA ROTA", "trait": "split", "desc": "Cada disparo se parte en dos esquirlas"},
-	"variante_05": {"passive": "haste", "name": "LLUVIA DE FLECHAS", "trait": "volley", "desc": "Dispara 2 flechas más por ataque"},
+	"variante_05": {"passive": "cooldown", "name": "LLUVIA DE FLECHAS", "trait": "volley", "desc": "Dispara 2 flechas más por ataque"},
 	"variante_06": {"passive": "magnet", "name": "SELLO RÚNICO", "trait": "blast", "desc": "Los disparos estallan en runas"},
 	"variante_07": {"passive": "vitality", "name": "SEGADOR CARMESÍ", "trait": "leech", "desc": "Los golpes pueden curarte medio corazón"},
 	"variante_08": {"passive": "armor", "name": "FALLA SÍSMICA", "trait": "quake", "desc": "Cada 3 ataques, golpea todo alrededor"},
@@ -210,7 +209,7 @@ const WEAPON_EVOLUTIONS := {
 	"variante_10": {"passive": "crit", "name": "ESTOCADA LETAL", "trait": "execute", "desc": "Remata enemigos con menos de 25% de vida"},
 	"variante_11": {"passive": "might", "name": "OBÚS ÍGNEO", "trait": "meteor", "desc": "Cada 3 ataques cae un meteoro"},
 	"variante_12": {"passive": "regen", "name": "TORRENTE ARCANO", "trait": "chain", "desc": "Los disparos saltan a 2 enemigos más"},
-	"variante_13": {"passive": "haste", "name": "PUÑO DEL TRUENO", "trait": "chain", "desc": "Los golpes lanzan rayos a 2 enemigos"},
+	"variante_13": {"passive": "cooldown", "name": "PUÑO DEL TRUENO", "trait": "chain", "desc": "Los golpes lanzan rayos a 2 enemigos"},
 	"variante_14": {"passive": "area", "name": "VENDAVAL DE ACERO", "trait": "quake", "desc": "Cada 3 ataques, cortes en cruz alrededor"},
 }
 

@@ -25,6 +25,7 @@ func _init() -> void:
 		_embers.append(Vector3(p.x, p.y, randf()))
 
 func _ready() -> void:
+	add_to_group(EmberfallAreaLayer.GROUP)
 	if EmberfallVfxArt.has("aura/llama"):
 		_sprite_layer = EmberfallVfxArt.sprite_layer(self, _draw_flames)
 
@@ -73,9 +74,12 @@ func _edge_mesh(width: float) -> ArrayMesh:
 		_edge_meshes[key] = EmberfallShape.band_mesh(edge, share, true)
 	return _edge_meshes[key]
 
+## Ground tint, blended once with every other area (EmberfallAreaLayer).
+func paint_area(canvas: CanvasItem) -> void:
+	EmberfallShape.disc(canvas, Vector2.ZERO, radius, _color)
+
 func _draw() -> void:
 	var flicker := 0.85 + 0.15 * sin(_time * 9.0) * sin(_time * 5.3)
-	EmberfallFx.glow(self, Vector2.ZERO, radius * 0.8, _color, 0.20 * flicker)
 	# The edge wavers like fire instead of being a clean circle.
 	draw_mesh(_edge_mesh(3.5 / radius), null, Transform2D(0.0, Vector2(radius, radius), 0.0, Vector2.ZERO), Color(_color, 0.55 * flicker))
 	var core := radius * 0.94

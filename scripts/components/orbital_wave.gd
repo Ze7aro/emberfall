@@ -131,7 +131,7 @@ func _draw() -> void:
 func _check_hits(moon: EmberfallOrbitalMoon, moon_index: int) -> void:
 	if not is_instance_valid(game_ref):
 		return
-	var hit_cooldown: float = HIT_COOLDOWN * game_ref.haste_upgrade_multiplier()
+	var hit_cooldown: float = HIT_COOLDOWN * game_ref.cooldown_multiplier()
 	var meta_key := "orbital_moon_hit_%d" % moon_index
 	for enemy in game_ref.enemies_near(moon.global_position, HIT_DISTANCE):
 		if not is_instance_valid(enemy) or enemy.dead:

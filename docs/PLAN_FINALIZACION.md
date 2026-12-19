@@ -38,7 +38,7 @@ El conjunto de arquetipos que se repite en todos ellos es: proyectil dirigido, p
 
 | # | Nombre | Arquetipo (equivalente en el género) | Comportamiento | Mejora por nivel | Evolución (+ pasiva) |
 |---|---|---|---|---|---|
-| 1 | **Dagas Rúnicas** | Direccional (Knife) | Ráfaga rápida, cada daga a un enemigo distinto | +1 daga (niv. 2 y 4), +daño; perforan 1 desde niv. 4 | **Tormenta de Filos** (+ Celeridad): +1 daga, ráfaga cada 0,6 s, cada daga atraviesa 3 enemigos |
+| 1 | **Dagas Rúnicas** | Direccional (Knife) | Ráfaga rápida, cada daga a un enemigo distinto | +1 daga (niv. 2 y 4), +daño; perforan 1 desde niv. 4 | **Tormenta de Filos** (+ Enfriamiento): +1 daga, ráfaga cada 0,6 s, cada daga atraviesa 3 enemigos |
 | 2 | **Lunas Orbitales** *(ya existe)* | Orbital (King Bible) | Lunas que giran a tu alrededor; una al nivel 1, sin tope (nivel + Amplitud + Cantidad) | +1 luna, +daño | **Eclipse Eterno** (+ Fuerza): una segunda capa con la misma cantidad de lunas gira al revés en una órbita 1,6 veces más grande; todas empujan y cada luna pega el 70 % (son el doble y Fuerza las potencia) |
 | 3 | **Aura Ígnea** *(Fuego Constante)* | Aura (Garlic/Radiant) | Daño continuo cerca tuyo y quemadura | +radio, +daño | **Corona Solar** (+ Vitalidad): aura más grande y fuerte; cada 25 enemigos que mueren dentro curan medio corazón |
 | 4 | **Cadena Eléctrica** | Lluvia de rayos (Lightning Ring) | Cada 3 s reparte 2 + nivel rayos (más Amplitud, Cantidad y Rebote) en momentos al azar de esos 3 s; cada uno cae sobre un enemigo al azar en pantalla, daña un círculo chico y electrocuta 2,5 s (+25 % al próximo golpe) | +1 rayo, +daño, +radio por nivel | **Tormenta Viva** (+ Amplitud): el doble de rayos, radio 30 % mayor, cada uno al 70 % del daño |
@@ -53,7 +53,7 @@ El conjunto de arquetipos que se repite en todos ellos es: proyectil dirigido, p
 
 La Explosión de Área actual pasa a ser la nova de Égida/Bastión y el estallido de Cataclismo. Así se conserva su arte (`explosion_area`).
 
-### 2.4 Pasivas (12)
+### 2.4 Pasivas (11)
 
 Todas tienen ya un icono en `assets/mejoras/`, salvo Armadura.
 
@@ -63,8 +63,7 @@ Todas tienen ya un icono en `assets/mejoras/`, salvo Armadura.
 | Vitalidad | +1 corazón | `corazon_extra.png` | Aura Ígnea |
 | Regeneración | +0,03 medio corazón/s | `corazon_extra_II.png` | Égida |
 | Armadura | +8 % de probabilidad de bloquear un golpe | **falta** | Hacha Bumerán |
-| Celeridad | +8 % de velocidad de ataque | `velocidad_de_ataque.png` | Dagas |
-| Enfriamiento | -8 % de reutilización | `cooldown.png` | Meteoros |
+| Enfriamiento | -6 % de tiempo entre ataques y habilidades | `cooldown.png` | Meteoros y Dagas |
 | Área | +10 % de tamaño | `area.png` | Frasco Tóxico |
 | Duración | +15 % de duración | `duracion.png` | Ventisca |
 | Amplitud (Cantidad) | +1 proyectil | `proyectiles.png` | Cadena |

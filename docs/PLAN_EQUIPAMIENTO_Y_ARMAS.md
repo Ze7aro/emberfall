@@ -217,7 +217,7 @@ Un arma en nivel 5 más su pasiva emparejada en nivel 5 aparece como carta dorad
 | Azyren | Disparo de Hielo | Duración | Cero Absoluto | Los disparos estallan y congelan alrededor |
 | Orven | Disparo de Veneno | Enfriamiento | Peste Negra | Cada disparo deja un charco de veneno |
 | Zerath | Disparo Lunar | Amplitud | Luna Rota | Cada disparo se parte en dos esquirlas (50 % del daño) |
-| Sylven | Flecha | Celeridad | Lluvia de Flechas | +2 flechas por ataque |
+| Sylven | Flecha | Enfriamiento | Lluvia de Flechas | +2 flechas por ataque |
 | Halvek | Disparo Rúnico | Magnetismo | Sello Rúnico | Los disparos estallan en runas (50 % alrededor) |
 | Mordrak | Tajo en U | Vitalidad | Segador Carmesí | 6 % de chance por golpe de curar medio corazón |
 | Kaelgor | Grieta de Impacto | Armadura | Falla Sísmica | Cada 3 ataques golpea todo a 130 de distancia y empuja |
@@ -225,7 +225,7 @@ Un arma en nivel 5 más su pasiva emparejada en nivel 5 aparece como carta dorad
 | Theron | Estocada | Crítico | Estocada Letal | Remata enemigos con menos de 25 % de vida (no jefes) |
 | Cinder | Bala Compacta | Fuerza | Obús Ígneo | Cada 3 ataques, un meteoro (doble de daño) sobre el objetivo |
 | Eldren | Disparo Mágico | Regeneración | Torrente Arcano | Los disparos saltan a 2 enemigos más (60 % del daño) |
-| Raiken | Onda de Puño | Celeridad | Puño del Trueno | Los golpes lanzan rayos a 2 enemigos más |
+| Raiken | Onda de Puño | Enfriamiento | Puño del Trueno | Los golpes lanzan rayos a 2 enemigos más |
 | Darven | Corte en X | Área | Vendaval de Acero | Cada 3 ataques, cortes alrededor que empujan |
 
 - Las cartas muestran el nivel actual de la activa/arma y su pasiva emparejada; ambas deben llegar al máximo para evolucionar.

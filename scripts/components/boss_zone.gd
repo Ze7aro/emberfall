@@ -15,6 +15,9 @@ var _age := 0.0
 var _exploded := false
 const BLAST_TIME := 0.3
 
+func _ready() -> void:
+	EmberfallShape.set_reach(self, radius * 1.35)
+
 func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing":
 		return

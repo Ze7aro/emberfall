@@ -18,9 +18,9 @@ func _initialize() -> void:
 func _run() -> void:
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
-	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "translation", "language_setting",
+	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento"]:
 		_current = test
 		call("_test_" + test)
 	print("")
@@ -197,6 +197,37 @@ func _test_upgrades() -> void:
 	if "upgrade_levels" in _state:
 		_state.upgrade_levels = stored
 
+## El árbol: una fila se abre cuando todas las de arriba tienen un nivel.
+func _test_upgrade_tree() -> void:
+	_expect(load("res://scripts/ui/PermanentUpgradesScreen.gd").can_instantiate(), "la pantalla de Progreso compila")
+	var catalogue = load("res://scripts/data/upgrade_catalog.gd")
+	var ids: Array = []
+	for row in catalogue.TREE:
+		ids.append_array(row)
+	_expect(ids.size() == catalogue.UPGRADES.size(), "el árbol tiene todas las mejoras, sin repetir")
+	for entry in catalogue.UPGRADES:
+		_expect(str(entry.id) in ids, "está en el árbol: %s" % entry.id)
+	var gold_before: int = _state.gold
+	var levels := {}
+	for id in ids:
+		levels[id] = _state.get_upgrade_level(id)
+		_state.set_upgrade_level(id, 0)
+	_state.gold = 1000000
+	for row in catalogue.TREE:
+		for id in row:
+			_expect(_state.is_upgrade_unlocked(id), "con todo lo de arriba se abre: %s" % id)
+		var below: int = catalogue.TREE.find(row) + 1
+		for i in row.size():
+			if below < catalogue.TREE.size():
+				var locked: String = catalogue.TREE[below][0]
+				_expect(not _state.buy_upgrade(locked) and _state.get_upgrade_level(locked) == 0, "falta una de arriba: no se compra %s" % locked)
+			_expect(_state.buy_upgrade(row[i]), "se compra %s" % row[i])
+	_state.set_upgrade_level("damage", 0)
+	_expect(_state.is_upgrade_unlocked("regen"), "una mejora que ya se tiene sigue abierta")
+	for id in ids:
+		_state.set_upgrade_level(id, levels[id])
+	_state.gold = gold_before
+
 # --- Idioma --------------------------------------------------------------------
 
 func _test_translation() -> void:
@@ -217,6 +248,8 @@ func _test_translation() -> void:
 		"· Nv.1/5  ·  ✓ ÁREA": "· Lv.1/5  ·  ✓ AREA",
 		"Tienes 1 de 3. Te faltan 2 más iguales.": "You have 1 of 3. You need 2 more.",
 		"VAELOR": "VAELOR",
+		"Primero consigue: Vitalidad, Movilidad": "Get first: Vitality, Mobility",
+		"Primero consigue: Amplitud, Rebote, Regeneración y 10 más": "Get first: Reach, Bounce, Regen and 10 more",
 		"12 / 30": "12 / 30",
 		# Partida guardada: tarjeta de Inicio, pausa y confirmaciones.
 		"07:32  ·  NV. 8": "07:32  ·  LV. 8",
@@ -629,7 +662,8 @@ func _test_evolution_pairs() -> void:
 	var used := {}
 	for id in catalog.ACTIVES:
 		var partner: String = catalog.evolution_partner(id)
-		_expect(not used.has(partner), "%s no comparte pasiva de evolución (%s)" % [id, partner])
+		# Hay 12 activas y 11 pasivas: solo Dagas y Meteoros comparten la suya.
+		_expect(not used.has(partner) or (partner == "cooldown" and id == "meteor"), "%s no comparte pasiva de evolución (%s)" % [id, partner])
 		used[partner] = true
 	_reset_run_state()
 	_state.begin_stage(STAGE_ONE)
@@ -833,6 +867,107 @@ func _test_enemigos_cercanos() -> void:
 	_expect(found > 100 and missed == 0, "la búsqueda por zonas encuentra a todos (%d, faltan %d)" % [found, missed])
 	_drop_world(world)
 	_reset_run_state()
+
+## Por archivo y no por clase: este script se compila antes que los autoloads.
+func _children_of(world: Node, component: String) -> Array:
+	var script: Script = load("res://scripts/components/%s.gd" % component)
+	return world.get_children().filter(func(n): return n.get_script() == script)
+
+## Todas las áreas en el suelo pasan por la misma capa, que las mezcla una vez.
+func _test_areas_superpuestas() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world.skills = {"fire": 3, "blizzard": 3}
+	world._refresh_powers()
+	world._trigger_blizzard(3)
+	world._spawn_poison_pool(Vector2(40, 0), 2)
+	world._spawn_poison_pool(Vector2(60, 0), 2)
+	world._spawn_meteor(Vector2(50, 0), 50.0, 10, 0.7)
+	world.spawn_ring(Vector2.ZERO, Color.WHITE, 60.0, 0.3, 4.0, true)
+	var layers := _children_of(world, "area_layer")
+	_expect(layers.size() == 1, "hay una sola capa de áreas")
+	layers[0]._process(0.0)
+	_expect(layers[0].visible and layers[0]._areas.size() == 6, "entran aura, ventisca, charcos, meteoro y anillo (%d)" % layers[0]._areas.size())
+	var sorted := true
+	for i in range(1, layers[0]._areas.size()):
+		sorted = sorted and layers[0]._areas[i - 1].radius >= layers[0]._areas[i].radius
+	_expect(sorted, "las más chicas se pintan encima")
+	_drop_world(world)
+	_reset_run_state()
+
+func _test_meteoro_en_el_suelo() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._spawn_meteor(Vector2(400, 0), 50.0, 10, 0.7, true)
+	var meteor: Node = _children_of(world, "meteor_strike")[0]
+	_expect(meteor.z_index > 0, "la roca cae por encima de los enemigos")
+	meteor._physics_process(0.8)
+	var rings := _children_of(world, "fx_ring")
+	_expect(meteor.z_index < 0 and rings.size() == 3 and rings.all(func(r): return r.z_index < 0), "la explosión y sus anillos quedan debajo de los enemigos")
+	_expect(world.sparks._pos.is_empty() and not world.ground_sparks._pos.is_empty(), "las chispas también")
+	_drop_world(world)
+	_reset_run_state()
+
+func _test_familiar_apunta() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	for enemy in world.enemies:
+		enemy.free()
+	world.enemies.clear()
+	world.skills = {"familiar": 1}
+	world._refresh_powers()
+	var familiar: Node = world._familiars[0]
+	world._spawn_enemy_at(Vector2(-150, -120), 0)
+	var enemy: Node2D = world.enemies[0]
+	for i in 60:
+		familiar._physics_process(1.0 / 60.0)
+	var wanted: float = familiar.global_position.angle_to_point(enemy.global_position)
+	_expect(absf(angle_difference(familiar._look_angle, wanted)) < 0.15, "el familiar mira al enemigo que ataca")
+	enemy.free()
+	world.enemies.clear()
+	for i in 60:
+		familiar._physics_process(1.0 / 60.0)
+	_expect(absf(angle_difference(familiar._look_angle, PI)) < 0.05, "sin enemigos se endereza mirando al mismo lado")
+	_drop_world(world)
+	_reset_run_state()
+
+## Enfriamiento acelera las habilidades y el ataque básico; Celeridad ya no
+## existe y lo guardado con ella no se pierde.
+func _test_enfriamiento() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._equip = {}
+	world._run_upgrades = {"cooldown": 3}
+	_expect(is_equal_approx(world.cooldown_multiplier(), 0.91) and is_equal_approx(world.attack_speed_multiplier(), 0.91), "la mejora permanente acelera habilidades y ataque básico")
+	world._run_upgrades = {}
+	world.skills["familiar"] = 1
+	world.passives = {"cooldown": 2}
+	world._refresh_powers()
+	_expect(is_equal_approx(world.cooldown_multiplier(), 0.88) and is_equal_approx(world.attack_speed_multiplier(), 0.88), "la pasiva acelera habilidades y ataque básico")
+	_expect(is_equal_approx(world._familiars[0].fire_interval, 1.2 * 0.88), "y también el Familiar")
+	var snapshot: Dictionary = _through_json(world.capture_snapshot())
+	_drop_world(world)
+	snapshot["world"]["passives"] = {"haste": 2, "might": 1, "cooldown": 1}
+	_state.begin_stage(STAGE_ONE)
+	world = _make_world(snapshot)
+	_expect(world.passives == {"cooldown": 3, "might": 1}, "una partida guardada pasa su Celeridad a Enfriamiento (%s)" % world.passives)
+	_drop_world(world)
+	_reset_run_state()
+	var catalogue = load("res://scripts/data/upgrade_catalog.gd")
+	_expect(not catalogue.has("haste") and catalogue.refund("haste", 3) == 1320 and catalogue.refund("haste", 99) == 1320, "se devuelve lo pagado por Celeridad, sin pasarse del máximo")
+	var before: Dictionary = _state.save_payload().duplicate(true)
+	var old: Dictionary = before.duplicate(true)
+	old["gold"] = 50
+	old["permanent_upgrades"] = {"haste": 2, "area": 1}
+	_state.load_data(old)
+	_expect(_state.gold == 50 + 660 and _state.permanent_upgrades == {"area": 1}, "al cargar, Celeridad se cambia por su oro")
+	_state.load_data(_state.save_payload().duplicate(true))
+	_expect(_state.gold == 710, "y el oro se devuelve una sola vez")
+	_state.load_data(before)
 
 ## Debug CAMBIAR: the chosen ability leaves and the chosen one takes its slot;
 ## invalid choices change nothing.

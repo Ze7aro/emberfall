@@ -88,7 +88,7 @@ Los paquetes están en `COIN_OFFERS` y `ENERGY_OFFERS` de `GameState`. El `id` d
 - 12 habilidades activas y 12 pasivas, 6 espacios de cada una, nivel máximo 5 y una evolución por activa.
 - Campaña de 10 etapas y 3 mazmorras con modificadores, 3 jefes, élites, hordas y un mini-jefe.
 - Equipo: 6 espacios, 24 objetos, 6 rarezas, 3 sets con bonus, forja y fusión.
-- 22 mejoras permanentes, misiones diarias y semanales con cofres de actividad, Códex y bestiario.
+- Árbol de 21 mejoras permanentes (cada fila se abre al tener todas las de arriba), misiones diarias y semanales con cofres de actividad, Códex y bestiario.
 - Configuración: música, efectos, vibración, menos movimiento, tamaño del joystick e idioma. Créditos, licencias y política de privacidad.
 
 ## Documentación

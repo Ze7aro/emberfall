@@ -46,6 +46,8 @@ func apply_snapshot(data: Dictionary) -> void:
 func _ready() -> void:
 	z_index = -1 # Keep the player visible above the blizzard effect.
 	material = EmberfallFx.additive()
+	add_to_group(EmberfallAreaLayer.GROUP)
+	EmberfallShape.set_reach(self, radius * 1.15)
 	_color = AbilityCatalog.color("blizzard")
 	for i in clampi(int(radius / 3.0), 28, 64):
 		_flakes.append(Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf()))
@@ -82,6 +84,9 @@ func _physics_process(delta: float) -> void:
 	_tick_clock -= delta
 	if _tick_clock <= 0.0:
 		_tick_clock = TICK_INTERVAL
+		# Invierno Perpetuo never ends, so Enfriamiento shortens its tick.
+		if lifetime == INF and is_instance_valid(game_ref):
+			_tick_clock *= game_ref.cooldown_multiplier()
 		_apply_tick()
 	queue_redraw()
 	if _sprite_layer:
@@ -95,12 +100,14 @@ func _apply_tick() -> void:
 			game_ref._apply_damage(enemy, tick_damage, true, true, "blizzard", false)
 			enemy.apply_freeze(freeze_duration)
 
+## Ground tint, blended once with every other area (EmberfallAreaLayer).
+func paint_area(canvas: CanvasItem) -> void:
+	EmberfallShape.disc(canvas, Vector2.ZERO, radius * (0.85 + 0.15 * minf(1.0, _elapsed / FADE_IN)), Color(_color, _fade_alpha()))
+
 func _draw() -> void:
 	var alpha := _fade_alpha()
 	var r := radius * (0.85 + 0.15 * minf(1.0, _elapsed / FADE_IN))
 	var intensity := 0.82 + 0.18 * sin(_elapsed * 11.0)
-	EmberfallShape.disc(self, Vector2.ZERO, r, Color(_color, 0.13 * alpha))
-	EmberfallFx.glow(self, Vector2.ZERO, r * 0.78, _color, 0.2 * alpha)
 	# The outer wall churns in broken rings, with a second current turning back.
 	var spin := _elapsed * 2.4
 	EmberfallShape.arc(self, Vector2.ZERO, r * 0.98, spin, 4.4, Color(_color, 0.52 * alpha * intensity), 7.0)

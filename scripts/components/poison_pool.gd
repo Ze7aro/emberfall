@@ -63,6 +63,8 @@ func apply_snapshot(data: Dictionary) -> void:
 func _ready() -> void:
 	z_index = -1 # Keep the player visible above the lingering poison effect.
 	material = EmberfallFx.additive()
+	add_to_group(EmberfallAreaLayer.GROUP)
+	EmberfallShape.set_reach(self, radius * 1.15)
 	_color = AbilityCatalog.color("poison_bomb")
 	if chase_speed > 0.0:
 		_color = EmberfallFx.evolved_color(_color)
@@ -136,13 +138,17 @@ func _edge_mesh(width: float) -> ArrayMesh:
 		_edge_meshes[key] = EmberfallShape.band_mesh(edge, share, true) if share > 0.0 else EmberfallShape.fill_mesh(edge)
 	return _edge_meshes[key]
 
+## Ground tint, blended once with every other area (EmberfallAreaLayer).
+func paint_area(canvas: CanvasItem) -> void:
+	var grow := minf(1.0, _elapsed / FADE_IN)
+	var r := radius * (0.6 + 0.4 * grow)
+	canvas.draw_mesh(_edge_mesh(0.0), null, Transform2D(0.0, Vector2(r, r), 0.0, Vector2.ZERO), Color(_color, grow * clampf((lifetime - _elapsed) / FADE_OUT, 0.0, 1.0)))
+
 func _draw() -> void:
 	var grow := minf(1.0, _elapsed / FADE_IN)
 	var alpha := grow * clampf((lifetime - _elapsed) / FADE_OUT, 0.0, 1.0)
 	var r := radius * (0.6 + 0.4 * grow)
 	var place := Transform2D(0.0, Vector2(r, r), 0.0, Vector2.ZERO)
-	draw_mesh(_edge_mesh(0.0), null, place, Color(_color, 0.20 * alpha))
-	EmberfallFx.glow(self, Vector2.ZERO, r * 0.7, _color, 0.22 * alpha)
 	draw_mesh(_edge_mesh(6.0 / r), null, place, Color(_color, 0.3 * alpha))
 	draw_mesh(_edge_mesh(2.5 / r), null, place, Color(_color.lightened(0.25), 0.75 * alpha))
 	# Bubbles: grow for most of their cycle, then pop as a thin ring.

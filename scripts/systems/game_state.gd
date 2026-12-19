@@ -860,7 +860,7 @@ func buy_upgrade(kind: String) -> bool:
 		return false
 	var level_value := get_upgrade_level(kind)
 	var cost := UpgradeCatalog.cost(kind, level_value)
-	if level_value >= UpgradeCatalog.max_level(kind) or gold < cost:
+	if level_value >= UpgradeCatalog.max_level(kind) or gold < cost or not is_upgrade_unlocked(kind):
 		SfxPlayer.play("economy/purchase_failed.wav", false)
 		return false
 	gold -= cost
@@ -870,6 +870,15 @@ func buy_upgrade(kind: String) -> bool:
 	SfxPlayer.play("economy/purchase_success.wav", false)
 	save()
 	return true
+
+## Upgrades above `kind` in the tree still without a level.
+func missing_upgrades_for(kind: String) -> Array[String]:
+	return UpgradeCatalog.above(kind).filter(func(other): return get_upgrade_level(other) <= 0)
+
+## One already owned stays open: saves from before the tree may have levels
+## further down than it would allow now.
+func is_upgrade_unlocked(kind: String) -> bool:
+	return get_upgrade_level(kind) > 0 or missing_upgrades_for(kind).is_empty()
 
 func get_upgrade_level(kind: String) -> int:
 	match kind:
@@ -1716,6 +1725,7 @@ func load_data(data: Dictionary) -> void:
 	var stored_upgrades = data.get("permanent_upgrades", {})
 	if stored_upgrades is Dictionary:
 		for key in stored_upgrades:
+			gold += UpgradeCatalog.refund(str(key), _safe_int(stored_upgrades[key], 0))
 			if UpgradeCatalog.has(str(key)) and str(key) not in UpgradeCatalog.LEGACY_IDS:
 				permanent_upgrades[str(key)] = clampi(_safe_int(stored_upgrades[key], 0), 0, UpgradeCatalog.max_level(str(key)))
 	var stored_stats = data.get("run_stats", {})

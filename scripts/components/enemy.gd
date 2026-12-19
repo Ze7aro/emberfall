@@ -257,6 +257,8 @@ var _overlay: Node2D
 var _last_overlay_state := -1
 func _add_layers() -> void:
 	if is_boss:
+		# Its attack warnings reach far past the sprite: never cull them.
+		EmberfallShape.set_reach(self, 1000.0)
 		return
 	var shadow := EmberfallVfxArt.sprite_layer(self, _draw_shadow)
 	shadow.filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS

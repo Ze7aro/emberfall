@@ -24,6 +24,13 @@ var _shot_flash := 0.0
 ## Legión Espectral: gold halo and eyes.
 var evolved := false
 const FAMILIAR_HEIGHT := 44.0
+## It turns to face the enemy it attacks (the art looks to the right). It
+## keeps an eye on the nearest one so it already faces it when it shoots.
+const LOOK_INTERVAL := 0.15
+const TURN_SPEED := 14.0
+var _look_clock := 0.0
+var _look_angle := 0.0
+var _target: Node2D
 
 func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing" or not is_instance_valid(player_node):
@@ -33,6 +40,11 @@ func _physics_process(delta: float) -> void:
 	var angle := _time * 1.2 + TAU * float(slot) / float(maxi(1, slot_count))
 	var goal := player_node.global_position + Vector2(cos(angle), sin(angle) * 0.6) * ORBIT_RADIUS + Vector2(0, -18)
 	global_position = global_position.lerp(goal, minf(1.0, delta * 8.0))
+	_look_clock -= delta
+	if _look_clock <= 0.0:
+		_look_clock = LOOK_INTERVAL
+		_target = game_ref.nearest_from(game_ref.enemies, global_position, RANGE)
+	_turn(delta)
 	_clock += delta
 	if _clock >= fire_interval:
 		var target: EmberfallEnemy = game_ref.nearest_from(game_ref.enemies, global_position, RANGE)
@@ -41,8 +53,17 @@ func _physics_process(delta: float) -> void:
 			_fire(target)
 	queue_redraw()
 
+## Toward the target; with nobody in range it levels out on the side it was
+## already facing.
+func _turn(delta: float) -> void:
+	var wanted := PI if cos(_look_angle) < 0.0 else 0.0
+	if is_instance_valid(_target):
+		wanted = global_position.angle_to_point(_target.global_position)
+	_look_angle = lerp_angle(_look_angle, wanted, minf(1.0, delta * TURN_SPEED))
+
 func _fire(target: EmberfallEnemy) -> void:
 	_shot_flash = 1.0
+	_target = target
 	var bolt := SkillProjectileScript.new()
 	bolt.game_ref = game_ref
 	bolt.style = SkillProjectileScript.Style.BOLT
@@ -70,7 +91,10 @@ func _draw() -> void:
 		var tex: Texture2D = art[mini(cycle[int(_time * 6.0) % cycle.size()], art.size() - 1)]
 		var k := FAMILIAR_HEIGHT / float(tex.get_height())
 		var drawn := tex.get_size() * k
-		draw_texture_rect(tex, Rect2(Vector2(-drawn.x / 2.0, bob + 10.0 - drawn.y), drawn), false)
+		# Mirrored when it looks left, so it never flies upside down.
+		draw_set_transform(Vector2(0, bob + 10.0 - FAMILIAR_HEIGHT * 0.5), _look_angle, Vector2(1.0, -1.0 if cos(_look_angle) < 0.0 else 1.0))
+		draw_texture_rect(tex, Rect2(-drawn * 0.5, drawn), false)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if _shot_flash > 0.0:
 			for spark in 4:
 				var at := Vector2.RIGHT.rotated(TAU * float(spark) / 4.0 + _time * 2.0) * (12.0 + 5.0 * (1.0 - _shot_flash))

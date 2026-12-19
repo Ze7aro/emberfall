@@ -22,6 +22,7 @@ var _impact_age := -1.0
 
 func _ready() -> void:
 	z_index = 2
+	add_to_group(EmberfallAreaLayer.GROUP)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 func _physics_process(delta: float) -> void:
@@ -38,6 +39,8 @@ func _physics_process(delta: float) -> void:
 
 func _land() -> void:
 	_landed = true
+	remove_from_group(EmberfallAreaLayer.GROUP)
+	z_index = -1 # The blast stays on the ground, under the enemies.
 	SfxPlayer.play("abilities/area_explosion.wav")
 	if is_instance_valid(game_ref):
 		for enemy in game_ref.enemies:
@@ -45,12 +48,12 @@ func _land() -> void:
 				enemy.apply_burn(burn_duration, maxi(2, damage / 8))
 				game_ref._apply_damage(enemy, damage, true, true, "meteor")
 		var fire := Color("ff5a3a") if cataclysm else Color("ff8a3d")
-		game_ref.spawn_ring(global_position, fire, radius * 1.15, 0.4, 7.0, true)
-		game_ref.spawn_ring(global_position, Color("ffd38a"), radius * 0.6, 0.25, 4.0)
-		game_ref.spawn_sparks(global_position, fire, clampi(int(radius / 6.0), 8, 24), 260.0)
+		game_ref.spawn_ring(global_position, fire, radius * 1.15, 0.4, 7.0, true, true)
+		game_ref.spawn_ring(global_position, Color("ffd38a"), radius * 0.6, 0.25, 4.0, false, true)
+		game_ref.spawn_sparks(global_position, fire, clampi(int(radius / 6.0), 8, 24), 260.0, true)
 		if cataclysm:
-			game_ref.spawn_ring(global_position, EmberfallFx.GOLD, radius * 1.4, 0.55, 4.0)
-			game_ref.spawn_sparks(global_position, EmberfallFx.GOLD, 16, 380.0)
+			game_ref.spawn_ring(global_position, EmberfallFx.GOLD, radius * 1.4, 0.55, 4.0, false, true)
+			game_ref.spawn_sparks(global_position, EmberfallFx.GOLD, 16, 380.0, true)
 	if EmberfallVfxArt.has("meteor/impacto"):
 		_impact_age = 0.0
 	else:
@@ -65,7 +68,6 @@ func _draw() -> void:
 		return
 	var progress := clampf(_age / telegraph, 0.0, 1.0)
 	var fire := Color(1.0, 0.32, 0.22) if cataclysm else Color(1.0, 0.55, 0.2)
-	EmberfallShape.disc(self, Vector2.ZERO, radius, Color(fire, 0.08 + progress * 0.10))
 	# Rune marker sprite: same footprint as the damage circle (art fills ~97%).
 	# Slightly see-through so enemies standing on the marker stay readable.
 	var marker_tint := Color(1.0, 0.7, 0.65, 0.8) if cataclysm else Color(1, 1, 1, 0.8)
@@ -87,6 +89,12 @@ func _draw() -> void:
 		draw_rect(Rect2(rune_at - Vector2.ONE * rune_size * 0.5, Vector2.ONE * rune_size), Color(1.0, 0.8, 0.45, 0.45 + 0.5 * progress))
 	_draw_cataclysm_ring(progress)
 	_draw_rock(progress, fire)
+
+## Ground tint, blended once with every other area (EmberfallAreaLayer).
+func paint_area(canvas: CanvasItem) -> void:
+	var progress := clampf(_age / telegraph, 0.0, 1.0)
+	var fire := Color(1.0, 0.32, 0.22) if cataclysm else Color(1.0, 0.55, 0.2)
+	EmberfallShape.disc(canvas, Vector2.ZERO, radius, Color(fire, 0.4 + 0.6 * progress))
 
 func _draw_cataclysm_ring(progress: float) -> void:
 	if cataclysm:

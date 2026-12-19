@@ -5,7 +5,7 @@ signal died
 const BASE_MAX_HP := 6 # 3 hearts, 2 half-heart units each
 const DEFAULT_SPRITE_FOLDER := "variante_01_baculo (Vaelor)"
 const SPRITE_SCALE := 0.38 # 256px source frames down to ~97px on screen
-const BASE_ATTACK_INTERVAL := 1.2 # seconds between weapon attacks; game_world scales it (Celeridad, hero, weapon level)
+const BASE_ATTACK_INTERVAL := 1.2 # seconds between weapon attacks; game_world scales it (Enfriamiento, hero, weapon level)
 
 var hp := BASE_MAX_HP
 var max_hp := BASE_MAX_HP

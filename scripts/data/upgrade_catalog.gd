@@ -2,7 +2,7 @@ extends RefCounted
 class_name UpgradeCatalog
 
 ## Permanent upgrades bought with gold between runs (Vampire Survivors'
-## "PowerUps"). The order here is the order of the grid. "damage", "health"
+## "PowerUps"), laid out as a tree (TREE). "damage", "health"
 ## and "speed" keep their old ids and save keys so existing progress carries
 ## over. Effects are read in game_world.gd / player.gd via
 ## GameState.get_upgrade_level(id).
@@ -19,9 +19,8 @@ const UPGRADES := [
 	{"id": "speed", "name": "Movilidad", "desc": "+5% de velocidad de movimiento por nivel.", "icon": "velocidad_de_movimiento.png", "max": 10, "base": 40, "step": 35},
 	{"id": "armor", "name": "Armadura", "desc": "+3% de probabilidad de bloquear un golpe por nivel.", "icon": "mejora_armadura.png", "max": 3, "base": 120, "step": 120},
 	{"id": "regen", "name": "Regeneración", "desc": "Recuperas vida poco a poco (+½ corazón cada 30 s por nivel).", "icon": "corazon_extra_II.png", "max": 3, "base": 150, "step": 150},
-	{"id": "haste", "name": "Celeridad", "desc": "-1% de tiempo entre todos los ataques por nivel.", "icon": "velocidad_de_ataque.png", "max": 3, "base": 100, "step": 100},
 	{"id": "area", "name": "Amplitud", "desc": "+5% de área de las habilidades por nivel.", "icon": "area.png", "max": 3, "base": 100, "step": 100},
-	{"id": "cooldown", "name": "Enfriamiento", "desc": "-3% de enfriamiento de las habilidades por nivel.", "icon": "cooldown.png", "max": 3, "base": 150, "step": 150},
+	{"id": "cooldown", "name": "Enfriamiento", "desc": "-3% de tiempo entre ataques y habilidades por nivel.", "icon": "cooldown.png", "max": 3, "base": 150, "step": 150},
 	{"id": "duration", "name": "Duración", "desc": "+8% de duración de efectos y estados por nivel.", "icon": "duracion.png", "max": 3, "base": 100, "step": 100},
 	{"id": "amount", "name": "Cantidad", "desc": "+1 proyectil o efecto en las habilidades que disparan varios.", "icon": "proyectiles.png", "max": 1, "base": 600, "step": 0},
 	{"id": "bounce", "name": "Rebote", "desc": "+1 rayo de Cadena Eléctrica y +1 rebote de Esquirla Errante por nivel.", "icon": "rebote_de_proyectiles.png", "max": 3, "base": 100, "step": 100},
@@ -38,6 +37,23 @@ const UPGRADES := [
 	{"id": "revival", "name": "Revivir", "desc": "Una vez por partida, al caer revives con media vida.", "icon": "revivir.png", "max": 1, "base": 1000, "step": 0},
 ]
 
+## The upgrade tree, top to bottom. A row opens once every upgrade in the
+## rows above has at least one level (GameState.is_upgrade_unlocked).
+const TREE := [
+	["damage"],
+	["health", "speed"],
+	["magnet", "greed", "growth"],
+	["proj_speed", "area", "duration", "bounce"],
+	["armor", "crit", "luck"],
+	["regen", "invuln", "cooldown", "boss_damage"],
+	["reroll", "amount", "banish"],
+	["revival"],
+]
+
+## Upgrades that no longer exist: saves that bought them get the gold back
+## (GameState.load_data).
+const RETIRED := {"haste": {"max": 3, "base": 100, "step": 100}}
+
 ## The 3 upgrades that existed before the grid; GameState keeps them in
 ## their own variables and save keys.
 const LEGACY_IDS := ["damage", "health", "speed"]
@@ -51,11 +67,31 @@ static func entry(id: String) -> Dictionary:
 static func has(id: String) -> bool:
 	return not entry(id).is_empty()
 
+## Every upgrade in the rows above `id`.
+static func above(id: String) -> Array[String]:
+	var found: Array[String] = []
+	for row: Array in TREE:
+		if id in row:
+			return found
+		for other: String in row:
+			found.append(other)
+	return []
+
 static func max_level(id: String) -> int:
 	return int(entry(id).get("max", 0))
 
 static func cost(id: String, current_level: int) -> int:
-	var upgrade := entry(id)
+	return _cost_of(entry(id), current_level)
+
+## Gold spent on `levels` levels of a retired upgrade.
+static func refund(id: String, levels: int) -> int:
+	var upgrade: Dictionary = RETIRED.get(id, {})
+	var total := 0
+	for i in clampi(levels, 0, int(upgrade.get("max", 0))):
+		total += _cost_of(upgrade, i)
+	return total
+
+static func _cost_of(upgrade: Dictionary, current_level: int) -> int:
 	var base_cost := int(upgrade.get("base", 0)) + int(upgrade.get("step", 0)) * current_level
 	return int(round(float(base_cost) * PERMANENT_UPGRADE_COST_MULTIPLIER))
 

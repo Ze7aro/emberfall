@@ -331,6 +331,7 @@ func _ready() -> void:
 		GameState.change_screen("playing")
 	GameState.set_boss_encounter(false)
 	_build_biome_background()
+	add_child(EmberfallAreaLayer.new())
 	player = EmberfallPlayer.new()
 	player.position = Vector2.ZERO
 	player.setup(self)
@@ -340,6 +341,9 @@ func _ready() -> void:
 	EmberfallShape.atlas()
 	sparks = EmberfallSparks.new()
 	add_child(sparks)
+	ground_sparks = EmberfallSparks.new()
+	ground_sparks.z_index = -1
+	add_child(ground_sparks)
 	_setup_lighting()
 	if ChapterCatalog.weather(_chapter) == "snow":
 		# Own layer that follows the camera: the ambient CanvasModulate would
@@ -491,10 +495,10 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 		if AbilityCatalog.is_weapon(id):
 			_tick_weapon(id)
 	if skills.has("daggers"):
-		var interval := (DAGGER_EVO_INTERVAL if is_evolved("daggers") else 1.1) * attack_speed_multiplier()
+		var interval := (DAGGER_EVO_INTERVAL if is_evolved("daggers") else 1.1) * cd
 		if _due("daggers", interval):
 			_fire_daggers(skill_level("daggers"))
-	if skills.has("fire") and _due("fire", FIRE_TICK_INTERVAL * haste_upgrade_multiplier()):
+	if skills.has("fire") and _due("fire", FIRE_TICK_INTERVAL * cd):
 		_tick_fire_aura(skill_level("fire"), delta)
 	if skills.has("chain"):
 		if _due("chain", STORM_INTERVAL * cd):
@@ -542,7 +546,7 @@ func skill_level(id: String) -> int:
 func is_evolved(id: String) -> bool:
 	return evolved.has(id)
 
-## Tormenta de Filos: seconds between volleys (before Celeridad).
+## Tormenta de Filos: seconds between volleys (before Enfriamiento).
 const DAGGER_EVO_INTERVAL := 0.6
 ## Tormenta de Filos: enemies each dagger goes through.
 const DAGGER_EVO_PIERCE := 3
@@ -589,8 +593,7 @@ func dagger_count(lvl: int) -> int:
 func dagger_damage(lvl: int) -> int:
 	return 10 + 3 * lvl
 
-## Aura Ígnea: unlike the other actives this isn't a burst on a cooldown,
-## it doesn't use Enfriamiento, but Celeridad still shortens its attack tick.
+## Aura Ígnea: not a burst on a cooldown; Enfriamiento shortens its tick.
 func _tick_fire_aura(lvl: int, _delta: float) -> void:
 	damage_source = "fire"
 	var radius := fire_aura_radius()
@@ -1109,7 +1112,7 @@ func _refresh_powers() -> void:
 			# Levels: 2 shots pierce one enemy, 3 a second spirit, 4 they shoot
 			# 25% faster, 5 a third spirit.
 			_familiars[i].pierce = 1 if familiar_level >= 2 else 0
-			_familiars[i].fire_interval = (0.6 if is_evolved("familiar") else (0.9 if familiar_level >= 4 else 1.2)) * attack_speed_multiplier()
+			_familiars[i].fire_interval = (0.6 if is_evolved("familiar") else (0.9 if familiar_level >= 4 else 1.2)) * cooldown_multiplier()
 
 # --- Shared combat helpers ---------------------------------------------------
 
@@ -1161,12 +1164,15 @@ func _spawn_chain_fx(from: Vector2, to: Vector2) -> void:
 
 ## Hit sparks shared by every ability (one node draws them all).
 var sparks: EmberfallSparks
+## Same, under the enemies (meteor blasts).
+var ground_sparks: EmberfallSparks
 
-func spawn_sparks(at: Vector2, color: Color, count: int, speed: float = 150.0) -> void:
-	if is_instance_valid(sparks):
-		sparks.burst(at, color, count, speed)
+func spawn_sparks(at: Vector2, color: Color, count: int, speed: float = 150.0, ground: bool = false) -> void:
+	var layer := ground_sparks if ground else sparks
+	if is_instance_valid(layer):
+		layer.burst(at, color, count, speed)
 
-func spawn_ring(at: Vector2, color: Color, radius: float, lifetime: float = 0.35, width: float = 5.0, fill: bool = false) -> void:
+func spawn_ring(at: Vector2, color: Color, radius: float, lifetime: float = 0.35, width: float = 5.0, fill: bool = false, ground: bool = false) -> void:
 	var ring := EmberfallFxRing.new()
 	ring.position = at
 	ring.color = color
@@ -1174,6 +1180,7 @@ func spawn_ring(at: Vector2, color: Color, radius: float, lifetime: float = 0.35
 	ring.lifetime = lifetime
 	ring.width = width
 	ring.fill = fill
+	ring.ground = ground
 	add_child(ring)
 
 ## Sparks per hit for each ability; the constant ones (aura, pools, orbit)
@@ -1775,7 +1782,7 @@ func _tick_weapon(id: String) -> void:
 			player.play_attack()
 
 ## Hero weapon: aimed at the nearest enemy in range. Grows with its own
-## level plus passives (Fuerza, Celeridad, Amplitud, Velocidad de
+## level plus passives (Fuerza, Enfriamiento, Amplitud, Velocidad de
 ## proyectil, Crítico) and permanent upgrades/equipment. Several shots
 ## (Multiproyectil, weapon level, volley evolution) go out as a quick volley,
 ## each shot re-aimed at the nearest enemy not already doomed by the shots in
@@ -2239,14 +2246,13 @@ func crit_chance() -> float:
 func crit_multiplier() -> float:
 	return 1.5 + passive_level("crit") * 0.2 + _bonus("crit_damage")
 
+## Basic attack: Enfriamiento, like every ability, plus the chests' attack
+## speed bonus, which is only for this.
 func attack_speed_multiplier() -> float:
-	return maxf(0.5, 1.0 - passive_level("haste") * 0.08 - _up("haste") * 0.01 - _bonus("attack_speed"))
-
-func haste_upgrade_multiplier() -> float:
-	return 1.0 - _up("haste") * 0.01
+	return maxf(0.4, cooldown_multiplier() - _bonus("attack_speed"))
 
 func cooldown_multiplier() -> float:
-	return maxf(0.4, 1.0 - passive_level("cooldown") * 0.08 - _up("cooldown") * 0.03 - _eq("cooldown") / 100.0 - _up("haste") * 0.01)
+	return maxf(0.4, 1.0 - passive_level("cooldown") * 0.06 - _up("cooldown") * 0.03 - _eq("cooldown") / 100.0)
 
 func area_multiplier() -> float:
 	return 1.0 + passive_level("area") * 0.10 + _up("area") * 0.05 + _eq("area") / 100.0 + _bonus("area")
@@ -2662,9 +2668,11 @@ func _restore(snapshot: Dictionary) -> void:
 			skills[id] = clampi(int(saved_skills[id]), 1, MAX_ABILITY_LEVEL)
 	passives = {}
 	var saved_passives := RunSnapshot.int_map(w.get("passives"))
-	for id: String in saved_passives:
-		if AbilityCatalog.is_passive(id) and passives.size() < AbilityCatalog.PASSIVE_SLOTS:
-			passives[id] = clampi(int(saved_passives[id]), 1, AbilityCatalog.passive_max_level(id))
+	for saved_id: String in saved_passives:
+		# Celeridad became part of Enfriamiento: an older run keeps its levels.
+		var id := "cooldown" if saved_id == "haste" else saved_id
+		if AbilityCatalog.is_passive(id) and (passives.has(id) or passives.size() < AbilityCatalog.PASSIVE_SLOTS):
+			passives[id] = clampi(passive_level(id) + int(saved_passives[saved_id]), 1, AbilityCatalog.passive_max_level(id))
 	evolved.clear()
 	for id in RunSnapshot.strings(w.get("evolved")):
 		if skills.has(id):

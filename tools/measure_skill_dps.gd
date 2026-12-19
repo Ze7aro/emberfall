@@ -28,7 +28,7 @@ const STAGE_ONE := {"id": &"stage_01", "type": "stage", "index": 1, "name": "MED
 ## pasiva al máximo (es lo que exige el juego para evolucionar). `sources`
 ## suma además el daño de estados que la habilidad aplica (veneno, quemadura).
 const SKILLS := {
-	"daggers": {"passive": "haste"},
+	"daggers": {"passive": "cooldown"},
 	"shard": {"passive": "proj_speed"},
 	"poison_bomb": {"passive": "area", "sources": ["poison"]},
 	"slash": {"passive": "crit"},

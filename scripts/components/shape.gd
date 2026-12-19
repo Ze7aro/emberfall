@@ -99,6 +99,16 @@ static func soft(canvas: CanvasItem, at: Vector2, reach: float, color: Color) ->
 	var half := Vector2(reach, reach)
 	canvas.draw_texture_rect_region(atlas(), Rect2(at - half, half * 2.0), SOFT_REGION, color)
 
+## Tells the engine how far a canvas item draws from its origin. Godot ignores
+## the scale given to draw_mesh() when it works out what is on screen, so
+## anything made of big discs and arcs would vanish (or be cut) as soon as its
+## centre left the view.
+static func set_reach(canvas: CanvasItem, reach: float) -> void:
+	set_bounds(canvas, Rect2(-reach, -reach, reach * 2.0, reach * 2.0))
+
+static func set_bounds(canvas: CanvasItem, area: Rect2) -> void:
+	RenderingServer.canvas_item_set_custom_rect(canvas.get_canvas_item(), true, area)
+
 ## Filled circle.
 static func disc(canvas: CanvasItem, at: Vector2, radius: float, color: Color) -> void:
 	if radius <= 0.0:
