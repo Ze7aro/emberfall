@@ -21,6 +21,7 @@ const IMPACT_TIME := 0.36
 var _impact_age := -1.0
 
 func _ready() -> void:
+	z_index = 2
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 func _physics_process(delta: float) -> void:
@@ -64,7 +65,7 @@ func _draw() -> void:
 		return
 	var progress := clampf(_age / telegraph, 0.0, 1.0)
 	var fire := Color(1.0, 0.32, 0.22) if cataclysm else Color(1.0, 0.55, 0.2)
-	draw_circle(Vector2.ZERO, radius, Color(fire, 0.08 + progress * 0.10))
+	EmberfallShape.disc(self, Vector2.ZERO, radius, Color(fire, 0.08 + progress * 0.10))
 	# Rune marker sprite: same footprint as the damage circle (art fills ~97%).
 	# Slightly see-through so enemies standing on the marker stay readable.
 	var marker_tint := Color(1.0, 0.7, 0.65, 0.8) if cataclysm else Color(1, 1, 1, 0.8)
@@ -72,9 +73,9 @@ func _draw() -> void:
 		_draw_cataclysm_ring(progress)
 		_draw_rock(progress, fire)
 		return
-	draw_circle(Vector2.ZERO, radius * progress, Color(fire, 0.16))
-	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 40, Color(1.0, 0.65, 0.3, 0.2 + progress * 0.2), 7.0)
-	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 40, Color(1.0, 0.65, 0.3, 0.45 + progress * 0.5), 3.0)
+	EmberfallShape.disc(self, Vector2.ZERO, radius * progress, Color(fire, 0.16))
+	EmberfallShape.arc(self, Vector2.ZERO, radius, 0.0, TAU, Color(1.0, 0.65, 0.3, 0.2 + progress * 0.2), 7.0)
+	EmberfallShape.arc(self, Vector2.ZERO, radius, 0.0, TAU, Color(1.0, 0.65, 0.3, 0.45 + progress * 0.5), 3.0)
 	# Eight rune ticks around the edge, turning slowly and closing in.
 	for i in 8:
 		var a := TAU * float(i) / 8.0 + _age * 1.5
@@ -92,7 +93,7 @@ func _draw_cataclysm_ring(progress: float) -> void:
 		# Second rune ring outside, turning the other way.
 		for i in 12:
 			var a := TAU * float(i) / 12.0 - _age * 1.0
-			draw_arc(Vector2.ZERO, radius * 1.08, a, a + 0.28, 6, Color(EmberfallFx.GOLD, 0.25 + 0.5 * progress), 2.0)
+			EmberfallShape.arc(self, Vector2.ZERO, radius * 1.08, a, 0.28, Color(EmberfallFx.GOLD, 0.25 + 0.5 * progress), 2.0)
 
 ## The rock: big trail of fire behind it, dark core with a hot rim (or the
 ## meteor/roca sprite over the same glow and trail).
@@ -109,6 +110,6 @@ func _draw_rock(progress: float, fire: Color) -> void:
 	EmberfallFx.glow(self, rock, size * 2.6, fire, 0.6)
 	if EmberfallVfxArt.draw_frames(self, "meteor/roca", _age, 6.0, rock, Vector2.ONE * size * 2.3):
 		return
-	draw_circle(rock, size, Color("ff7a3d"))
-	draw_circle(rock + Vector2(1, 1), size * 0.7, Color("5a2a1c"))
-	draw_circle(rock - Vector2(1.5, 1.5), size * 0.3, Color("ffd38a"))
+	EmberfallShape.disc(self, rock, size, Color("ff7a3d"))
+	EmberfallShape.disc(self, rock + Vector2(1, 1), size * 0.7, Color("5a2a1c"))
+	EmberfallShape.disc(self, rock - Vector2(1.5, 1.5), size * 0.3, Color("ffd38a"))

@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos"]:
 		_current = test
 		call("_test_" + test)
 	print("")
@@ -749,6 +749,88 @@ func _test_iman_dorado() -> void:
 	world.spawn_pickup(world.player.position + Vector2(500, 0), kinds["MAGNET"])
 	world._collect_pickup(world.pickups.back())
 	_expect(gem.magnetized and not coin.magnetized, "el imán común atrae solo la experiencia")
+	_drop_world(world)
+	_reset_run_state()
+
+## A small drop nobody picked up leaves the world's list when it fades.
+func _test_objeto_vencido() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var kinds: Dictionary = load("res://scripts/components/pickup.gd").get_script_constant_map()["Kind"]
+	world.spawn_pickup(world.player.position + Vector2(900, 0), kinds["POTION"])
+	world.spawn_pickup(world.player.position + Vector2(900, 0), kinds["CHEST"])
+	var potion: Node = world.pickups[0]
+	potion._age = potion.SMALL_DROP_LIFETIME
+	_expect(not potion.tick(world.player, 0.1) and potion.is_queued_for_deletion(), "la poción vence sin recogerse")
+	potion.free() # lo mismo que hace queue_free() al final del cuadro
+	_expect(world.pickups.size() == 1 and is_instance_valid(world.pickups[0]), "el objeto vencido sale de la lista y el cofre queda")
+	_drop_world(world)
+	_reset_run_state()
+
+## El autoguardado escribe en otro hilo: tiene que dejar lo mismo que save(),
+## y un guardado posterior no puede quedar pisado por uno más viejo. Usa sus
+## propios archivos: nunca toca la partida del jugador.
+func _test_autoguardado() -> void:
+	_reset_run_state()
+	var paths := ["user://prueba_guardado.json", "user://prueba_guardado.bak.json", "user://prueba_guardado.tmp.json"]
+	var gold: int = _state.gold
+	_state._save_path = paths[0]
+	_state._backup_path = paths[1]
+	_state._temp_path = paths[2]
+	_state.persistence_enabled = true
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world.spawn_xp(Vector2(300, 0), 7)
+	_state.gold = 111
+	_state.save_in_background()
+	_state.gold = 222 # posterior a la copia: no entra en ese guardado
+	_state._wait_for_background_save()
+	var stored: Dictionary = _state._read_save()
+	_expect(int(stored.get("gold", -1)) == 111, "el autoguardado escribe el estado del momento en que se pidió")
+	_expect(_state.is_valid_run_snapshot(stored.get("active_run")), "el autoguardado incluye la partida en curso")
+	for i in 5:
+		_state.gold = 1000 + i
+		_state.save_in_background()
+	_state.gold = 333
+	_state.save()
+	_expect(_state._background_save == -1 and int(_state._read_save().get("gold", -1)) == 333, "un guardado normal espera al automático y queda último")
+	_expect(not FileAccess.file_exists(paths[2]) and FileAccess.file_exists(paths[1]), "no quedan temporales y hay copia de respaldo")
+	_drop_world(world)
+	_state.persistence_enabled = false
+	_state._save_path = _state.SAVE_PATH
+	_state._backup_path = _state.BACKUP_PATH
+	_state._temp_path = _state.TEMP_PATH
+	_state.gold = gold
+	for path in paths:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_reset_run_state()
+
+## La búsqueda por zonas no puede perderse a ningún enemigo que la búsqueda
+## completa encontraría, tampoco si se movió un poco desde que se armó.
+func _test_enemigos_cercanos() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	seed(5)
+	for i in 120:
+		world._spawn_enemy_at(Vector2(randf_range(-500, 500), randf_range(-500, 500)), i % 5)
+	world._rebuild_projectile_enemy_grid()
+	for enemy in world.enemies:
+		enemy.global_position += Vector2.from_angle(randf() * TAU) * 10.0
+	var missed := 0
+	var found := 0
+	for i in 200:
+		var at := Vector2(randf_range(-500, 500), randf_range(-500, 500))
+		var radius := randf_range(10.0, 120.0)
+		var near: Array = world.enemies_near(at, radius)
+		for enemy in world.enemies:
+			if enemy.global_position.distance_to(at) <= radius:
+				found += 1
+				if enemy not in near:
+					missed += 1
+	_expect(found > 100 and missed == 0, "la búsqueda por zonas encuentra a todos (%d, faltan %d)" % [found, missed])
 	_drop_world(world)
 	_reset_run_state()
 

@@ -42,8 +42,10 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	# All tails, then all cores: blending adds up, so the order doesn't show,
+	# and each group goes out as a single draw call.
+	for i in _pos.size():
+		draw_line(_pos[i] - _vel[i] * 0.049, _pos[i], Color(_colors[i], 1.0 - _age[i] / LIFETIME), 3.5)
 	for i in _pos.size():
 		var k := 1.0 - _age[i] / LIFETIME
-		var tail := _vel[i] * 0.035
-		draw_line(_pos[i] - tail * 1.4, _pos[i], Color(_colors[i], k), 3.5)
-		draw_circle(_pos[i], 2.2, Color(1, 1, 1, k))
+		EmberfallShape.disc(self, _pos[i], 2.2, Color(1, 1, 1, k))

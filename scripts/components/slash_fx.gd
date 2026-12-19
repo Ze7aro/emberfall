@@ -19,6 +19,7 @@ var _age := 0.0
 var _sprite_layer: Node2D
 
 func _ready() -> void:
+	z_index = 2
 	material = EmberfallFx.additive()
 	if evolved:
 		color = EmberfallFx.evolved_color(color)

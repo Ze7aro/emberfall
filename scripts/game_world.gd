@@ -336,6 +336,8 @@ func _ready() -> void:
 	player.setup(self)
 	player.died.connect(_on_player_died)
 	add_child(player)
+	# Built now rather than on the first hit, where it would cause a hitch.
+	EmberfallShape.atlas()
 	sparks = EmberfallSparks.new()
 	add_child(sparks)
 	_setup_lighting()
@@ -419,20 +421,19 @@ func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing":
 		return
 	_rebuild_projectile_enemy_grid()
+	view_rect = (get_viewport().get_canvas_transform().affine_inverse() * get_viewport_rect()).grow(VIEW_MARGIN)
 	elapsed += delta
 	_autosave_clock += delta
 	if _autosave_clock >= RUN_AUTOSAVE_INTERVAL:
 		_autosave_clock = 0.0
-		GameState.save()
+		GameState.save_in_background()
 	if _damage_taken <= CLEAN_RUN_MAX_LOSS:
 		_clean_time = elapsed
 	if not boss_spawned and elapsed >= _boss_time():
 		spawn_boss()
 	_tick_events()
 	for pickup in pickups.duplicate():
-		if not is_instance_valid(pickup):
-			pickups.erase(pickup)
-		elif pickup.tick(player, delta):
+		if is_instance_valid(pickup) and pickup.tick(player, delta):
 			_collect_pickup(pickup)
 	spawn_clock += delta
 	if spawn_clock >= spawn_interval * _stage_spawn_interval_mult():
@@ -444,13 +445,17 @@ func _physics_process(delta: float) -> void:
 	for orb in orbs:
 		if is_instance_valid(orb):
 			orb.tick(player, pickup_radius(), delta)
-	for projectile in projectiles.duplicate():
-		if not is_instance_valid(projectile):
-			projectiles.erase(projectile)
 	update_powers(delta)
 	_tick_empower(delta)
 	_follow_floor(player.global_position)
-	_recycle_far_enemies()
+	_recycle_clock -= delta
+	if _recycle_clock <= 0.0:
+		_recycle_clock = RECYCLE_INTERVAL
+		_recycle_far_enemies()
+
+## Enemies this far are well off screen, so a few checks a second are plenty.
+const RECYCLE_INTERVAL := 0.25
+var _recycle_clock := 0.0
 
 func spawn_boss() -> void:
 	boss_spawned = true
@@ -1125,11 +1130,23 @@ func _spawn_burst_fx(pos: Vector2, radius: float, color: Color) -> void:
 ## tiny procedural burst instead — separate from damage (already applied by
 ## the caller) and separate from the projectile itself (which may keep going
 ## if it pierces).
+## A swarm under an evolved build lands over 100 hits at once; past this many
+## flashes alive, more of them only add cost. Damage numbers and sparks still show.
+const IMPACT_FLASH_CAP := 40
+var _impact_flashes_alive := 0
+
 func _spawn_impact_flash(pos: Vector2, color: Color) -> void:
+	if _impact_flashes_alive >= IMPACT_FLASH_CAP:
+		return
+	_impact_flashes_alive += 1
 	var flash := EmberfallImpactFlash.new()
 	flash.position = pos
 	flash.color = color
+	flash.tree_exiting.connect(_on_impact_flash_gone)
 	add_child(flash)
+
+func _on_impact_flash_gone() -> void:
+	_impact_flashes_alive -= 1
 
 ## A jagged bolt drawn between the two points (Cadena Eléctrica's rain and
 ## the weapons that chain).
@@ -1462,6 +1479,9 @@ func spawn_pickup(at: Vector2, kind: int) -> void:
 	var pickup := EmberfallPickup.new()
 	pickup.position = at
 	pickup.setup(kind)
+	# A freed object can't be erased from a typed array, so leave it on the way
+	# out: a drop that faded used to stay listed and log errors every frame.
+	pickup.tree_exiting.connect(_on_pickup_removed.bind(pickup))
 	add_child(pickup)
 	pickups.append(pickup)
 
@@ -1942,7 +1962,26 @@ func _process(_delta: float) -> void:
 				projectile.queue_free()
 			break
 
+## The visible part of the world plus a margin, refreshed every physics tick.
+## Enemies outside it don't redraw.
+const VIEW_MARGIN := 120.0
+var view_rect := Rect2()
+
+## Enemies move and get pushed after the grid is built, within the same tick.
+const GRID_SLACK := 16.0
+var _grid_tick := -1
+
+## Enemies that may be within `radius` of a point: the caller still checks the
+## exact distance. Much cheaper than walking every enemy, for anything that
+## hit-tests on every frame (moons, skill projectiles).
+func enemies_near(at: Vector2, radius: float) -> Array:
+	if _grid_tick != Engine.get_physics_frames():
+		_rebuild_projectile_enemy_grid()
+	var reach := Vector2.ONE * (radius + GRID_SLACK)
+	return _grid_cells(at - reach, at + reach)
+
 func _rebuild_projectile_enemy_grid() -> void:
+	_grid_tick = Engine.get_physics_frames()
 	_projectile_enemy_grid.clear()
 	for enemy in enemies:
 		if not is_instance_valid(enemy) or enemy.dead:
@@ -1956,14 +1995,19 @@ func _projectile_grid_cell(point: Vector2) -> Vector2i:
 	return Vector2i(floori(point.x / PROJECTILE_GRID_CELL_SIZE), floori(point.y / PROJECTILE_GRID_CELL_SIZE))
 
 func _projectile_candidates(from: Vector2, to: Vector2) -> Array:
-	var result: Array = []
 	var low := Vector2(minf(from.x, to.x), minf(from.y, to.y)) - Vector2.ONE * PROJECTILE_HIT_RADIUS
 	var high := Vector2(maxf(from.x, to.x), maxf(from.y, to.y)) + Vector2.ONE * PROJECTILE_HIT_RADIUS
+	return _grid_cells(low, high)
+
+func _grid_cells(low: Vector2, high: Vector2) -> Array:
+	var result: Array = []
 	var first := _projectile_grid_cell(low)
 	var last := _projectile_grid_cell(high)
 	for x in range(first.x, last.x + 1):
 		for y in range(first.y, last.y + 1):
-			result.append_array(_projectile_enemy_grid.get(Vector2i(x, y), []))
+			var cell := Vector2i(x, y)
+			if _projectile_enemy_grid.has(cell):
+				result.append_array(_projectile_enemy_grid[cell])
 	return result
 
 func _segment_distance_squared(point: Vector2, from: Vector2, to: Vector2) -> float:
@@ -2745,6 +2789,9 @@ func _on_orb_removed(orb: EmberfallXPOrb) -> void:
 		else:
 			add_xp(int(round(orb.value * xp_multiplier())))
 	orbs.erase(orb)
+
+func _on_pickup_removed(pickup: EmberfallPickup) -> void:
+	pickups.erase(pickup)
 
 func _on_projectile_removed(projectile: EmberfallProjectile) -> void:
 	projectiles.erase(projectile)

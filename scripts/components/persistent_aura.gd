@@ -14,6 +14,9 @@ var _embers: Array[Vector3] = [] # x, y (unit disc), phase
 ## Flame sprites (aura/llama/) ride the edge on a normal-blend layer.
 var _sprite_layer: Node2D
 const FLAME_SIZE := Vector2(20.0, 30.0)
+const EDGE_LOOP := TAU / 3.0 # seconds until the two waves of the edge repeat
+const EDGE_FRAMES := 40
+static var _edge_meshes := {} # Vector2(frame, width / radius) -> ArrayMesh
 
 func _init() -> void:
 	material = EmberfallFx.additive()
@@ -55,19 +58,28 @@ func _draw_flames(canvas: CanvasItem) -> void:
 		base = Vector2(round(base.x), round(base.y))
 		EmberfallVfxArt.draw_frames(canvas, "aura/llama", _time + float(i) * 0.37, 8.0, base - Vector2(0.0, FLAME_SIZE.y * 0.42), FLAME_SIZE, tint)
 
+## The wavering edge at this moment for an aura of radius 1. It loops, so its
+## frames are built once instead of rebuilding the outline every frame.
+func _edge_mesh(width: float) -> ArrayMesh:
+	var frame := int(_time * EDGE_FRAMES / EDGE_LOOP) % EDGE_FRAMES
+	var share := exp(snappedf(log(width), 0.1))
+	var key := Vector2(frame, share)
+	if not _edge_meshes.has(key):
+		var time := EDGE_LOOP * float(frame) / float(EDGE_FRAMES)
+		var edge := PackedVector2Array()
+		for i in 48:
+			var a := TAU * float(i) / 48.0
+			edge.append(Vector2.from_angle(a) * (1.0 + 0.05 * sin(a * 7.0 + time * 6.0) + 0.035 * sin(a * 13.0 - time * 9.0)))
+		_edge_meshes[key] = EmberfallShape.band_mesh(edge, share, true)
+	return _edge_meshes[key]
+
 func _draw() -> void:
 	var flicker := 0.85 + 0.15 * sin(_time * 9.0) * sin(_time * 5.3)
 	EmberfallFx.glow(self, Vector2.ZERO, radius * 0.8, _color, 0.20 * flicker)
 	# The edge wavers like fire instead of being a clean circle.
-	var ring := PackedVector2Array()
-	var core := PackedVector2Array()
-	for i in 49:
-		var a := TAU * float(i) / 48.0
-		var wobble := 1.0 + 0.05 * sin(a * 7.0 + _time * 6.0) + 0.035 * sin(a * 13.0 - _time * 9.0)
-		ring.append(Vector2.from_angle(a) * radius * wobble)
-		core.append(Vector2.from_angle(a) * radius * wobble * 0.94)
-	draw_polyline(ring, Color(_color, 0.55 * flicker), 3.5)
-	draw_polyline(core, Color(1.0, 0.9, 0.6, 0.35 * flicker), 1.5)
+	draw_mesh(_edge_mesh(3.5 / radius), null, Transform2D(0.0, Vector2(radius, radius), 0.0, Vector2.ZERO), Color(_color, 0.55 * flicker))
+	var core := radius * 0.94
+	draw_mesh(_edge_mesh(1.5 / core), null, Transform2D(0.0, Vector2(core, core), 0.0, Vector2.ZERO), Color(1.0, 0.9, 0.6, 0.35 * flicker))
 	# Flame tongues licking up from the edge (fallback when there is no sprite).
 	for i in (0 if _sprite_layer else 14):
 		var a := TAU * float(i) / 14.0 + _time * 0.35

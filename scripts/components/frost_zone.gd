@@ -99,13 +99,13 @@ func _draw() -> void:
 	var alpha := _fade_alpha()
 	var r := radius * (0.85 + 0.15 * minf(1.0, _elapsed / FADE_IN))
 	var intensity := 0.82 + 0.18 * sin(_elapsed * 11.0)
-	draw_circle(Vector2.ZERO, r, Color(_color, 0.13 * alpha))
+	EmberfallShape.disc(self, Vector2.ZERO, r, Color(_color, 0.13 * alpha))
 	EmberfallFx.glow(self, Vector2.ZERO, r * 0.78, _color, 0.2 * alpha)
 	# The outer wall churns in broken rings, with a second current turning back.
 	var spin := _elapsed * 2.4
-	draw_arc(Vector2.ZERO, r * 0.98, spin, spin + 4.4, 32, Color(_color, 0.52 * alpha * intensity), 7.0)
-	draw_arc(Vector2.ZERO, r * 0.88, -spin * 0.72, -spin * 0.72 + 4.9, 32, Color(1, 1, 1, 0.7 * alpha), 3.0)
-	draw_arc(Vector2.ZERO, r * 0.58, spin * 0.8, spin * 0.8 + 3.8, 24, Color(_color.lightened(0.25), 0.34 * alpha), 4.0)
+	EmberfallShape.arc(self, Vector2.ZERO, r * 0.98, spin, 4.4, Color(_color, 0.52 * alpha * intensity), 7.0)
+	EmberfallShape.arc(self, Vector2.ZERO, r * 0.88, -spin * 0.72, 4.9, Color(1, 1, 1, 0.7 * alpha), 3.0)
+	EmberfallShape.arc(self, Vector2.ZERO, r * 0.58, spin * 0.8, 3.8, Color(_color.lightened(0.25), 0.34 * alpha), 4.0)
 	# Angled gusts rake inward from the storm wall instead of sitting as a calm circle.
 	for i in 14:
 		var a := spin + TAU * float(i) / 14.0

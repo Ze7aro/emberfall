@@ -9,6 +9,10 @@ var is_crit := false
 var lifetime := 0.6
 var _elapsed := 0.0
 
+func _ready() -> void:
+	# Own layer, over the hits: all the numbers go out in one draw call.
+	z_index = 6
+
 func _process(delta: float) -> void:
 	if GameState.screen != "playing":
 		return
@@ -17,12 +21,12 @@ func _process(delta: float) -> void:
 	if _elapsed >= lifetime:
 		queue_free()
 		return
-	queue_redraw()
+	# Drawn once: only its transparency changes.
+	self_modulate.a = 1.0 - _elapsed / lifetime
 
 func _draw() -> void:
-	var alpha := 1.0 - _elapsed / lifetime
 	var font := ThemeDB.fallback_font
 	var font_size := 18 if is_crit else 13
-	var color := Color(1.0, 0.72, 0.26, alpha) if is_crit else Color(0.94, 0.97, 0.93, alpha)
+	var color := Color(1.0, 0.72, 0.26) if is_crit else Color(0.94, 0.97, 0.93)
 	var text := str(amount) + ("!" if is_crit else "")
 	draw_string(font, Vector2(-14, 0), text, HORIZONTAL_ALIGNMENT_CENTER, 28, font_size, color)

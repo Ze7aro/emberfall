@@ -95,9 +95,9 @@ func _draw() -> void:
 	draw_colored_polygon(outline, body)
 	outline.append(outline[0])
 	draw_polyline(outline, Color("2b4f57"), 1.2)
-	draw_circle(Vector2(-2.6, bob - 2.0), 1.6, eye)
-	draw_circle(Vector2(2.6, bob - 2.0), 1.6, eye)
-	draw_circle(Vector2(-2.6, bob - 2.4), 0.6, Color.WHITE)
-	draw_circle(Vector2(2.6, bob - 2.4), 0.6, Color.WHITE)
+	EmberfallShape.disc(self, Vector2(-2.6, bob - 2.0), 1.6, eye)
+	EmberfallShape.disc(self, Vector2(2.6, bob - 2.0), 1.6, eye)
+	EmberfallShape.disc(self, Vector2(-2.6, bob - 2.4), 0.6, Color.WHITE)
+	EmberfallShape.disc(self, Vector2(2.6, bob - 2.4), 0.6, Color.WHITE)
 	if _shot_flash > 0.0:
 		draw_rect(Rect2(Vector2(-2.0, bob - 14.0), Vector2(4.0, 4.0)), Color(1, 1, 1, _shot_flash))

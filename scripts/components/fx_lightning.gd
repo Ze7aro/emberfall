@@ -21,6 +21,7 @@ var _sprite_layer: Node2D
 
 func _init() -> void:
 	material = EmberfallFx.additive()
+	z_index = 5
 
 func _ready() -> void:
 	_build()
@@ -63,9 +64,9 @@ func _build() -> void:
 func _draw() -> void:
 	var alpha := 1.0 - _age / LIFETIME
 	var g := EmberfallFx.glow_strength()
-	draw_polyline(_points, Color(color, 0.22 * alpha * g), 18.0 * thick)
-	draw_polyline(_points, Color(color, 0.9 * alpha), 6.0 * thick)
-	draw_polyline(_points, Color(1, 1, 1, alpha), 2.4 * thick)
+	EmberfallShape.strip(self, _points, Color(color, 0.22 * alpha * g), 18.0 * thick)
+	EmberfallShape.strip(self, _points, Color(color, 0.9 * alpha), 6.0 * thick)
+	EmberfallShape.strip(self, _points, Color(1, 1, 1, alpha), 2.4 * thick)
 	# A short fork off the middle of the bolt.
 	if _points.size() >= 4:
 		var mid := _points[_points.size() >> 1]

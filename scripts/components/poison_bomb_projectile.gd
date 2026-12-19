@@ -19,6 +19,7 @@ var _elapsed := 0.0
 var _color := Color("8ee05a")
 
 func _ready() -> void:
+	z_index = 2
 	_color = AbilityCatalog.color("poison_bomb")
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
@@ -43,7 +44,7 @@ func _draw() -> void:
 	var lift := sin(PI * progress)
 	# Shadow on the ground track, smaller while the flask is at its peak.
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.4))
-	draw_circle(Vector2.ZERO, 11.0 * (1.0 - 0.3 * lift), Color(0, 0, 0, 0.3))
+	EmberfallShape.disc(self, Vector2.ZERO, 11.0 * (1.0 - 0.3 * lift), Color(0, 0, 0, 0.3))
 	# Sprite flask (poison/frasco/): its frames already tumble, so no rotation here.
 	if EmberfallVfxArt.has("poison/frasco"):
 		draw_set_transform(Vector2(0, -ARC_HEIGHT * lift), 0.0, Vector2.ONE)

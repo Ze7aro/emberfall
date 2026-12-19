@@ -9,6 +9,10 @@ class_name EmberfallPoisonPool
 const FADE_IN := 0.18
 const FADE_OUT := 0.4
 const EDGE_POINTS := 28
+## The edge wobbles in a loop of TAU seconds: its frames are built once and
+## shared by every pool instead of rebuilding the outline each frame.
+const EDGE_FRAMES := 48
+static var _edge_meshes := {} # Vector2(frame, width / radius; 0 = filled) -> ArrayMesh
 
 var radius := 55.0
 var lifetime := 4.0
@@ -23,6 +27,10 @@ var stack_cap := 1
 var game_ref: Node
 ## Plaga Abisal: the pool slowly drifts toward the nearest enemy.
 var chase_speed := 0.0
+## It is slow: looking for the nearest enemy a few times a second is enough.
+const PREY_INTERVAL := 0.2
+var _prey_clock := 0.0
+var _prey: EmberfallEnemy
 var _elapsed := 0.0
 var _tick_clock := 0.0
 var _color := Color("8ee05a")
@@ -89,9 +97,12 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 	if chase_speed > 0.0 and is_instance_valid(game_ref):
-		var prey: EmberfallEnemy = game_ref.nearest_from(game_ref.enemies, global_position, 400.0)
-		if prey:
-			global_position = global_position.move_toward(prey.global_position, chase_speed * delta)
+		_prey_clock -= delta
+		if _prey_clock <= 0.0 or not is_instance_valid(_prey) or _prey.dead:
+			_prey_clock = PREY_INTERVAL
+			_prey = game_ref.nearest_from(game_ref.enemies, global_position, 400.0)
+		if _prey:
+			global_position = global_position.move_toward(_prey.global_position, chase_speed * delta)
 	_tick_clock -= delta
 	if _tick_clock <= 0.0:
 		_tick_clock = 0.5
@@ -111,20 +122,29 @@ func _apply_tick() -> void:
 		if is_instance_valid(enemy) and not enemy.dead:
 			enemy.apply_poison(poison_duration, tick_damage, stack_cap)
 
+## Outline at this moment for a pool of radius 1; `width` 0 = its filled area.
+func _edge_mesh(width: float) -> ArrayMesh:
+	var frame := int(_elapsed * EDGE_FRAMES / TAU) % EDGE_FRAMES
+	var share := exp(snappedf(log(width), 0.1)) if width > 0.0 else 0.0
+	var key := Vector2(frame, share)
+	if not _edge_meshes.has(key):
+		var time := TAU * float(frame) / float(EDGE_FRAMES)
+		var edge := PackedVector2Array()
+		for i in EDGE_POINTS:
+			var a := TAU * float(i) / float(EDGE_POINTS)
+			edge.append(Vector2.from_angle(a) * (1.0 + 0.05 * sin(a * 3.0 + time * 2.0) + 0.03 * sin(a * 5.0 - time * 3.0)))
+		_edge_meshes[key] = EmberfallShape.band_mesh(edge, share, true) if share > 0.0 else EmberfallShape.fill_mesh(edge)
+	return _edge_meshes[key]
+
 func _draw() -> void:
 	var grow := minf(1.0, _elapsed / FADE_IN)
 	var alpha := grow * clampf((lifetime - _elapsed) / FADE_OUT, 0.0, 1.0)
 	var r := radius * (0.6 + 0.4 * grow)
-	var edge := PackedVector2Array()
-	for i in EDGE_POINTS:
-		var a := TAU * float(i) / float(EDGE_POINTS)
-		var wobble := 1.0 + 0.05 * sin(a * 3.0 + _elapsed * 2.0) + 0.03 * sin(a * 5.0 - _elapsed * 3.0)
-		edge.append(Vector2.from_angle(a) * r * wobble)
-	draw_colored_polygon(edge, Color(_color, 0.20 * alpha))
+	var place := Transform2D(0.0, Vector2(r, r), 0.0, Vector2.ZERO)
+	draw_mesh(_edge_mesh(0.0), null, place, Color(_color, 0.20 * alpha))
 	EmberfallFx.glow(self, Vector2.ZERO, r * 0.7, _color, 0.22 * alpha)
-	edge.append(edge[0])
-	draw_polyline(edge, Color(_color, 0.3 * alpha), 6.0)
-	draw_polyline(edge, Color(_color.lightened(0.25), 0.75 * alpha), 2.5)
+	draw_mesh(_edge_mesh(6.0 / r), null, place, Color(_color, 0.3 * alpha))
+	draw_mesh(_edge_mesh(2.5 / r), null, place, Color(_color.lightened(0.25), 0.75 * alpha))
 	# Bubbles: grow for most of their cycle, then pop as a thin ring.
 	if _sprite_layer:
 		return

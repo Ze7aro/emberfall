@@ -54,6 +54,8 @@ const EVOLVED_TINT := Color(1.0, 0.88, 0.62)
 var _sprite_layer: Node2D
 
 func _ready() -> void:
+	# Trails and halos on one layer, sprites on the next: each batches.
+	z_index = 2
 	# The axe is a solid sprite; additive blending would wash it out.
 	if not (style == Style.AXE and not EmberfallVfxArt.frames("hacha").is_empty()):
 		material = EmberfallFx.additive()
@@ -65,6 +67,7 @@ func _ready() -> void:
 	var folder: String = SPRITE_FOLDERS.get(style, "")
 	if folder != "" and EmberfallVfxArt.has(folder):
 		_sprite_layer = EmberfallVfxArt.sprite_layer(self, _draw_sprite)
+		_sprite_layer.z_index = 1
 
 func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing":
@@ -137,7 +140,7 @@ func _check_hits() -> void:
 	if not is_instance_valid(game_ref):
 		return
 	var effective_rehit_interval: float = rehit_interval * game_ref.haste_upgrade_multiplier()
-	for enemy in game_ref.enemies:
+	for enemy in game_ref.enemies_near(global_position, hit_radius + 18.0):
 		if not is_instance_valid(enemy) or enemy.dead:
 			continue
 		if global_position.distance_to(enemy.global_position) > hit_radius + 18.0:
@@ -180,8 +183,8 @@ func _draw() -> void:
 			# Motion blur: two faint arcs trailing each blade.
 			for i in 2:
 				var a := spin + PI * i
-				draw_arc(Vector2.ZERO, 15.0, a - 1.6, a, 10, Color(color, 0.35), 7.0)
-				draw_arc(Vector2.ZERO, 17.0, a - 0.8, a, 6, Color(1, 1, 1, 0.35), 2.0)
+				EmberfallShape.arc(self, Vector2.ZERO, 15.0, a - 1.6, 1.6, Color(color, 0.35), 7.0)
+				EmberfallShape.arc(self, Vector2.ZERO, 17.0, a - 0.8, 0.8, Color(1, 1, 1, 0.35), 2.0)
 			if not axe_frames.is_empty():
 				# Sprite spun in code (smooth) rather than stepping through the
 				# 4 drawn angles; evolutions get the gold tint.
@@ -204,7 +207,7 @@ func _draw() -> void:
 				draw_line(dir * 15.0 + side * 10.0, dir * 20.0, Color.WHITE, 2.0)
 				draw_line(dir * 20.0, dir * 15.0 - side * 7.0, Color.WHITE, 2.0)
 			draw_line(Vector2.RIGHT.rotated(spin) * 6.0, Vector2.RIGHT.rotated(spin + PI) * 6.0, Color("cfc6dc"), 3.0)
-			draw_circle(Vector2.ZERO, 3.5, Color("3b2457"))
+			EmberfallShape.disc(self, Vector2.ZERO, 3.5, Color("3b2457"))
 		Style.SHARD:
 			# Prisma Infinito: the crystal cycles through the rainbow.
 			var tint := Color.from_hsv(fposmod(_age * 0.9 + _hue_seed, 1.0), 0.45, 1.0) if evolved else color
@@ -225,8 +228,8 @@ func _draw() -> void:
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * (visual_scale * FX_SCALE))
 			EmberfallFx.glow(self, Vector2.ZERO, 12.0, color, 0.5)
 			if not _sprite_layer:
-				draw_circle(Vector2.ZERO, 4.5, color)
-				draw_circle(Vector2.ZERO, 2.4, Color.WHITE)
+				EmberfallShape.disc(self, Vector2.ZERO, 4.5, color)
+				EmberfallShape.disc(self, Vector2.ZERO, 2.4, Color.WHITE)
 
 ## Sprite bodies on the normal-blend layer. Sizes match the drawn fallbacks.
 func _draw_sprite(canvas: CanvasItem) -> void:
@@ -253,6 +256,6 @@ func _draw_shard(at: Vector2, tint: Color, scale_factor: float, with_core: bool)
 	var s := scale_factor * (visual_scale * FX_SCALE)
 	var r := Vector2.RIGHT.rotated(_age * 9.0)
 	var o := r.orthogonal()
-	draw_colored_polygon(PackedVector2Array([at + r * 12.0 * s, at + o * 6.0 * s, at - r * 12.0 * s, at - o * 6.0 * s]), tint)
+	EmberfallShape.rhombus(self, at, r * 12.0 * s, o * 6.0 * s, tint)
 	if with_core:
 		draw_colored_polygon(PackedVector2Array([at + r * 6.0 * s, at + o * 2.5 * s, at - r * 2.0 * s, at - o * 2.5 * s]), Color(1, 1, 1, 0.95))

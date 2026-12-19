@@ -114,9 +114,7 @@ func _draw() -> void:
 	# Both orbits, each with runes drifting the way its moons turn.
 	for layer in 2:
 		var layer_scale := radius_scale * (OUTER_SCALE if layer == 1 else 1.0)
-		var orbit := EmberfallFx.ellipse(Vector2.ZERO, RADIUS_X * layer_scale, RADIUS_Y * layer_scale, 64 if layer == 1 else 48)
-		orbit.append(orbit[0])
-		draw_polyline(orbit, Color(0.55, 0.9, 1.0, 0.30 if layer == 0 else 0.22), 2.0)
+		EmberfallShape.arc(self, Vector2.ZERO, RADIUS_X * layer_scale, 0.0, TAU, Color(0.55, 0.9, 1.0, 0.30 if layer == 0 else 0.22), 2.0, RADIUS_Y / RADIUS_X)
 		var drift := _orbit_time * 0.5 * (-OUTER_SPEED if layer == 1 else 1.0)
 		for i in 8:
 			var a := drift + TAU * float(i) / 8.0
@@ -135,7 +133,7 @@ func _check_hits(moon: EmberfallOrbitalMoon, moon_index: int) -> void:
 		return
 	var hit_cooldown: float = HIT_COOLDOWN * game_ref.haste_upgrade_multiplier()
 	var meta_key := "orbital_moon_hit_%d" % moon_index
-	for enemy in game_ref.enemies:
+	for enemy in game_ref.enemies_near(moon.global_position, HIT_DISTANCE):
 		if not is_instance_valid(enemy) or enemy.dead:
 			continue
 		if moon.global_position.distance_to(enemy.global_position) > HIT_DISTANCE:

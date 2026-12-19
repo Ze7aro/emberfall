@@ -18,6 +18,7 @@ var _use_sprite := false
 ## Built in _init (not _ready) so setup() can configure the sprite right
 ## after `.new()`, before this node ever enters the tree.
 func _init() -> void:
+	z_index = 2
 	_sprite = AnimatedSprite2D.new()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
@@ -50,8 +51,14 @@ func setup(target: Vector2, amount: int, shot_color: Color = Color(0.2, 0.95, 0.
 		_sprite.play("fly")
 		_sprite.visible = true
 
+## Shared by every shot of the same weapon: nothing edits them afterwards.
+static var _frames_cache := {}
+
 func _build_frames(folder: String, frame_names: PackedStringArray) -> SpriteFrames:
 	var names := frame_names if frame_names.size() > 0 else DEFAULT_FRAME_NAMES
+	var key := "%s/%s" % [folder, ",".join(names)]
+	if _frames_cache.has(key):
+		return _frames_cache[key]
 	var frames := SpriteFrames.new()
 	frames.remove_animation("default")
 	frames.add_animation("fly")
@@ -60,6 +67,7 @@ func _build_frames(folder: String, frame_names: PackedStringArray) -> SpriteFram
 	var base := "%s/%s" % [SPRITE_DIR, folder]
 	for frame_name in names:
 		frames.add_frame("fly", load("%s/%s" % [base, frame_name]))
+	_frames_cache[key] = frames
 	return frames
 
 func _physics_process(delta: float) -> void:
@@ -75,5 +83,5 @@ func _draw() -> void:
 	EmberfallFx.glow(self, Vector2.ZERO, 18.0, color, 0.3)
 	if _use_sprite:
 		return
-	draw_circle(Vector2.ZERO, 10, color)
-	draw_circle(Vector2.ZERO, 4, Color.WHITE)
+	EmberfallShape.disc(self, Vector2.ZERO, 10, color)
+	EmberfallShape.disc(self, Vector2.ZERO, 4, Color.WHITE)

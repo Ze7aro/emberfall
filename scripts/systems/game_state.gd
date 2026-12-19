@@ -1580,10 +1580,49 @@ func save() -> void:
 	if not persistence_enabled:
 		_save_dirty = false
 		return
-	var data := _read_save()
-	data.merge(save_payload(), true)
-	_write_save(data)
+	_wait_for_background_save()
+	_store_payload(save_payload())
 	_save_dirty = false
+
+func _store_payload(payload: Dictionary) -> void:
+	var data := _read_save()
+	data.merge(payload, true)
+	_write_save(data)
+
+## Same as save(), but the slow part (reading, verifying and writing the file:
+## a visible hitch with a full map) runs on another thread. For the periodic
+## autosave only: everything else, like leaving the app, must know the file is
+## written before going on. save() and load_save() wait for a write still in
+## progress, so two never overlap and the newest always lands last.
+var _background_save := -1
+
+func save_in_background() -> void:
+	if _save_batch_depth > 0:
+		_save_dirty = true
+		return
+	_refresh_run_snapshot()
+	if not persistence_enabled:
+		_save_dirty = false
+		return
+	_wait_for_background_save()
+	# The thread gets its own copy. The run snapshot is already one: it is
+	# built fresh every time and never edited.
+	var run = active_run if not active_run.is_empty() else null
+	var payload := save_payload()
+	payload.erase("active_run")
+	payload = payload.duplicate(true)
+	payload["active_run"] = run
+	_background_save = WorkerThreadPool.add_task(_store_payload.bind(payload), false, "Emberfall autosave")
+	_save_dirty = false
+
+func _wait_for_background_save() -> void:
+	if _background_save == -1:
+		return
+	WorkerThreadPool.wait_for_task_completion(_background_save)
+	_background_save = -1
+
+func _exit_tree() -> void:
+	_wait_for_background_save()
 
 ## A live run refreshes its snapshot right before every write; a run that
 ## already ended returns {} and leaves active_run as end_run() set it.
@@ -1658,6 +1697,7 @@ func _migrate_save(data: Dictionary) -> Dictionary:
 	return data
 
 func load_save() -> void:
+	_wait_for_background_save()
 	load_data(_migrate_save(_read_save()))
 
 ## Applies a save dictionary (already migrated). Split from load_save() so
@@ -1816,18 +1856,22 @@ func load_data(data: Dictionary) -> void:
 
 const BACKUP_PATH := "user://emberfall_save.bak.json"
 const TEMP_PATH := "user://emberfall_save.tmp.json"
+# Only the automated tests point these somewhere else.
+var _save_path := SAVE_PATH
+var _backup_path := BACKUP_PATH
+var _temp_path := TEMP_PATH
 
 ## Falls back to the backup whenever the main save comes back empty —
 ## whether that's because it's missing, unreadable, or corrupt JSON. A
 ## genuinely fresh install (no backup either) just returns the empty dict.
 func _read_save() -> Dictionary:
-	var data := _read_save_file(SAVE_PATH)
+	var data := _read_save_file(_save_path)
 	if not data.is_empty():
 		return data
-	if not FileAccess.file_exists(BACKUP_PATH):
+	if not FileAccess.file_exists(_backup_path):
 		return data
 	push_warning("Emberfall: save principal ilegible o ausente, usando backup")
-	return _read_save_file(BACKUP_PATH)
+	return _read_save_file(_backup_path)
 
 func _read_save_file(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
@@ -1843,20 +1887,20 @@ func _read_save_file(path: String) -> Dictionary:
 ## until the new data is confirmed to round-trip through the JSON parser,
 ## and never promotes a corrupt main save into the backup slot.
 func _write_save(data: Dictionary) -> void:
-	var temp_file := FileAccess.open(TEMP_PATH, FileAccess.WRITE)
+	var temp_file := FileAccess.open(_temp_path, FileAccess.WRITE)
 	if temp_file == null:
 		push_error("Emberfall: no se pudo escribir el guardado temporal (error %d)" % FileAccess.get_open_error())
 		return
 	temp_file.store_string(JSON.stringify(data))
 	temp_file.close()
-	if _read_save_file(TEMP_PATH).is_empty():
+	if _read_save_file(_temp_path).is_empty():
 		push_error("Emberfall: el guardado temporal no se pudo verificar, se descarta")
-		DirAccess.remove_absolute(TEMP_PATH)
+		DirAccess.remove_absolute(_temp_path)
 		return
-	if not _read_save_file(SAVE_PATH).is_empty():
-		if FileAccess.file_exists(BACKUP_PATH):
-			DirAccess.remove_absolute(BACKUP_PATH)
-		DirAccess.copy_absolute(SAVE_PATH, BACKUP_PATH)
-	if FileAccess.file_exists(SAVE_PATH):
-		DirAccess.remove_absolute(SAVE_PATH)
-	DirAccess.rename_absolute(TEMP_PATH, SAVE_PATH)
+	if not _read_save_file(_save_path).is_empty():
+		if FileAccess.file_exists(_backup_path):
+			DirAccess.remove_absolute(_backup_path)
+		DirAccess.copy_absolute(_save_path, _backup_path)
+	if FileAccess.file_exists(_save_path):
+		DirAccess.remove_absolute(_save_path)
+	DirAccess.rename_absolute(_temp_path, _save_path)

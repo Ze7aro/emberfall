@@ -16,6 +16,9 @@ const MAGNET_ACCELERATION := 1100.0
 const MAGNET_MAX_SPEED := 2600.0
 var _magnet_speed := MAGNET_START_SPEED
 
+func _init() -> void:
+	z_index = -1 # On the ground, under the enemies.
+
 func setup(amount: int, gold: bool = false, gem_tier: int = 0) -> void:
 	value = amount
 	is_gold = gold

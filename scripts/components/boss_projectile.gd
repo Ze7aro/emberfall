@@ -15,6 +15,9 @@ var target: Node2D
 var rune := false
 var _age := 0.0
 
+func _init() -> void:
+	z_index = 7 # Never hidden under the player's own effects.
+
 func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing":
 		return
@@ -35,8 +38,8 @@ func _draw() -> void:
 	if rune:
 		draw_line(Vector2.ZERO, -direction * 26.0, Color(0.55, 0.3, 1.0, 0.45), 8.0)
 		var r := Vector2.RIGHT.rotated(_age * 6.0)
-		draw_colored_polygon(PackedVector2Array([r * 11.0, r.orthogonal() * 8.0, -r * 11.0, -r.orthogonal() * 8.0]), Color(0.55, 0.3, 1.0))
-		draw_circle(Vector2.ZERO, 4.0, Color("2de1d0"))
+		EmberfallShape.rhombus(self, Vector2.ZERO, r * 11.0, r.orthogonal() * 8.0, Color(0.55, 0.3, 1.0))
+		EmberfallShape.disc(self, Vector2.ZERO, 4.0, Color("2de1d0"))
 		return
-	draw_circle(Vector2.ZERO, 10, Color(0.85, 0.22, 0.2))
-	draw_circle(Vector2.ZERO, 4, Color(1.0, 0.7, 0.3))
+	EmberfallShape.disc(self, Vector2.ZERO, 10, Color(0.85, 0.22, 0.2))
+	EmberfallShape.disc(self, Vector2.ZERO, 4, Color(1.0, 0.7, 0.3))

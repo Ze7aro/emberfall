@@ -323,7 +323,7 @@ func _draw() -> void:
 	var pose := _pose_index()
 	var texture: Texture2D = _poses[pose] if pose < _poses.size() else null
 	draw_set_transform(Vector2(0, SPRITE_SIZE * 0.36), 0.0, Vector2(1.0, 0.3))
-	draw_circle(Vector2.ZERO, SPRITE_SIZE * 0.32, Color(0, 0, 0, 0.3))
+	EmberfallShape.disc(self, Vector2.ZERO, SPRITE_SIZE * 0.32, Color(0, 0, 0, 0.3))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if texture:
 		var facing := 0 if pose == 0 else int(_facing[pose - 1])
@@ -359,9 +359,9 @@ func _draw_telegraph() -> void:
 			draw_line(Vector2.ZERO, end, Color(WARN_COLOR, alpha * 0.5), 40.0)
 			draw_line(Vector2.ZERO, end * progress, Color(WARN_COLOR, alpha), 40.0)
 		Pattern.SLAM:
-			draw_circle(Vector2.ZERO, SLAM_RADIUS, Color(1.0, 0.5, 0.1, 0.10))
-			draw_circle(Vector2.ZERO, SLAM_RADIUS * progress, Color(1.0, 0.5, 0.1, 0.18))
-			draw_arc(Vector2.ZERO, SLAM_RADIUS, 0.0, TAU, 40, Color(0.95, 0.63, 0.22, alpha), 3.0)
+			EmberfallShape.disc(self, Vector2.ZERO, SLAM_RADIUS, Color(1.0, 0.5, 0.1, 0.10))
+			EmberfallShape.disc(self, Vector2.ZERO, SLAM_RADIUS * progress, Color(1.0, 0.5, 0.1, 0.18))
+			EmberfallShape.arc(self, Vector2.ZERO, SLAM_RADIUS, 0.0, TAU, Color(0.95, 0.63, 0.22, alpha), 3.0)
 		Pattern.SWEEP:
 			_draw_sector(SWEEP_RADIUS, SWEEP_HALF_ANGLE, Color(0.55, 0.3, 1.0, 0.10), Color(0.55, 0.3, 1.0, alpha))
 			_draw_sector(SWEEP_RADIUS * progress, SWEEP_HALF_ANGLE, Color(0.55, 0.3, 1.0, 0.16), Color(0, 0, 0, 0))

@@ -81,8 +81,8 @@ func _draw() -> void:
 	var glow: Color = GLOW.get(kind, Color.WHITE)
 	var size := 44.0 if is_chest() else 30.0
 	var pulse := 0.5 + 0.5 * sin(_age * 5.0)
-	draw_circle(Vector2(0, size * 0.42), size * 0.45, Color(0, 0, 0, 0.25))
-	draw_circle(Vector2(0, bob), size * 0.62, Color(glow, 0.12 + 0.10 * pulse))
+	EmberfallShape.disc(self, Vector2(0, size * 0.42), size * 0.45, Color(0, 0, 0, 0.25))
+	EmberfallShape.disc(self, Vector2(0, bob), size * 0.62, Color(glow, 0.12 + 0.10 * pulse))
 	if kind == Kind.GOLD_MAGNET:
 		_draw_gold_shine(Vector2(0, bob), size, pulse)
 	# Small drops blink in their last 5 s so the player knows they're leaving.
@@ -111,16 +111,16 @@ func _draw() -> void:
 			draw_rect(Rect2(c + Vector2(6, -13), Vector2(6, 4)), Color("e9e4f0"))
 		Kind.BOMB:
 			var c := Vector2(0, bob + 2)
-			draw_circle(c, 10.0, Color("2a2238"))
-			draw_circle(c + Vector2(-3, -3), 3.0, Color("5a4f6e"))
+			EmberfallShape.disc(self, c, 10.0, Color("2a2238"))
+			EmberfallShape.disc(self, c + Vector2(-3, -3), 3.0, Color("5a4f6e"))
 			draw_line(c + Vector2(5, -8), c + Vector2(9, -14), Color("c8a46a"), 2.0)
-			draw_circle(c + Vector2(9, -15), 2.5 + pulse * 1.5, Color("ffd36a"))
+			EmberfallShape.disc(self, c + Vector2(9, -15), 2.5 + pulse * 1.5, Color("ffd36a"))
 
 ## Golden halo with rays turning slowly, so it stands apart from the XP magnet.
 func _draw_gold_shine(center: Vector2, size: float, pulse: float) -> void:
 	var gold: Color = GLOW[Kind.GOLD_MAGNET]
-	draw_circle(center, size * (0.85 + 0.12 * pulse), Color(gold, 0.14))
-	draw_circle(center, size * 0.6, Color(gold, 0.18 + 0.12 * pulse))
+	EmberfallShape.disc(self, center, size * (0.85 + 0.12 * pulse), Color(gold, 0.14))
+	EmberfallShape.disc(self, center, size * 0.6, Color(gold, 0.18 + 0.12 * pulse))
 	for i in 8:
 		var dir := Vector2.from_angle(TAU * float(i) / 8.0 + _age * 0.7)
 		var reach := size * (1.05 if i % 2 == 0 else 0.85) + 4.0 * pulse

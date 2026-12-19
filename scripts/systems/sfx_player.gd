@@ -14,6 +14,10 @@ var _pool: Array[AudioStreamPlayer] = []
 var _next_pool_index := 0
 var _stream_cache: Dictionary = {}
 var _enemy_hit_toggle := 0
+## The same impact again within this time is inaudible on top of the first
+## (a swarm can land over 100 hits in one frame) but still costs a voice.
+const REPEAT_GAP_MS := 40
+var _last_played := {} # path -> msec
 
 var _poison_loop_player: AudioStreamPlayer
 var _poison_loop_refcount := 0
@@ -43,6 +47,8 @@ func _load(rel_path: String) -> AudioStream:
 func play(rel_path: String, pitch_variation: bool = true, bus: String = "SFX") -> void:
 	if not GameState.effects_enabled:
 		return
+	if pitch_variation and _is_repeat(rel_path):
+		return
 	var player := _pool[_next_pool_index]
 	_next_pool_index = (_next_pool_index + 1) % _pool.size()
 	player.bus = bus
@@ -50,12 +56,21 @@ func play(rel_path: String, pitch_variation: bool = true, bus: String = "SFX") -
 	player.pitch_scale = randf_range(IMPACT_PITCH_RANGE.x, IMPACT_PITCH_RANGE.y) if pitch_variation else 1.0
 	player.play()
 
+func _is_repeat(key: String) -> bool:
+	var now := Time.get_ticks_msec()
+	if now - int(_last_played.get(key, -REPEAT_GAP_MS)) < REPEAT_GAP_MS:
+		return true
+	_last_played[key] = now
+	return false
+
 func play_ui(rel_path: String) -> void:
 	play(rel_path, false, "UI")
 
 ## Alternates enemy_hit_01/02 instead of picking either at random, per the
 ## pack's README.
 func play_enemy_hit() -> void:
+	if not GameState.effects_enabled or _is_repeat("enemy_hit"):
+		return
 	_enemy_hit_toggle = 1 - _enemy_hit_toggle
 	play("combat/enemy_hit_%02d.wav" % (_enemy_hit_toggle + 1))
 

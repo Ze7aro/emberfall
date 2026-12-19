@@ -32,11 +32,11 @@ func _physics_process(delta: float) -> void:
 func _draw() -> void:
 	if not _exploded:
 		var progress := clampf(_age / delay, 0.0, 1.0)
-		draw_circle(Vector2.ZERO, radius, Color(color, 0.08))
-		draw_circle(Vector2.ZERO, radius * progress, Color(color, 0.22))
-		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 40, Color(color, 0.85), 2.5)
-		draw_arc(Vector2.ZERO, radius * 0.62, _age * 2.0, _age * 2.0 + TAU * 0.75, 24, Color(color, 0.6), 2.0)
+		EmberfallShape.disc(self, Vector2.ZERO, radius, Color(color, 0.08))
+		EmberfallShape.disc(self, Vector2.ZERO, radius * progress, Color(color, 0.22))
+		EmberfallShape.arc(self, Vector2.ZERO, radius, 0.0, TAU, Color(color, 0.85), 2.5)
+		EmberfallShape.arc(self, Vector2.ZERO, radius * 0.62, _age * 2.0, TAU * 0.75, Color(color, 0.6), 2.0)
 		return
 	var t := clampf((_age - delay) / BLAST_TIME, 0.0, 1.0)
-	draw_circle(Vector2.ZERO, radius * (0.8 + 0.3 * t), Color(1.0, 0.95, 0.85, 0.6 * (1.0 - t)))
-	draw_arc(Vector2.ZERO, radius * (0.9 + 0.4 * t), 0.0, TAU, 40, Color(color, 1.0 - t), 4.0)
+	EmberfallShape.disc(self, Vector2.ZERO, radius * (0.8 + 0.3 * t), Color(1.0, 0.95, 0.85, 0.6 * (1.0 - t)))
+	EmberfallShape.arc(self, Vector2.ZERO, radius * (0.9 + 0.4 * t), 0.0, TAU, Color(color, 1.0 - t), 4.0)

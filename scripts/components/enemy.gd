@@ -65,6 +65,7 @@ func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype:
 	is_boss = boss
 	archetype = new_archetype
 	_add_feet_collision()
+	_add_layers()
 	if is_boss:
 		hp = int(600.0 * difficulty)
 		move_speed = 52.0
@@ -240,15 +241,57 @@ func _physics_process(delta: float) -> void:
 		position += _knockback * delta
 		_knockback = _knockback.move_toward(Vector2.ZERO, 900.0 * delta)
 	var draw_state := _visual_state()
-	if draw_state != _last_draw_state:
-		_last_draw_state = draw_state
-		queue_redraw()
+	var overlay_state := _overlay_state()
+	if (draw_state != _last_draw_state or overlay_state != _last_overlay_state) and _in_view():
+		if draw_state != _last_draw_state:
+			_last_draw_state = draw_state
+			queue_redraw()
+		if overlay_state != _last_overlay_state:
+			_last_overlay_state = overlay_state
+			_overlay.queue_redraw()
 
-func _visual_state() -> String:
-	var moving := velocity.length() > 5.0
-	var frame := int((Time.get_ticks_msec() / 1000.0 + _walk_phase) * WALK_FPS) % WALK_CYCLE.size() if moving else 0
-	var facing := -1 if velocity.x < -5.0 else (1 if velocity.x > 5.0 else 0)
-	return "%d:%d:%d:%d:%d:%d:%d:%d" % [hp, frame, facing, int(freeze_timer > 0.0), int(burn_timer > 0.0), int(poison_timer > 0.0), int(shock_timer > 0.0), int(round(hit_flash * 8.0))]
+## Shadows go under every enemy and health bars over them, each on its own
+## layer: besides reading better in a swarm, the engine can then draw all the
+## shadows (or all the bars) in one go. Bosses draw their own.
+var _overlay: Node2D
+var _last_overlay_state := -1
+func _add_layers() -> void:
+	if is_boss:
+		return
+	var shadow := EmberfallVfxArt.sprite_layer(self, _draw_shadow)
+	shadow.filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	shadow.z_index = -2
+	_overlay = EmberfallVfxArt.sprite_layer(self, _draw_overlay)
+	_overlay.filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_overlay.z_index = 1
+
+## Everything _draw() depends on, packed in one number: it only redraws when
+## this changes.
+func _visual_state() -> int:
+	var state := 0
+	if velocity.length_squared() > 25.0:
+		state = int((Time.get_ticks_msec() / 1000.0 + _walk_phase) * WALK_FPS) % WALK_CYCLE.size() + 1
+	state = state * 3 + (0 if velocity.x < -5.0 else (2 if velocity.x > 5.0 else 1))
+	state = state * 3 + (0 if absf(velocity.x) > absf(velocity.y) * 1.2 else (2 if absf(velocity.y) > absf(velocity.x) * 1.2 else 1))
+	state = state * 2 + int(freeze_timer > 0.0)
+	state = state * 2 + int(burn_timer > 0.0)
+	return state * 8 + int(ceilf(hit_flash * 5.0))
+
+## Same, for the health bar and the status icons.
+func _overlay_state() -> int:
+	var state := clampi(int(ceilf(100.0 * hp / max_hp)), 0, 100)
+	state = state * 2 + int(freeze_timer > 0.0)
+	state = state * 2 + int(burn_timer > 0.0)
+	state = state * 2 + int(poison_timer > 0.0)
+	state = state * 2 + int(shock_timer > 0.0)
+	return state * 2 + int(_view == "front")
+
+## Off screen there is nothing to redraw; it catches up as it comes back in.
+func _in_view() -> bool:
+	if not is_instance_valid(game_ref):
+		return true
+	var view: Rect2 = game_ref.view_rect
+	return view.size == Vector2.ZERO or view.has_point(global_position)
 
 func _process_chase(delta: float) -> void:
 	var direction := global_position.direction_to(target.global_position)
@@ -356,7 +399,6 @@ func damage(amount: int) -> bool:
 		dead = true
 		queue_free()
 		return true
-	queue_redraw()
 	return false
 
 static var _shared_texture: Texture2D
@@ -393,7 +435,7 @@ var _face_left := false
 ## Chapter rosters have a side view and a front view: "side" while walking
 ## mostly sideways, "front" while walking mostly up or down.
 var _view := "side"
-var _last_draw_state := ""
+var _last_draw_state := -1
 
 static func walk_frames(folder: String, chapter: int) -> Array:
 	return walk_art(folder, chapter)["side"]
@@ -426,8 +468,16 @@ static func walk_art(folder: String, chapter: int) -> Dictionary:
 			if not frames.is_empty():
 				art["side"] = frames
 				break
+	art["side_size"] = _biggest_side(art["side"])
+	art["front_size"] = _biggest_side(art["front"])
 	_art_cache[key] = art
 	return art
+
+static func _biggest_side(frames: Array) -> float:
+	var biggest := 1.0
+	for f: Texture2D in frames:
+		biggest = maxf(biggest, maxf(f.get_width(), f.get_height()))
+	return biggest
 
 static func _load_walk(base: String) -> Array:
 	if _walk_cache.has(base):
@@ -444,12 +494,23 @@ static func _load_walk(base: String) -> Array:
 func _chapter() -> int:
 	return int(GameState.current_stage_context.get("chapter", 1))
 
+## This enemy's art, looked up again only if what decides it changes.
+var _art := {}
+var _art_key := -1
+func _own_art() -> Dictionary:
+	var chapter := _chapter()
+	var key := chapter * 100 + archetype * 2 + int(elite_tier > 0)
+	if key != _art_key:
+		_art_key = key
+		_art = walk_art(_art_folder(), chapter)
+	return _art
+
 ## The frames on screen now (side or front view); empty for bosses and
 ## enemies with no art of their own.
 func _current_frames() -> Array:
 	if is_boss:
 		return []
-	var art := walk_art(_art_folder(), _chapter())
+	var art := _own_art()
 	if _view == "front" and not (art["front"] as Array).is_empty():
 		return art["front"]
 	return art["side"]
@@ -457,7 +518,7 @@ func _current_frames() -> Array:
 func _current_facing() -> int:
 	if is_boss:
 		return 0
-	var art := walk_art(_art_folder(), _chapter())
+	var art := _own_art()
 	if _view == "front" and not (art["front"] as Array).is_empty():
 		return 0
 	return int(art["facing"])
@@ -516,48 +577,64 @@ func visual_tint() -> Color:
 		return _boss_tint()
 	return ARCHETYPE_TINTS.get(archetype, Color.WHITE)
 
-func _draw() -> void:
+## Ground shadow, plus the golden or violet ring of élites and mini-bosses.
+## Never changes, so it is drawn once.
+func _draw_shadow(canvas: CanvasItem) -> void:
 	var size := visual_size()
 	if elite_tier > 0:
 		var aura := Color("e8b84a") if elite_tier == 1 else Color("b07cff")
-		draw_circle(Vector2.ZERO, size * 0.55, Color(aura, 0.16))
-		draw_arc(Vector2.ZERO, size * 0.55, 0.0, TAU, 32, Color(aura, 0.7), 2.5)
-	draw_set_transform(Vector2(0, size * 0.42), 0.0, Vector2(1.0, 0.35))
-	draw_circle(Vector2.ZERO, size * 0.36, Color(0, 0, 0, 0.28))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		EmberfallShape.disc(canvas, Vector2.ZERO, size * 0.55, Color(aura, 0.16))
+		EmberfallShape.arc(canvas, Vector2.ZERO, size * 0.55, 0.0, TAU, Color(aura, 0.7), 2.5)
+	EmberfallShape.oval(canvas, Vector2(0, size * 0.42), Vector2(size * 0.36, size * 0.126), Color(0, 0, 0, 0.28))
+
+## Health bar and status icons.
+func _draw_overlay(canvas: CanvasItem) -> void:
+	var top := _sprite_top()
+	var bar_width := 70.0 if elite_tier > 0 else 50.0
+	EmberfallShape.rect(canvas, Rect2(-bar_width / 2, top - 9, bar_width, 4), Color(0.04, 0.08, 0.10, 0.85))
+	EmberfallShape.rect(canvas, Rect2(-bar_width / 2, top - 9, bar_width * clampf(float(hp) / float(max_hp), 0.0, 1.0), 4), Color(0.95, 0.68, 0.25) if elite_tier > 0 else Color(0.91, 0.30, 0.29))
+	draw_status_icons(Vector2(0, top - 19), canvas)
+
+## Mini-bosses wear their chapter boss's pose, except in chapters with a
+## roster of their own: there they are the roster's élite, bigger.
+func _wears_boss_pose() -> bool:
+	return elite_tier >= 2 and (ChapterCatalog.roster_folder(_chapter(), "elite") == "" or _current_frames().is_empty())
+
+const BOSS_POSE_SCALE := 0.62
+
+## Top edge of the sprite on screen; the health bar sits right above it.
+func _sprite_top() -> float:
+	var size := visual_size()
+	if _wears_boss_pose():
+		return -size * BOSS_POSE_SCALE * 0.6
+	var frames := _current_frames()
+	if frames.is_empty():
+		return -size / 2.0
+	return size * 0.45 - _tallest(frames) * _walk_scale(frames, size)
+
+func _draw() -> void:
+	var size := visual_size()
 	_update_view()
 	var frames := _current_frames()
-	var top := -size / 2.0
-	# Mini-bosses wear their chapter boss's pose, except in chapters with a
-	# roster of their own: there they are the roster's élite, bigger.
-	var roster_miniboss := elite_tier >= 2 and ChapterCatalog.roster_folder(_chapter(), "elite") != "" and not frames.is_empty()
-	if roster_miniboss:
-		top = _draw_walk(frames, size)
-	elif elite_tier >= 2:
+	if _wears_boss_pose():
 		var chapter := clampi(_chapter(), 1, MINIBOSS_IDLE_TEXTURES.size())
-		var boss_texture := MINIBOSS_IDLE_TEXTURES[chapter - 1]
-		if boss_texture:
-			var boss_size := size * 0.62
-			top = -boss_size * 0.6
-			draw_texture_rect(boss_texture, Rect2(-boss_size / 2.0, top, boss_size, boss_size), false)
-	elif not frames.is_empty():
-		top = _draw_walk(frames, size)
-	elif _shared_texture == null:
+		var boss_size := size * BOSS_POSE_SCALE
+		draw_texture_rect(MINIBOSS_IDLE_TEXTURES[chapter - 1], Rect2(-boss_size / 2.0, -boss_size * 0.6, boss_size, boss_size), false)
+		return
+	if not frames.is_empty():
+		_draw_walk(frames, size)
+		return
+	if _shared_texture == null:
 		_shared_texture = load("res://assets/personajes/enemigos/generico.png") as Texture2D
-	if elite_tier < 2 and frames.is_empty() and _shared_texture:
-		var tint := visual_tint()
-		if freeze_timer > 0.0:
-			tint = tint * Color(0.7, 0.9, 1.3)
-		elif burn_timer > 0.0:
-			tint = tint * Color(1.2, 0.85, 0.7)
-		# Values above 1 brighten the sprite: a real white flash on hit.
-		var flash := hit_flash * (0.6 if GameState.reduce_motion else 2.5)
-		tint = Color(tint.r + flash, tint.g + flash, tint.b + flash, tint.a)
-		draw_texture_rect(_shared_texture, Rect2(-size / 2, -size / 2, size, size), false, tint)
-	var bar_width := 90.0 if is_boss else (70.0 if elite_tier > 0 else 50.0)
-	draw_rect(Rect2(-bar_width / 2, top - 9, bar_width, 4), Color(0.04, 0.08, 0.10, 0.85))
-	draw_rect(Rect2(-bar_width / 2, top - 9, bar_width * clampf(float(hp) / float(max_hp), 0.0, 1.0), 4), Color(0.95, 0.68, 0.25) if is_boss or elite_tier > 0 else Color(0.91, 0.30, 0.29))
-	draw_status_icons(Vector2(0, top - 19))
+	var tint := visual_tint()
+	if freeze_timer > 0.0:
+		tint = tint * Color(0.7, 0.9, 1.3)
+	elif burn_timer > 0.0:
+		tint = tint * Color(1.2, 0.85, 0.7)
+	# Values above 1 brighten the sprite: a real white flash on hit.
+	var flash := hit_flash * (0.6 if GameState.reduce_motion else 2.5)
+	tint = Color(tint.r + flash, tint.g + flash, tint.b + flash, tint.a)
+	draw_texture_rect(_shared_texture, Rect2(-size / 2, -size / 2, size, size), false, tint)
 
 ## Side view while walking clearly sideways, front view while walking clearly
 ## up or down; in between it keeps the last one so it doesn't flicker.
@@ -571,15 +648,21 @@ func _update_view() -> void:
 	elif ay > ax * 1.2:
 		_view = "front"
 
+## Longest side among `frames` (one of this enemy's own two sets).
+func _tallest(frames: Array) -> float:
+	var art := _own_art()
+	return art["front_size"] if is_same(frames, art["front"]) else art["side_size"]
+
+func _walk_scale(frames: Array, size: float) -> float:
+	return size * 1.15 / _tallest(frames)
+
 ## Own art: one scale for all frames (from the biggest), bottom-aligned at
 ## the shadow so the walk cycle doesn't bob in size or slide.
-func _draw_walk(frames: Array, size: float) -> float:
-	var biggest := 1.0
-	for f: Texture2D in frames:
-		biggest = maxf(biggest, maxf(f.get_width(), f.get_height()))
-	var k := size * 1.15 / biggest
+func _draw_walk(frames: Array, size: float) -> void:
+	var art := _own_art()
+	var k := _walk_scale(frames, size)
 	# Small pixel-art rosters are scaled up: keep their pixels sharp.
-	var wanted_filter := CanvasItem.TEXTURE_FILTER_NEAREST if walk_art(_art_folder(), _chapter())["pixel"] else CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var wanted_filter := CanvasItem.TEXTURE_FILTER_NEAREST if art["pixel"] else CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	if texture_filter != wanted_filter:
 		texture_filter = wanted_filter
 	var t := Time.get_ticks_msec() / 1000.0 + _walk_phase
@@ -600,41 +683,40 @@ func _draw_walk(frames: Array, size: float) -> float:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0 if flip else 1.0, 1.0))
 	draw_texture_rect(tex, Rect2(-drawn.x / 2.0, size * 0.45 - drawn.y, drawn.x, drawn.y), false, tint)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	return size * 0.45 - biggest * k
 
 ## Small glyphs above the health bar, one per active status, so the player
 ## can read at a glance what their build is doing to each enemy.
-func draw_status_icons(center: Vector2) -> void:
+func draw_status_icons(center: Vector2, canvas: CanvasItem = self) -> void:
+	if burn_timer <= 0.0 and poison_timer <= 0.0 and freeze_timer <= 0.0 and shock_timer <= 0.0:
+		return
 	var active: Array[String] = []
 	if burn_timer > 0.0: active.append("burn")
 	if poison_timer > 0.0: active.append("poison")
 	if freeze_timer > 0.0: active.append("freeze")
 	if shock_timer > 0.0: active.append("shock")
-	if active.is_empty():
-		return
 	var spacing := 15.0
 	var x := -spacing * (active.size() - 1) / 2.0
 	for status in active:
 		var c := center + Vector2(x, 0)
+		x += spacing
 		# Badge art for burn/poison/freeze (assets/vfx/estados); shock and any
 		# missing badge keep the small drawn glyph.
-		var badge := EmberfallVfxArt.image("estados/%s.png" % status)
-		if badge:
-			draw_texture_rect(badge, Rect2(c - Vector2(7, 7), Vector2(14, 14)), false)
-			x += spacing
+		if EmberfallShape.badge(canvas, status, c, 14.0):
 			continue
-		draw_circle(c, 6.5, Color(0.05, 0.03, 0.10, 0.75))
+		EmberfallShape.disc(canvas, c, 6.5, Color(0.05, 0.03, 0.10, 0.75))
 		match status:
 			"burn":
-				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6), c + Vector2(4, 3), c + Vector2(-4, 3)]), Color("ff9a3c"))
-				draw_circle(c + Vector2(0, 2), 2.0, Color("ffd36a"))
+				EmberfallShape.rhombus(canvas, c, Vector2(0, -5), Vector2(3.5, 0), Color("ff9a3c"))
+				EmberfallShape.disc(canvas, c + Vector2(0, 2), 2.0, Color("ffd36a"))
 			"poison":
-				draw_circle(c + Vector2(0, 1.5), 3.5, Color("5ad65a"))
-				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -5.5), c + Vector2(3, 0), c + Vector2(-3, 0)]), Color("5ad65a"))
+				EmberfallShape.disc(canvas, c + Vector2(0, 1.5), 3.5, Color("5ad65a"))
+				EmberfallShape.rhombus(canvas, c, Vector2(0, -5.5), Vector2(3, 0), Color("5ad65a"))
 			"freeze":
 				for i in 3:
 					var d := Vector2.from_angle(PI / 3.0 * i) * 5.0
-					draw_line(c - d, c + d, Color("aee6ff"), 1.5)
+					EmberfallShape.ray(canvas, c - d, c + d, Color("aee6ff"), 1.5)
 			"shock":
-				draw_polyline(PackedVector2Array([c + Vector2(-2, -5), c + Vector2(2, -1), c + Vector2(-2, 1), c + Vector2(2, 5)]), Color("7ff5ea"), 1.8)
-		x += spacing
+				for i in SHOCK_BOLT.size() - 1:
+					EmberfallShape.ray(canvas, c + SHOCK_BOLT[i], c + SHOCK_BOLT[i + 1], Color("7ff5ea"), 1.8)
+
+const SHOCK_BOLT: Array[Vector2] = [Vector2(-2, -5), Vector2(2, -1), Vector2(-2, 1), Vector2(2, 5)]

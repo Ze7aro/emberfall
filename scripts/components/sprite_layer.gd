@@ -7,9 +7,10 @@ extends Node2D
 ## Created through EmberfallVfxArt.sprite_layer().
 
 var painter: Callable
+var filter := CanvasItem.TEXTURE_FILTER_NEAREST
 
 func _ready() -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = filter
 
 func _draw() -> void:
 	if painter.is_valid():
