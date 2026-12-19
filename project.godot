@@ -15,7 +15,7 @@ general/android/app_id="ca-app-pub-4856775590726819~9395850037"
 [application]
 
 config/name="Emberfall"
-config/version="0.10.0"
+config/version="0.10.1"
 run/main_scene="res://scenes/MainLayout.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.8")

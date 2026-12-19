@@ -18,6 +18,7 @@ func _ready() -> void:
 	Monetization.purchase_finished.connect(_on_store_finished)
 	Monetization.rewarded_finished.connect(_on_store_finished)
 	Monetization.prices_updated.connect(_rebuild)
+	GameState.energy_countdown_changed.connect(_refresh_ad_button.unbind(1)) # Every second.
 	_rebuild()
 
 ## Builds the whole screen; called again after a purchase/ad so every button
@@ -49,6 +50,7 @@ func _rebuild() -> void:
 	_add_section("RELOJ DE ARENA")
 	var hourglasses := HBoxContainer.new(); hourglasses.add_theme_constant_override("separation", 5); content.add_child(hourglasses)
 	for i in GameState.HOURGLASS_OFFERS.size(): hourglasses.add_child(_product_card(GameState.HOURGLASS_OFFERS[i], "RELOJ DE ARENA", i))
+	content.add_child(_hourglass_ad_card())
 	_add_section("BAÚLES")
 	var chests := HBoxContainer.new(); chests.add_theme_constant_override("separation", 5); content.add_child(chests)
 	for i in GameState.CHEST_TIERS.size(): chests.add_child(_chest_card(GameState.CHEST_TIERS[i], i))
@@ -145,6 +147,42 @@ func _product_card(offer: Dictionary, kind: String, index: int) -> Control:
 		buy.pressed.connect(_buy_product.bind(kind, index))
 	box.add_child(buy)
 	return card
+
+var _ad_button: Button
+
+## Full-width row: one free hourglass for a rewarded ad every two days.
+func _hourglass_ad_card() -> Control:
+	var card := _card_base(Vector2(0, 64))
+	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 8); card.add_child(row)
+	row.add_child(UiTheme.icon_rect("hourglass.png", 40.0))
+	var texts := VBoxContainer.new(); texts.alignment = BoxContainer.ALIGNMENT_CENTER; texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL; texts.add_theme_constant_override("separation", 0); row.add_child(texts)
+	var title := Label.new(); title.text = "1 reloj gratis"; title.add_theme_font_size_override("font_size", 16); title.add_theme_font_override("font", UiTheme.bold_font()); title.add_theme_color_override("font_color", GOLD); texts.add_child(title)
+	var note := Label.new(); note.text = "Un anuncio cada 2 días"; note.add_theme_font_size_override("font_size", 12); note.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); texts.add_child(note)
+	_ad_button = Button.new(); _ad_button.name = "HourglassAd"; _ad_button.custom_minimum_size = Vector2(124, 44); _ad_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER; UiTheme.apply_primary(_ad_button, 6.0); _ad_button.add_theme_font_size_override("font_size", 13); _ad_button.pressed.connect(_watch_hourglass_ad); row.add_child(_ad_button)
+	_refresh_ad_button()
+	return card
+
+## VER ANUNCIO, or how long until the next one.
+func _refresh_ad_button() -> void:
+	if not is_instance_valid(_ad_button) or Monetization.is_busy():
+		return
+	var left := GameState.hourglass_ad_seconds_left()
+	_ad_button.disabled = left > 0
+	var minutes := ceili(left / 60.0)
+	var hours := minutes / 60
+	if left <= 0:
+		_ad_button.text = "VER ANUNCIO"
+	elif hours >= 24:
+		_ad_button.text = "%dd %02dh" % [hours / 24, hours % 24]
+	else:
+		_ad_button.text = "%dh %02dm" % [hours, minutes % 60]
+
+func _watch_hourglass_ad() -> void:
+	if Monetization.is_busy():
+		return
+	_ad_button.disabled = true
+	_ad_button.text = "..."
+	Monetization.show_rewarded(GameState.HOURGLASS_AD_ID)
 
 func _chest_card(chest: Dictionary, index: int) -> Control:
 	var card := _card_base(Vector2(0, 260)); card.size_flags_horizontal = Control.SIZE_EXPAND_FILL

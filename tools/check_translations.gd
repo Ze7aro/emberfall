@@ -8,7 +8,7 @@ extends SceneTree
 ## el idioma se fuerza solo para este proceso.
 
 const ROUTES := [&"home", &"character", &"inventory", &"missions", &"dungeons", &"upgrades", &"shop", &"codex"]
-const MODALS := [&"profile", &"settings", &"credits", &"notifications"]
+const MODALS := [&"profile", &"settings", &"credits", &"notifications", &"login"]
 ## Textos que son iguales en los dos idiomas.
 const SAME := ["EMBERFALL", "Emberfall", "Joystick", "Normal", "Auto", "Español", "English", "DROPS", "MINI", "???", "GRATIS"]
 

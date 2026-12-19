@@ -49,6 +49,8 @@ func _ready() -> void:
 	GameState.screen_changed.connect(_on_game_screen_changed)
 	get_tree().node_added.connect(_on_node_added)
 	navigate_to(&"home")
+	if GameState.can_claim_login():
+		open_modal(&"login")
 
 ## Auto-pauses combat when the app loses focus or the OS suspends it (phone
 ## call, home button, app switch, notification shade) — otherwise a long
@@ -220,6 +222,7 @@ func _modal_for(modal_id: StringName, payload: Variant = null) -> Control:
 		&"credits": return preload("res://scenes/ui/CreditsModal.tscn").instantiate()
 		&"notifications": return preload("res://scenes/ui/NotificationsModal.tscn").instantiate()
 		&"missions": return _missions_modal()
+		&"login": return preload("res://scripts/ui/LoginModal.gd").new()
 		_: return null
 
 func _missions_modal() -> Control:

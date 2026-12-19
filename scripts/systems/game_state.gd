@@ -7,6 +7,8 @@ signal gems_changed(value: int)
 signal essence_changed(value: int)
 ## Hourglasses owned or time left on the running one (every second while it runs).
 signal hourglass_changed
+## The daily gift was claimed, or a new day made the next one available.
+signal login_changed
 signal run_finished(victory: bool)
 signal level_changed(value: int)
 signal experience_changed(current: int, needed: int)
@@ -218,6 +220,11 @@ func _on_energy_tick() -> void:
 ## not arrive for a very long time.
 func _check_period_resets() -> void:
 	var now := Time.get_unix_time_from_system()
+	hourglass_ad_at = minf(hourglass_ad_at, now)
+	login_last_day = mini(login_last_day, _local_day())
+	if can_claim_login() != _login_was_claimable:
+		_login_was_claimable = not _login_was_claimable
+		login_changed.emit()
 	if now < daily_reset_at:
 		daily_reset_at = now
 	elif now - daily_reset_at >= DAY_SECONDS:
@@ -826,6 +833,8 @@ func is_ad_offer_pending(offer_id: String) -> bool:
 		return false
 	return not claimed_free_offers.has(ad_offer_key(str(found.kind), int(found.index)))
 
+## Hands over `found.offer.amount` of `found.kind`: store offers, ads and the
+## daily gift. Callers save.
 func _deliver_store_offer(found: Dictionary) -> void:
 	var amount := int(found.offer.get("amount", 0))
 	match str(found.kind):
@@ -834,6 +843,12 @@ func _deliver_store_offer(found: Dictionary) -> void:
 			gold_changed.emit(gold)
 		"essence":
 			add_essence(amount)
+		"gems":
+			gems += amount
+			gems_changed.emit(gems)
+		"hourglass":
+			hourglasses += amount
+			hourglass_changed.emit()
 		"energy":
 			energy = mini(ENERGY_OVERFLOW_CAP, energy + amount)
 			energy_changed.emit(energy)
@@ -856,8 +871,16 @@ func grant_store_offer(offer_id: String, purchase_token: String) -> bool:
 	save()
 	return true
 
-## Delivers an "ad first" offer after its rewarded ad was watched (once).
+## Delivers an "ad first" offer after its rewarded ad was watched (once), or
+## the free hourglass (once every HOURGLASS_AD_SECONDS).
 func grant_ad_offer(offer_id: String) -> bool:
+	if offer_id == HOURGLASS_AD_ID:
+		if hourglass_ad_seconds_left() > 0:
+			return false
+		hourglass_ad_at = Time.get_unix_time_from_system()
+		_deliver_store_offer({"kind": "hourglass", "offer": {"amount": 1}})
+		save()
+		return true
 	if not is_ad_offer_pending(offer_id):
 		return false
 	var found := find_store_offer(offer_id)
@@ -904,6 +927,61 @@ func hourglass_seconds_left() -> int:
 ## The same, for the current run: dungeons are never sped up.
 func run_boost_seconds_left() -> int:
 	return 0 if str(current_stage_context.get("type", "")) == "dungeon" else hourglass_seconds_left()
+
+## One free hourglass for a rewarded ad, every two days.
+const HOURGLASS_AD_ID := "reloj_arena_anuncio"
+const HOURGLASS_AD_SECONDS := 2.0 * DAY_SECONDS
+## Unix time of the last one; 0 when there hasn't been any.
+var hourglass_ad_at := 0.0
+
+func hourglass_ad_seconds_left() -> int:
+	if hourglass_ad_at <= 0.0:
+		return 0
+	return maxi(0, int(ceil(hourglass_ad_at + HOURGLASS_AD_SECONDS - Time.get_unix_time_from_system())))
+
+## -- Daily gift: seven in a row, then the week starts again --
+
+## One per calendar day. Skipping a day doesn't lose the place in the week.
+const LOGIN_REWARDS := [
+	{"kind": "hourglass", "amount": 1},
+	{"kind": "coin", "amount": 200},
+	{"kind": "energy", "amount": 10},
+	{"kind": "essence", "amount": 50},
+	{"kind": "coin", "amount": 400},
+	{"kind": "gems", "amount": 15},
+	{"kind": "gems", "amount": 40},
+]
+## Gifts claimed ever; the place in the week is this modulo 7.
+var login_claims := 0
+## Local calendar day (since 1970) of the last claim, -1 for never.
+var login_last_day := -1
+var _login_was_claimable := false
+
+func _local_day() -> int:
+	var offset := float(Time.get_time_zone_from_system().get("bias", 0)) * 60.0
+	return int(floor((Time.get_unix_time_from_system() + offset) / DAY_SECONDS))
+
+func can_claim_login() -> bool:
+	return _local_day() > login_last_day
+
+## Gifts already claimed in the week on screen: right after the seventh, the
+## finished week stays until the next day.
+func login_claimed_this_week() -> int:
+	var claimed := login_claims % LOGIN_REWARDS.size()
+	return LOGIN_REWARDS.size() if claimed == 0 and login_claims > 0 and not can_claim_login() else claimed
+
+## Today's gift, or {} when it was already claimed.
+func claim_login() -> Dictionary:
+	if not can_claim_login():
+		return {}
+	var reward: Dictionary = LOGIN_REWARDS[login_claims % LOGIN_REWARDS.size()]
+	login_claims += 1
+	login_last_day = _local_day()
+	_login_was_claimable = false
+	_deliver_store_offer({"kind": reward.kind, "offer": reward})
+	save()
+	login_changed.emit()
+	return reward
 
 func buy_hourglass_offer(index: int) -> bool:
 	if index < 0 or index >= HOURGLASS_OFFERS.size():
@@ -1742,6 +1820,7 @@ func save_payload() -> Dictionary:
 		"energy": energy, "energy_timestamp": energy_timestamp, "gold": gold, "high_score": high_score,
 		"damage": permanent_damage, "health": permanent_health, "speed": permanent_speed, "gems": gems, "essence": essence,
 		"hourglasses": hourglasses, "hourglass_ends_at": hourglass_ends_at, "hourglass_seen_at": _hourglass_seen_at,
+		"hourglass_ad_at": hourglass_ad_at, "login_claims": login_claims, "login_last_day": login_last_day,
 		"permanent_upgrades": permanent_upgrades, "run_stats": run_stats, "unlocked_abilities": unlocked_abilities,
 		"hero_stats": hero_stats, "unlocked_weapons": unlocked_weapons,
 		"discovered_abilities": discovered_abilities, "discovered_evolutions": discovered_evolutions, "bestiary": bestiary,
@@ -1813,6 +1892,9 @@ func load_data(data: Dictionary) -> void:
 	hourglasses = maxi(0, _safe_int(data.get("hourglasses"), 0))
 	hourglass_ends_at = maxf(0.0, _safe_float(data.get("hourglass_ends_at"), 0.0))
 	_hourglass_seen_at = maxf(0.0, _safe_float(data.get("hourglass_seen_at"), 0.0))
+	hourglass_ad_at = maxf(0.0, _safe_float(data.get("hourglass_ad_at"), 0.0))
+	login_claims = maxi(0, _safe_int(data.get("login_claims"), 0))
+	login_last_day = maxi(-1, _safe_int(data.get("login_last_day"), -1))
 	high_score = maxi(0, _safe_int(data.get("high_score"), 0))
 	permanent_damage = clampi(_safe_int(data.get("damage"), 0), 0, 10)
 	permanent_health = clampi(_safe_int(data.get("health"), 0), 0, 10)

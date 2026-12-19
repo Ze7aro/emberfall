@@ -80,7 +80,7 @@ func _build_resume_card() -> void:
 	)
 	column.add_child(resume)
 
-## Floating shortcuts in a row under the HUD: Reloj, Misiones, Avisos y Ajustes.
+## Floating shortcuts under the HUD: Reloj, Misiones, Avisos, Ajustes y Regalo.
 func _build_missions_side() -> void:
 	var top := UiTheme.CONTENT_TOP + 8.0
 	_side_button(Vector2(74, top), "res://assets/ui/icons/mail.png", "Avisos", func():
@@ -100,6 +100,12 @@ func _build_missions_side() -> void:
 			main_layout.open_modal(&"settings")
 	, func() -> bool: return false, GameState.notifications_changed, true)
 
+	# Second row: the first one is full when there is a run to resume.
+	_side_button(Vector2(16, top + 78.0), "res://assets/ui/icons/gift.png", "Regalo", func():
+		var main_layout := _find_navigator()
+		if main_layout:
+			main_layout.open_modal(&"login")
+	, GameState.can_claim_login, GameState.login_changed, true)
 	var side := _side_button(Vector2(190, top), "res://assets/ui/icons/hourglass.png", "Reloj", _open_hourglass
 	, func() -> bool: return false, GameState.notifications_changed, true)
 	var caption: Label = side.get_node("Caption")

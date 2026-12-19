@@ -214,7 +214,7 @@ Datos que solo el desarrollador puede aportar:
 - [ ] Unidad de anuncio recompensado real. En `scripts/systems/monetization.gd` la constante `REWARDED_UNIT` sigue usando la unidad de prueba de Google. Valor: `[ID_UNIDAD_RECOMPENSADA_ADMOB]`
 - [ ] Mensaje de consentimiento en AdMob (UMP) para usuarios de la UE y el Reino Unido.
 - [ ] Productos in-app en Play Console con los IDs exactos de `scripts/systems/game_state.gd`: `recarga_oro_baja`, `recarga_oro_media`, `bolsa_oro_media`, `cofre_oro_medio`, `cofre_oro_grande`, `recarga_energia_media`, `recarga_energia_grande`, `recarga_esencia_baja`, `recarga_esencia_media`, `recarga_esencia_grande`. Precios de referencia (el definitivo se fija en la consola): 500 monedas USD 0,99 · 1.200 USD 1,99 · 3.200 USD 4,99 · 7.000 USD 9,99 · 15.000 USD 19,99 · 60 de energía USD 0,99 · 150 de energía USD 1,99 · 200 de Esencia USD 0,99 · 500 de Esencia USD 1,99 · 1.500 de Esencia USD 4,99.
-- [ ] Versión de la app: `export_presets.cfg` tiene `version/name=0.9.0` y `version/code=1`. Subir el código de versión antes de cada envío.
+- [ ] Versión de la app: `export_presets.cfg` tiene `version/name=0.10.1` y `version/code=3`. Subir el código de versión antes de cada envío.
 - [ ] Firma de la app: el keystore de release se genera con `tools/create_release_keystore.ps1`. Guardarlo y su contraseña fuera del repositorio.
 - [ ] Cuestionario de clasificación de contenido (IARC) completado en Play Console.
 - [ ] Formulario de seguridad de datos completado y revisado contra la guía de AdMob.

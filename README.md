@@ -90,6 +90,12 @@ Con gemas se compran los baúles y los relojes de arena:
 - Baúles (`CHEST_TIERS`): de a uno o de a 10, con un 10 % de descuento (`CHEST_BULK_DISCOUNT`).
 - Reloj de arena (`HOURGLASS_OFFERS`): packs de 1, 3 y 5 por 30, 80 y 125 gemas. Se usa desde Inicio y la campaña va a ×2 durante 20 minutos de tiempo real; las mazmorras no se aceleran. Usar otro suma sus 20 minutos. La pausa, la subida de nivel y los menús siguen a velocidad normal.
 
+Además, cada 2 días un anuncio recompensado da un reloj gratis (`HOURGLASS_AD_SECONDS`).
+
+### Regalo diario
+
+`LOGIN_REWARDS` de `GameState` tiene los 7 regalos de la semana; el día 1 es un reloj de arena. Se reclama uno por día del calendario local, la ventana se abre sola al iniciar el juego y después queda en el botón Regalo de Inicio. Saltarse un día no hace perder el lugar, y tras el séptimo la semana vuelve a empezar.
+
 ### Experiencia en la partida
 
 Las gemas dan un porcentaje del nivel actual del héroe, no una cantidad fija. La tabla está en `BLUE_GEM_PERCENT` (`game_world.gd`):

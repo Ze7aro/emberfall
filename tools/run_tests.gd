@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario"]:
 		_current = test
 		await call("_test_" + test)
 	print("")
@@ -173,6 +173,57 @@ func _test_reloj_de_arena() -> void:
 	_state.load_data(payload)
 	_expect(_state.hourglasses == 0 and _state.hourglass_seconds_left() == 0, "un guardado dañado carga sin relojes")
 	_state.gems = gems
+
+func _test_reloj_por_anuncio() -> void:
+	var id: String = _state.HOURGLASS_AD_ID
+	_state.hourglass_ad_at = 0.0
+	_state.hourglasses = 0
+	_expect(not _state.store_offer_ids().has(id), "el reloj por anuncio no es un producto de pago")
+	_expect(_state.grant_ad_offer(id) and _state.hourglasses == 1, "ver el anuncio da un reloj")
+	_expect(not _state.grant_ad_offer(id) and _state.hourglasses == 1, "y no otro hasta que pasen 2 días")
+	_expect(absi(_state.hourglass_ad_seconds_left() - 172800) <= 1, "la espera es de 2 días")
+	_state.load_data(_through_json(_state.save_payload()))
+	_expect(_state.hourglass_ad_seconds_left() > 172000, "la espera se guarda")
+	_state.hourglass_ad_at -= 172790.0
+	_expect(not _state.grant_ad_offer(id), "unos segundos antes todavía no")
+	_state.hourglass_ad_at -= 11.0
+	_expect(_state.grant_ad_offer(id) and _state.hourglasses == 2, "a los 2 días se puede de nuevo")
+	_state.hourglass_ad_at += 999999.0
+	_state._check_period_resets()
+	_expect(_state.hourglass_ad_seconds_left() <= 172800, "atrasar el reloj del dispositivo no deja la espera trabada")
+	_state.hourglass_ad_at = 0.0
+	_state.hourglasses = 0
+
+func _test_regalo_diario() -> void:
+	var before := {"gold": _state.gold, "gems": _state.gems, "essence": _state.essence}
+	_state.energy = 5
+	_state.hourglasses = 0
+	_state.login_claims = 0
+	_state.login_last_day = -1
+	_expect(_state.LOGIN_REWARDS.size() == 7, "la semana tiene 7 regalos")
+	_expect(_state.LOGIN_REWARDS[0].kind == "hourglass", "el día 1 es el reloj de arena")
+	var totals := {"hourglass": 0, "coin": 0, "energy": 0, "essence": 0, "gems": 0}
+	for day in 7:
+		_expect(_state.can_claim_login() and _state.login_claimed_this_week() == day, "día %d disponible" % (day + 1))
+		var reward: Dictionary = _state.claim_login()
+		_expect(reward == _state.LOGIN_REWARDS[day], "entrega el regalo del día %d" % (day + 1))
+		totals[str(reward.kind)] += int(reward.amount)
+		_expect(_state.claim_login().is_empty() and _state.login_claimed_this_week() == day + 1, "uno solo por día")
+		_state.login_last_day -= 1 + day # pasan uno o varios días: no se pierde el lugar
+	_expect(_state.hourglasses == totals["hourglass"] and _state.gold == before["gold"] + totals["coin"] and _state.gems == before["gems"] + totals["gems"]
+		and _state.essence == before["essence"] + totals["essence"] and _state.energy == 5 + totals["energy"], "todo lo entregado llega a la cuenta")
+	_expect(_state.login_claimed_this_week() == 0 and _state.claim_login().kind == "hourglass", "después del día 7 empieza otra semana")
+	_state.load_data(_through_json(_state.save_payload()))
+	_expect(_state.login_claims == 8 and not _state.can_claim_login(), "reclamar se guarda")
+	_state.login_last_day += 400
+	_state._check_period_resets()
+	_expect(not _state.can_claim_login() and _state.login_last_day == _state._local_day(), "con el reloj atrasado se puede reclamar al día siguiente")
+	_expect(load("res://scripts/ui/LoginModal.gd").can_instantiate(), "la ventana del regalo compila")
+	_state.gold = before["gold"]
+	_state.gems = before["gems"]
+	_state.essence = before["essence"]
+	_state.energy = _state.MAX_ENERGY
+	_state.hourglasses = 0
 
 func _test_reloj_en_partida() -> void:
 	_reset_run_state()
