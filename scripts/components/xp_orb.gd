@@ -2,7 +2,7 @@ extends Node2D
 class_name EmberfallXPOrb
 
 ## Gems: how many blue gems it is worth (the hero's level turns that into XP,
-## see game_world.collect_gem). Coins: the gold.
+## see game_world.collect_gem). Coins: how many, each worth 1 gold.
 var value := 1
 var collected := false
 var is_gold := false
@@ -95,8 +95,9 @@ func _draw() -> void:
 	var texture: Texture2D
 	var height: float
 	if is_gold:
-		texture = GOLD_STACK if value >= 15 else GOLD_COIN
-		height = 20.0 if value >= 15 else 15.0
+		# One coin on the ground is always 1 gold; more than one, a stack.
+		texture = GOLD_STACK if value > 1 else GOLD_COIN
+		height = 20.0 if value > 1 else 15.0
 	elif value >= 6:
 		texture = XP_LARGE; height = 26.0
 	elif value >= 2:

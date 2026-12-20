@@ -15,5 +15,7 @@ requirement = ""
 attack_name = "Disparo de Veneno"
 attack_color = Color(0.4314, 0.8784, 0.4196, 1)
 attack_sprite_folder = "disparo_veneno"
+hp_modifier = -4
+start_shield = 1
 attack_speed_modifier = 1.1
 guaranteed_status = "poison"

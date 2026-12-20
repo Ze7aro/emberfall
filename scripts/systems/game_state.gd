@@ -1060,7 +1060,7 @@ func get_upgrade_level(kind: String) -> int:
 func set_upgrade_level(kind: String, value: int) -> void:
 	match kind:
 		"damage": permanent_damage = clampi(value, 0, 10)
-		"health": permanent_health = clampi(value, 0, 10)
+		"health": permanent_health = clampi(value, 0, UpgradeCatalog.max_level("health"))
 		"speed": permanent_speed = clampi(value, 0, 10)
 		_:
 			if UpgradeCatalog.has(kind):
@@ -1897,7 +1897,11 @@ func load_data(data: Dictionary) -> void:
 	login_last_day = maxi(-1, _safe_int(data.get("login_last_day"), -1))
 	high_score = maxi(0, _safe_int(data.get("high_score"), 0))
 	permanent_damage = clampi(_safe_int(data.get("damage"), 0), 0, 10)
-	permanent_health = clampi(_safe_int(data.get("health"), 0), 0, 10)
+	# Vitalidad went from 10 levels to 6: the levels past it are paid
+	# back once (the save then holds the new max).
+	var saved_health := clampi(_safe_int(data.get("health"), 0), 0, 10)
+	permanent_health = mini(saved_health, UpgradeCatalog.max_level("health"))
+	gold += UpgradeCatalog.cost_between("health", permanent_health, saved_health)
 	permanent_speed = clampi(_safe_int(data.get("speed"), 0), 0, 10)
 	permanent_upgrades = {}
 	var stored_upgrades = data.get("permanent_upgrades", {})

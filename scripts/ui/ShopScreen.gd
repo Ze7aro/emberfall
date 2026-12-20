@@ -370,9 +370,9 @@ func _fill_item_details(details: VBoxContainer, item: Dictionary) -> void:
 	var level := int(item.get("level", 1))
 	var main: Dictionary = item.get("main", {})
 	if not main.is_empty():
-		details.add_child(_reward_label(EquipmentCatalog.stat_text(str(main.stat), EquipmentCatalog.value_at(float(main.base), level)), 16, UiTheme.TEXT))
+		details.add_child(_reward_label(EquipmentCatalog.stat_text(str(main.stat), EquipmentCatalog.value_at(float(main.base), level, str(main.stat))), 16, UiTheme.TEXT))
 	for sub: Dictionary in item.get("subs", []):
-		details.add_child(_reward_label(EquipmentCatalog.stat_text(str(sub.stat), EquipmentCatalog.value_at(float(sub.base), level)), 13, UiTheme.TEXT_MUTED))
+		details.add_child(_reward_label(EquipmentCatalog.stat_text(str(sub.stat), EquipmentCatalog.value_at(float(sub.base), level, str(sub.stat))), 13, UiTheme.TEXT_MUTED))
 
 func _reward_label(text_value: String, size: int, color: Color) -> Label:
 	var label := Label.new()

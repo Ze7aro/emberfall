@@ -2,7 +2,8 @@ extends Control
 class_name RunResultScreen
 
 ## End-of-run summary, kept short: time/kills/level, one rewards line, the
-## top 3 damage sources and the next unlock goal. Reads
+## abilities and passives the player had (with each one's share of the damage)
+## and the next unlock goal. Reads
 ## GameState.last_run_summary (game_world.end_run) and
 ## GameState.last_run_rewards (finish_run).
 
@@ -12,16 +13,7 @@ signal retry_pressed
 signal home_pressed
 
 const GOLD := Color("ffd166")
-const RANKING_ROWS := 3
 const FOOTER_CLEARANCE := 122.0
-## Damage sources that aren't abilities in AbilityCatalog.
-const EXTRA_SOURCES := {
-	"basic": {"name": "ATAQUE BÁSICO", "color": Color("ecedf4"), "icon_from": ""},
-	"burn": {"name": "QUEMADURAS", "color": Color("ff9f4a"), "icon_from": "fire"},
-	"poison": {"name": "VENENO", "color": Color("7ddc4a"), "icon_from": "poison_bomb"},
-	"bomb": {"name": "BOMBA", "color": Color("d96168"), "icon_from": ""},
-}
-
 var victory := false
 var _retry: Button
 
@@ -52,7 +44,7 @@ func _ready() -> void:
 		margin.add_theme_constant_override("margin_" + side, 16)
 	card.add_child(margin)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
+	box.add_theme_constant_override("separation", 10)
 	margin.add_child(box)
 
 	var summary: Dictionary = GameState.last_run_summary
@@ -63,9 +55,19 @@ func _ready() -> void:
 		box.add_child(_label(stage_name, 13, UiTheme.PURPLE))
 	box.add_child(_stats_row(summary))
 	box.add_child(_label(_rewards_text(summary, rewards), 14, GOLD))
+	# Loot, unlocks and abilities scroll when they don't fit (short screens,
+	# a big haul), so the buttons below always stay in view.
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	var details := VBoxContainer.new()
+	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details.add_theme_constant_override("separation", 10)
+	scroll.add_child(details)
 	var loot: Array = (summary.get("loot", []) as Array) + (rewards.get("items", []) as Array)
 	if not loot.is_empty():
-		box.add_child(_loot_row(loot))
+		details.add_child(_loot_row(loot))
 	var unlocked: Array = summary.get("unlocked", [])
 	if not unlocked.is_empty():
 		var names := PackedStringArray()
@@ -73,11 +75,8 @@ func _ready() -> void:
 			names.append(AbilityCatalog.display_name(str(id)))
 		var unlock_label := _label("¡Desbloqueaste: %s!" % ", ".join(names), 14, UiTheme.ACCENT)
 		unlock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		box.add_child(unlock_label)
-	box.add_child(_ranking(summary))
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(spacer)
+		details.add_child(unlock_label)
+	details.add_child(_ranking(summary))
 	var goal := GameState.next_unlock_goal()
 	if not goal.is_empty():
 		var goal_label := _label("Próximo: %s (%d/%d)" % [str(goal["text"]), mini(int(goal["current"]), int(goal["target"])), int(goal["target"])], 12, UiTheme.TEXT_MUTED)
@@ -139,43 +138,61 @@ func _loot_row(loot: Array) -> Control:
 	box.add_child(row)
 	for item in items:
 		var slot := EquipmentSlot.new()
-		slot.custom_minimum_size = Vector2(52, 52)
+		slot.custom_minimum_size = Vector2(44, 44)
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.set_item(EquipmentCatalog.icon(item), str(item.get("rarity", "common")), "", false, false, 0)
 		row.add_child(slot)
 	return box
 
+## The abilities of this run and nothing else, most damage first. Damage from
+## other things (bomb, equipment) is left out, so the shares add up to 100 %.
 func _ranking(summary: Dictionary) -> Control:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	box.add_child(_label("MÁS DAÑO", 13, UiTheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	box.add_theme_constant_override("separation", 6)
+	box.add_child(_label("TUS HABILIDADES", 13, UiTheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	var skills: Dictionary = summary.get("skills", {})
 	var damage: Dictionary = summary.get("damage", {})
 	var evolved: Array = summary.get("evolved", [])
-	var ids: Array = damage.keys()
-	ids.sort_custom(func(a, b): return int(damage[a]) > int(damage[b]))
+	var ids: Array = skills.keys()
+	ids.sort_custom(func(a, b): return int(damage.get(a, 0)) > int(damage.get(b, 0)))
 	var total := 0
 	for id in ids:
-		total += int(damage[id])
-	for i in mini(RANKING_ROWS, ids.size()):
-		var id := str(ids[i])
-		box.add_child(_ranking_row(id, float(damage[id]) / maxf(1.0, float(total)), evolved.has(id)))
+		total += int(damage.get(id, 0))
+	for id: String in ids:
+		box.add_child(_ranking_row(id, int(skills[id]), float(damage.get(id, 0)) / maxf(1.0, float(total)), evolved.has(id)))
+	var passives: Dictionary = summary.get("passives", {})
+	if not passives.is_empty():
+		box.add_child(_passives_row(passives))
 	return box
 
-func _ranking_row(id: String, share: float, is_evolved: bool) -> Control:
-	var extra: Dictionary = EXTRA_SOURCES.get(id, {})
-	var color: Color = extra.get("color", AbilityCatalog.color(id))
+func _passives_row(passives: Dictionary) -> Control:
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 14)
+	row.add_theme_constant_override("v_separation", 6)
+	for id: String in passives:
+		var cell := HBoxContainer.new()
+		cell.add_theme_constant_override("separation", 4)
+		cell.add_child(_icon(id, false))
+		cell.add_child(_label("NV. %d" % int(passives[id]), 12, UiTheme.TEXT_MUTED))
+		row.add_child(cell)
+	return row
+
+func _ranking_row(id: String, skill_level: int, share: float, is_evolved: bool) -> Control:
+	var color := AbilityCatalog.color(id)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	row.add_child(_icon(id, extra, color, is_evolved))
+	row.add_child(_icon(id, is_evolved))
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 3)
 	var line := HBoxContainer.new()
-	var name_text := str(extra.get("name", "")) if not extra.is_empty() else AbilityCatalog.display_name(id, is_evolved)
-	var name_label := _label(name_text, 12, UiTheme.TEXT, HORIZONTAL_ALIGNMENT_LEFT)
+	var name_label := _label(AbilityCatalog.display_name(id, is_evolved), 12, UiTheme.TEXT, HORIZONTAL_ALIGNMENT_LEFT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
+	line.add_theme_constant_override("separation", 8)
 	line.add_child(name_label)
+	if not is_evolved:
+		line.add_child(_label("NV. %d" % skill_level, 12, UiTheme.TEXT_MUTED))
 	line.add_child(_label("%d%%" % int(round(share * 100.0)), 12, color, HORIZONTAL_ALIGNMENT_RIGHT))
 	column.add_child(line)
 	var bar := ProgressBar.new()
@@ -190,11 +207,10 @@ func _ranking_row(id: String, share: float, is_evolved: bool) -> Control:
 	row.add_child(column)
 	return row
 
-func _icon(id: String, extra: Dictionary, color: Color, is_evolved: bool) -> Control:
+func _icon(id: String, is_evolved: bool) -> Control:
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(26, 26)
-	var icon_id := str(extra.get("icon_from", id)) if not extra.is_empty() else id
-	var texture: Texture2D = AbilityCatalog.icon(icon_id, is_evolved) if icon_id != "" else null
+	var texture := AbilityCatalog.icon(id, is_evolved)
 	if texture != null:
 		var icon := TextureRect.new()
 		icon.texture = texture
@@ -205,7 +221,7 @@ func _icon(id: String, extra: Dictionary, color: Color, is_evolved: bool) -> Con
 		holder.add_child(icon)
 	else:
 		var dot := ColorRect.new()
-		dot.color = color
+		dot.color = AbilityCatalog.color(id)
 		dot.position = Vector2(7, 7)
 		dot.size = Vector2(12, 12)
 		holder.add_child(dot)

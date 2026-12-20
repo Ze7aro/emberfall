@@ -60,6 +60,8 @@ static var _sort_mode := "rarity"
 var _carousel_area: Control
 var _carousel_indicators: HBoxContainer
 var _selected_hero_name: Label
+## The hero's base hearts and shield, without upgrades or equipment.
+var _selected_hero_hearts: HeartsRow
 var _hero_name_label: Label
 var _select_button: Button
 var _back_button: Button
@@ -126,7 +128,7 @@ func _load_characters() -> Array:
 			"texture": data.texture_path, "sprite_folder": data.sprite_folder,
 			"cost": data.cost, "currency": data.currency, "requirement": data.requirement,
 			"attack_name": data.attack_name, "attack_color": data.attack_color,
-			"hp_modifier": data.hp_modifier, "damage_modifier": data.damage_modifier,
+			"hp_modifier": data.hp_modifier, "start_shield": data.start_shield, "damage_modifier": data.damage_modifier,
 		})
 	return result
 
@@ -601,6 +603,11 @@ func _build_selection_state() -> Control:
 	_selected_hero_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_selected_hero_name.add_theme_font_size_override("font_size", 16)
 	col.add_child(_selected_hero_name)
+	_selected_hero_hearts = HeartsRow.new()
+	_selected_hero_hearts.heart_size = 22.0
+	_selected_hero_hearts.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_selected_hero_hearts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_selected_hero_hearts)
 	col.add_child(_build_weapon_info())
 
 	var buttons_row := HBoxContainer.new()
@@ -726,6 +733,8 @@ func _update_selection_info() -> void:
 	var id := StringName(str(hero.get("id", "")))
 	var owned := GameState.owns_character(id)
 	_selected_hero_name.text = str(hero.get("name", ""))
+	var base_hp := maxi(2, EmberfallPlayer.BASE_MAX_HP + int(hero.get("hp_modifier", 0)))
+	_selected_hero_hearts.set_hearts(base_hp, base_hp, int(hero.get("start_shield", 0)))
 	_refresh_weapon_info(str(id))
 	if owned:
 		_select_button.text = "SELECCIONAR"

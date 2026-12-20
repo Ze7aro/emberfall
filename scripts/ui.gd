@@ -224,7 +224,9 @@ func _process(_delta: float) -> void:
 		_tutorial_hint = null
 	level_label.text = "NV. %d" % world.level
 	xp_bar.value = float(world.xp) / float(world.XP_PER_LEVEL) * 100.0
-	hearts.set_hearts(world.player.hp, world.player.max_hp)
+	# Leaves room for the level on the right; many hearts shrink instead.
+	hearts.max_width = get_viewport().get_visible_rect().size.x - 130.0
+	hearts.set_hearts(world.player.hp, world.player.max_hp, world.shield_charges())
 	timer_label.text = "%02d:%02d  ·  %d BAJAS" % [int(world.elapsed) / 60, int(world.elapsed) % 60, world.kills]
 	var boost := GameState.run_boost_seconds_left()
 	if boost > 0:
@@ -738,7 +740,8 @@ func _fit_pause_panel() -> void:
 	pause_panel.offset_top = -height / 2.0
 	pause_panel.offset_bottom = height / 2.0
 
-## Run-so-far numbers plus the top damage sources, so the pause doubles as
+## Run-so-far numbers plus the abilities doing the most damage (only the
+## run's own, like the result screen), so the pause doubles as
 ## a quick check of how the build is performing.
 func _pause_stats() -> Control:
 	var box := VBoxContainer.new()
@@ -747,9 +750,9 @@ func _pause_stats() -> Control:
 	var line := "%d:%02d  ·  %d BAJAS  ·  NV.%d  ·  +%d ORO" % [seconds / 60, seconds % 60, world.kills, world.level, world.gold_this_run()]
 	box.add_child(_card_label(line, 12, UiTheme.TEXT))
 	var damage: Dictionary = world.damage_by_source
-	if damage.is_empty():
+	var ids: Array = world.skills.keys().filter(func(id): return int(damage.get(id, 0)) > 0)
+	if ids.is_empty():
 		return box
-	var ids: Array = damage.keys()
 	ids.sort_custom(func(a, b): return int(damage[a]) > int(damage[b]))
 	var total := 0
 	for id in ids:
@@ -757,7 +760,7 @@ func _pause_stats() -> Control:
 	var parts := PackedStringArray()
 	for i in mini(3, ids.size()):
 		var id := str(ids[i])
-		var label := RunResultScreen.EXTRA_SOURCES.get(id, {}).get("name", AbilityCatalog.display_name(id, world.is_evolved(id))) as String
+		var label := AbilityCatalog.display_name(id, world.is_evolved(id))
 		parts.append("%s %d%%" % [label, int(round(100.0 * int(damage[id]) / maxf(1.0, float(total))))])
 	box.add_child(_card_label("DAÑO: " + "  ·  ".join(parts), 10, UiTheme.TEXT_MUTED))
 	return box

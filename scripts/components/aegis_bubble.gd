@@ -3,7 +3,7 @@ class_name EmberfallAegisBubble
 
 ## Égida Rúnica: a shimmering hexagon around the player while a charge is
 ## stored (a second, outer one for Bastión's second charge). game_world
-## owns the charges; breaking it spawns a ring and sparks there.
+## owns the charges (a mage's own shield shows here too); breaking it spawns a ring and sparks there.
 
 const RADIUS := 46.0
 
@@ -29,7 +29,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	var charges: int = game_ref.aegis_charges if is_instance_valid(game_ref) else 0
+	var charges: int = game_ref.shield_charges() if is_instance_valid(game_ref) else 0
 	if charges < _last_charges:
 		_break_flash = 1.0
 		_break_age = 0.0
@@ -54,7 +54,7 @@ func _draw_sprites(canvas: CanvasItem) -> void:
 		return
 	var tint := Color(1.0, 0.92, 0.7) if evolved else Color.WHITE
 	if _shown > 0.0:
-		for layer in maxi(game_ref.aegis_charges, 1):
+		for layer in maxi(game_ref.shield_charges(), 1):
 			var d := _layer_radius(layer) * 2.06
 			EmberfallVfxArt.draw_frames(canvas, "aegis", _time + layer * 0.3, 5.0, Vector2.ZERO, Vector2(d, d * 0.9), Color(tint, 0.85 * _shown), true)
 	if _break_age >= 0.0:
@@ -70,7 +70,7 @@ func _draw() -> void:
 	var color := AbilityCatalog.color("aegis")
 	if evolved:
 		color = EmberfallFx.evolved_color(color)
-	var charges: int = game_ref.aegis_charges
+	var charges: int = game_ref.shield_charges()
 	for layer in maxi(charges, 1):
 		var r := (RADIUS + layer * 7.0) * (0.85 + 0.15 * _shown)
 		var points := _hexagon(r, _time * 0.4 * (1.0 if layer == 0 else -1.0))
@@ -96,7 +96,7 @@ func _draw_highlights() -> void:
 	var color := AbilityCatalog.color("aegis")
 	if evolved:
 		color = EmberfallFx.evolved_color(color)
-	for layer in maxi(game_ref.aegis_charges, 1):
+	for layer in maxi(game_ref.shield_charges(), 1):
 		var r := _layer_radius(layer)
 		var a := _time * 0.8 * TAU * (1.0 if layer == 0 else -1.0)
 		var spot := Vector2(cos(a) * r * 0.94, sin(a) * r * 0.9 * 0.94)

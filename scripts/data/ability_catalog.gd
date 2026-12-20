@@ -136,13 +136,13 @@ const ACTIVES := {
 
 const PASSIVES := {
 	"might": {"name": "FUERZA", "desc": "+10% de daño de todo", "fallback_icon": "dano.png"},
-	"vitality": {"name": "VITALIDAD", "desc": "+1 corazón y te cura", "fallback_icon": "corazon_extra.png"},
+	"vitality": {"name": "VITALIDAD", "desc": "+½ corazón y te cura", "fallback_icon": "corazon_extra.png"},
 	"regen": {"name": "REGENERACIÓN", "desc": "Recuperas vida con el tiempo", "fallback_icon": "corazon_extra_II.png"},
-	"armor": {"name": "ARMADURA", "desc": "+8% de probabilidad de bloquear un golpe", "fallback_icon": "mejora_armadura.png"},
+	"armor": {"name": "ARMADURA", "desc": "+8% de probabilidad de bloquear un golpe (tope 60% en total)", "fallback_icon": "mejora_armadura.png"},
 	"cooldown": {"name": "ENFRIAMIENTO", "desc": "-6% de tiempo entre ataques y habilidades", "fallback_icon": "cooldown.png"},
 	"area": {"name": "ÁREA", "desc": "+10% de tamaño de las habilidades", "fallback_icon": "area.png"},
 	"duration": {"name": "DURACIÓN", "desc": "+15% de duración de efectos y zonas", "fallback_icon": "duracion.png"},
-	"amount": {"name": "AMPLITUD", "desc": "+1 proyectil en ataques y habilidades", "fallback_icon": "proyectiles.png"},
+	"amount": {"name": "AMPLITUD", "desc": "+1 proyectil en las habilidades (no en el ataque básico)", "fallback_icon": "proyectiles.png"},
 	"proj_speed": {"name": "VELOCIDAD DE PROYECTIL", "desc": "+15% de velocidad de proyectiles", "fallback_icon": "velocidad_de_proyectil.png"},
 	"crit": {"name": "CRÍTICO", "desc": "+8% de probabilidad y +20% de daño crítico", "fallback_icon": "probabilidad_de_critico.png"},
 	"magnet": {"name": "MAGNETISMO", "desc": "Recoges orbes desde más lejos", "fallback_icon": "area_recoleccion_experiencia.png"},
@@ -183,8 +183,13 @@ const WEAPON_CHALLENGES := {
 	"variante_14": {"stat": "bosses", "target": 2, "text": "Derrota a 2 jefes"},
 }
 
-## Golden weapons: +WEAPON_EVO_DAMAGE damage and a trait applied by
-## game_world.gd (_weapon_evo_hit / _fire_weapon):
+## Golden weapons: more damage ("damage", WEAPON_EVO_DAMAGE by default) and a
+## trait applied by game_world.gd (_weapon_evo_hit / _fire_weapon). "power" is
+## the strength of that trait: the share of the hit that the explosion, shards,
+## jumps, quake or meteor deal, the pool's level, the healing chance or the
+## life share under which it finishes off. Tuned with
+## tools/measure_skill_dps.gd --skills=armas.
+##
 ##   blast   - the hit explodes around the enemy (with the hero's status)
 ##   pool    - the hit leaves a poison pool
 ##   split   - the shot splits into 2 shards on hit
@@ -197,20 +202,20 @@ const WEAPON_CHALLENGES := {
 ##   meteor  - every 3rd attack drops a meteor on the target
 const WEAPON_EVO_DAMAGE := 1.3
 const WEAPON_EVOLUTIONS := {
-	"variante_01": {"passive": "area", "name": "FÉNIX", "trait": "blast", "desc": "Los disparos estallan y queman alrededor"},
-	"variante_02": {"passive": "duration", "name": "CERO ABSOLUTO", "trait": "blast", "desc": "Los disparos estallan y congelan alrededor"},
-	"variante_03": {"passive": "cooldown", "name": "PESTE NEGRA", "trait": "pool", "desc": "Cada disparo deja un charco de veneno"},
-	"variante_04": {"passive": "amount", "name": "LUNA ROTA", "trait": "split", "desc": "Cada disparo se parte en dos esquirlas"},
-	"variante_05": {"passive": "cooldown", "name": "LLUVIA DE FLECHAS", "trait": "volley", "desc": "Dispara 2 flechas más por ataque"},
-	"variante_06": {"passive": "magnet", "name": "SELLO RÚNICO", "trait": "blast", "desc": "Los disparos estallan en runas"},
-	"variante_07": {"passive": "vitality", "name": "SEGADOR CARMESÍ", "trait": "leech", "desc": "Los golpes pueden curarte medio corazón"},
-	"variante_08": {"passive": "armor", "name": "FALLA SÍSMICA", "trait": "quake", "desc": "Cada 3 ataques, golpea todo alrededor"},
-	"variante_09": {"passive": "proj_speed", "name": "HACHA TORMENTA", "trait": "pierce", "desc": "El hacha atraviesa a todos los enemigos"},
-	"variante_10": {"passive": "crit", "name": "ESTOCADA LETAL", "trait": "execute", "desc": "Remata enemigos con menos de 25% de vida"},
-	"variante_11": {"passive": "might", "name": "OBÚS ÍGNEO", "trait": "meteor", "desc": "Cada 3 ataques cae un meteoro"},
-	"variante_12": {"passive": "regen", "name": "TORRENTE ARCANO", "trait": "chain", "desc": "Los disparos saltan a 2 enemigos más"},
-	"variante_13": {"passive": "cooldown", "name": "PUÑO DEL TRUENO", "trait": "chain", "desc": "Los golpes lanzan rayos a 2 enemigos"},
-	"variante_14": {"passive": "area", "name": "VENDAVAL DE ACERO", "trait": "quake", "desc": "Cada 3 ataques, cortes en cruz alrededor"},
+	"variante_01": {"passive": "area", "name": "FÉNIX", "trait": "blast", "power": 0.3, "desc": "Los disparos estallan y queman alrededor"},
+	"variante_02": {"passive": "duration", "name": "CERO ABSOLUTO", "trait": "blast", "power": 0.65, "desc": "Los disparos estallan y congelan alrededor"},
+	"variante_03": {"passive": "cooldown", "name": "PESTE NEGRA", "trait": "pool", "damage": 1.7, "power": 4, "desc": "Cada disparo deja un charco de veneno"},
+	"variante_04": {"passive": "amount", "name": "LUNA ROTA", "trait": "split", "power": 0.5, "desc": "Cada disparo se parte en dos esquirlas"},
+	"variante_05": {"passive": "cooldown", "name": "LLUVIA DE FLECHAS", "trait": "volley", "damage": 1.0, "desc": "Dispara 2 flechas más por ataque"},
+	"variante_06": {"passive": "magnet", "name": "SELLO RÚNICO", "trait": "blast", "power": 0.6, "desc": "Los disparos estallan en runas"},
+	"variante_07": {"passive": "vitality", "name": "SEGADOR CARMESÍ", "trait": "leech", "damage": 1.8, "power": 0.06, "desc": "Los golpes pueden curarte medio corazón"},
+	"variante_08": {"passive": "armor", "name": "FALLA SÍSMICA", "trait": "quake", "damage": 1.6, "power": 2.0, "desc": "Cada 3 ataques, golpea todo alrededor"},
+	"variante_09": {"passive": "proj_speed", "name": "HACHA TORMENTA", "trait": "pierce", "damage": 1.0, "desc": "El hacha atraviesa a todos los enemigos"},
+	"variante_10": {"passive": "crit", "name": "ESTOCADA LETAL", "trait": "execute", "damage": 1.1, "power": 0.25, "desc": "Remata enemigos con menos de 25% de vida"},
+	"variante_11": {"passive": "might", "name": "OBÚS ÍGNEO", "trait": "meteor", "power": 2.5, "desc": "Cada 3 ataques cae un meteoro"},
+	"variante_12": {"passive": "regen", "name": "TORRENTE ARCANO", "trait": "chain", "power": 0.6, "desc": "Los disparos saltan a 2 enemigos más"},
+	"variante_13": {"passive": "cooldown", "name": "PUÑO DEL TRUENO", "trait": "chain", "power": 0.4, "desc": "Los golpes lanzan rayos a 2 enemigos"},
+	"variante_14": {"passive": "area", "name": "VENDAVAL DE ACERO", "trait": "quake", "power": 1.5, "desc": "Cada 3 ataques, cortes en cruz alrededor"},
 }
 
 ## Weapon art in ICON_DIR (docs/PROMPTS_ARMAS.md): [normal, golden]. While
@@ -241,6 +246,12 @@ static func evolution_info(id: String) -> Dictionary:
 ## The passive that evolves `id` together with it ("" when none).
 static func evolution_partner(id: String) -> String:
 	return str(evolution_info(id).get("passive", ""))
+
+static func weapon_evo_damage(id: String) -> float:
+	return float(evolution_info(id).get("damage", WEAPON_EVO_DAMAGE))
+
+static func weapon_evo_power(id: String) -> float:
+	return float(evolution_info(id).get("power", 1.0))
 
 static func weapon_trait(id: String) -> String:
 	return str(evolution_info(id).get("trait", ""))

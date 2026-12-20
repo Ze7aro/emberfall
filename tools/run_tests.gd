@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario"]:
 		_current = test
 		await call("_test_" + test)
 	print("")
@@ -285,7 +285,7 @@ func _test_experiencia() -> void:
 	var world := _make_world()
 	world._run_upgrades = {}
 	world._equip = {}
-	var table := {1: 15, 2: 10, 3: 10, 4: 8, 5: 8, 6: 6, 7: 6, 8: 5, 9: 5, 10: 4, 11: 3, 12: 3, 13: 2, 14: 2, 15: 1, 16: 1, 60: 1}
+	var table := {1: 15.0, 2: 10.0, 3: 10.0, 4: 8.0, 5: 6.0, 6: 5.0, 7: 4.0, 8: 3.0, 9: 3.0, 10: 2.0, 11: 2.0, 12: 1.0, 14: 1.0, 15: 0.5, 19: 0.5, 20: 0.25, 60: 0.25}
 	for hero_level in table:
 		for tier in 3:
 			world.level = hero_level
@@ -296,9 +296,9 @@ func _test_experiencia() -> void:
 			_expect(orb.tier == tier, "la gema conserva su color")
 			orb.collected = true
 			orb.free()
-			var percent: int = int(table[hero_level]) * [1, 6, 12][tier]
-			if percent < 100:
-				_expect(world.level == hero_level and world.xp == percent * world.XP_PER_LEVEL / 100, "nivel %d, gema %d: %d %%" % [hero_level, tier, percent])
+			var percent: float = float(table[hero_level]) * [1, 6, 12][tier]
+			if percent < 100.0:
+				_expect(world.level == hero_level and world.xp == int(round(percent * world.XP_PER_LEVEL / 100.0)), "nivel %d, gema %d: %s %%" % [hero_level, tier, str(percent)])
 			else:
 				_expect(world.level == hero_level + 1, "nivel %d, gema %d: sube un nivel" % [hero_level, tier])
 	# 7 celestes llenan el nivel 1 (105 %); las 5 restantes valen 10 % en el 2.
@@ -311,7 +311,19 @@ func _test_experiencia() -> void:
 	world.xp = 0
 	world._run_upgrades = {"growth": 1}
 	world.collect_gem(1)
-	_expect(world.xp == 104, "el bono de experiencia se nota aunque la gema dé 1 %")
+	_expect(world.xp == 52, "el bono de experiencia se nota aunque la gema dé 0,5 %")
+	world.level = 20
+	world.xp = 0
+	world.collect_gem(1)
+	_expect(world.xp == 26, "y aunque dé 0,25 %")
+	# Una partida completa junta unas 2000 gemas celestes: sin bonos llega a
+	# cerca del nivel 21 (antes pasaba del 30).
+	world._run_upgrades = {}
+	world.level = 1
+	world.xp = 0
+	world.collect_gem(2000)
+	world.pending_levels = 0
+	_expect(world.level >= 20 and world.level <= 22, "2000 gemas dan el nivel %d (entre 20 y 22)" % world.level)
 	_drop_world(world)
 	_reset_run_state()
 
@@ -845,7 +857,7 @@ func _test_frasco_toxico() -> void:
 	var splashed: Node = make_target.call()
 	world._land_poison_bomb(far, 5)
 	_expect(splashed.hp < 100000, "el frasco salpica al caer")
-	var pools := world.get_children().filter(_is_pool)
+	var pools: Array = world.get_children().filter(_is_pool)
 	_expect(pools.size() == 1 and pools[0].direct_damage > 0 and pools[0].stack_cap == 2, "el charco del frasco daña y acumula a nivel 5")
 	world._spawn_poison_pool(far + Vector2(300, 0), 3)
 	var weapon_pool: Node = world.get_children().filter(_is_pool).back()
@@ -1279,4 +1291,219 @@ func _test_cofre_bonos() -> void:
 	var resumed := _make_world(snapshot)
 	_expect(resumed.run_bonuses == {"damage": 8.0, "area": 4.0}, "los bonos vuelven al reanudar la partida")
 	_drop_world(resumed)
+	_reset_run_state()
+
+## Amplitud adds projectiles to the abilities, never to the basic attack.
+func _test_amplitud_sin_ataque_basico() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._run_upgrades = {}
+	var stats := AbilityCatalog.weapon_stats(5)
+	var daggers_before: int = world.dagger_count(5)
+	var shots_before: int = world.weapon_shot_count(stats, "")
+	world.passives["amount"] = 2
+	world._run_upgrades = {"amount": 1}
+	_expect(world.weapon_shot_count(stats, "") == shots_before, "el ataque básico no gana proyectiles")
+	_expect(world.weapon_shot_count(stats, "volley") == shots_before + 2, "Lluvia de Flechas sigue sumando 2")
+	_expect(world.dagger_count(5) == daggers_before + 3, "las dagas sí ganan los 3")
+	_drop_world(world)
+	_reset_run_state()
+
+## A coin is 1 gold; bonuses add up in fractions and survive a saved run.
+func _test_oro_por_moneda() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._equip = {}
+	world.run_bonuses = {}
+	var enemy: Node = world._spawn_enemy_at(Vector2(300, 0), 0)
+	_expect(enemy.gold_value == 1, "un enemigo común suelta 1 moneda")
+	enemy.make_elite(1)
+	_expect(enemy.gold_value == 3, "un élite suelta 3")
+	var gold_before: int = _state.gold
+	world._run_upgrades = {}
+	world._collect_coins(1)
+	_expect(_state.gold == gold_before + 1, "una moneda da 1 de oro")
+	world._run_upgrades = {"greed": 1}
+	for i in 9:
+		world._collect_coins(1)
+	_expect(_state.gold == gold_before + 10, "9 monedas con +10 % dan 9 (lo que sobra espera)")
+	world._collect_coins(1)
+	_expect(_state.gold == gold_before + 12, "la décima da 2: 10 monedas con +10 % dan 11")
+	world._collect_coins(5)
+	var saved: Dictionary = _through_json(world.capture_snapshot())
+	_expect(is_equal_approx(float(saved["world"]["gold_fraction"]), world._gold_fraction), "la fracción se guarda con la partida")
+	world.spawn_gold(Vector2(-200, 0), 1)
+	var orb: Node = world.orbs.back()
+	_expect(orb.value == 1, "la moneda del suelo vale 1")
+	_state.gold = gold_before
+	_drop_world(world)
+	_reset_run_state()
+
+## player.gd's BASE_MAX_HP (the class can't be named here: it needs the autoloads).
+const PLAYER_BASE_HP := 6
+
+## Mages: 1 red heart and a shield that absorbs one hit (and doesn't recharge).
+func _test_escudo_de_magos() -> void:
+	_reset_run_state()
+	var mages: Array = []
+	for data in CharacterCatalog.load_all():
+		if data.start_shield > 0:
+			mages.append(str(data.id))
+			_expect(PLAYER_BASE_HP + data.hp_modifier == 2 and data.weapon == "baculo", "%s: 1 corazón de base y báculo" % data.display_name)
+	_expect(mages == ["variante_01", "variante_02", "variante_03", "variante_04", "variante_06", "variante_12"], "los magos son los 6 del báculo")
+	var hero_before: StringName = _state.selected_character_id
+	_state.selected_character_id = &"variante_01"
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var expected: int = maxi(2, PLAYER_BASE_HP + _state.permanent_health + _state.get_equipped_bonus("health") - 4)
+	_expect(world.player.max_hp == expected and world.player.hp == expected, "Vaelor empieza con 1 corazón más sus mejoras (%d)" % expected)
+	_expect(world.hero_shield == 1 and world.shield_charges() == 1, "y con un escudo")
+	_expect(is_instance_valid(world._aegis_bubble), "el escudo se ve alrededor del héroe")
+	_state.screen = "playing"
+	world.player.damage(1)
+	_expect(world.player.hp == expected and world.hero_shield == 0, "el primer golpe lo absorbe el escudo")
+	world.player.invulnerable = 0.0
+	world.player.damage(1)
+	_expect(world.player.hp == expected - 1, "el segundo quita medio corazón")
+	world.skills["aegis"] = 1
+	world.aegis_charges = 1
+	world.hero_shield = 1
+	world.player.invulnerable = 0.0
+	world.player.damage(1)
+	_expect(world.aegis_charges == 0 and world.hero_shield == 1, "la Égida (que se recarga) se gasta antes")
+	var saved: Dictionary = _through_json(world.capture_snapshot())
+	_drop_world(world)
+	_reset_run_state()
+	_state.active_run = saved
+	var resumed := _make_world(_state.prepare_resume())
+	_expect(resumed.hero_shield == 1, "el escudo que queda vuelve al reanudar")
+	_drop_world(resumed)
+	_reset_run_state()
+	var old: Dictionary = saved.duplicate(true)
+	old["world"].erase("hero_shield")
+	_state.active_run = old
+	resumed = _make_world(_state.prepare_resume())
+	_expect(resumed.hero_shield == 0, "un guardado viejo carga sin escudo")
+	_drop_world(resumed)
+	_reset_run_state()
+	_state.selected_character_id = hero_before
+
+## The damage of statuses, shards and meteors goes to whoever caused it, and
+## the result screen lists the run's abilities and nothing else.
+func _test_habilidades_de_la_partida() -> void:
+	_reset_run_state()
+	var hero_before: StringName = _state.selected_character_id
+	_state.selected_character_id = &"variante_01"
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var weapon: String = world.own_weapon_id()
+	var enemy: Node = world._spawn_enemy_at(Vector2(200, 0), 0)
+	enemy.hp = 100000
+	enemy.max_hp = 100000
+	_state.screen = "playing"
+	world._apply_hero_guaranteed_status(enemy, AbilityCatalog.weapon_hero(weapon), weapon)
+	enemy._tick_status(1.05)
+	_expect(int(world.damage_by_source.get(weapon, 0)) > 0 and not world.damage_by_source.has("burn"), "la quemadura de Vaelor cuenta para su arma")
+	var saved_enemy: Dictionary = _through_json({"e": enemy.to_snapshot()})["e"]
+	_expect(str(saved_enemy["burn"][3]) == weapon, "y quién quema se guarda con el enemigo")
+	world._weapon_evo_hit("arma:variante_04", enemy, enemy.global_position, 20, Vector2.RIGHT)
+	var shards: Array = world.get_children().filter(func(c): return c.get_script() == world.SkillProjectileScript)
+	_expect(not shards.is_empty() and shards.all(func(c): return c.source_id == "arma:variante_04"), "las esquirlas de Luna Rota son de su arma, no de Esquirla Errante")
+	world._weapon_evo_hit("arma:variante_03", enemy, enemy.global_position, 20, Vector2.RIGHT)
+	var pools: Array = world.get_children().filter(func(c): return c.get_script() != null and str(c.get_script().resource_path).ends_with("poison_pool.gd"))
+	_expect(not pools.is_empty() and pools.back().source_id == "arma:variante_03", "los charcos de Peste Negra son de su arma, no del Frasco")
+	world.passives["might"] = 2
+	world.damage_by_source["shard"] = 500
+	world.damage_by_source["bomb"] = 300
+	world.end_run(false)
+	var summary: Dictionary = _state.last_run_summary
+	_expect(summary.get("passives", {}) == {"might": 2}, "el resumen guarda las pasivas")
+	var screen: Control = (load("res://scripts/ui/RunResultScreen.gd") as GDScript).new()
+	screen.setup(false)
+	root.add_child(screen)
+	var texts: Array = _label_texts(screen)
+	_expect(texts.has(AbilityCatalog.display_name(weapon)), "la pantalla final muestra el arma usada")
+	_expect(not texts.has(AbilityCatalog.display_name("shard")) and not texts.has("BOMBA") and not texts.has("QUEMADURAS"), "y nada que no se usó")
+	_expect(texts.has("100%"), "su parte del daño es el 100 %")
+	_expect(texts.count("NV. 2") == 1, "la pasiva aparece con su nivel")
+	root.remove_child(screen)
+	screen.free()
+	_drop_world(world)
+	_reset_run_state()
+	_state.selected_character_id = hero_before
+
+func _label_texts(node: Node) -> Array:
+	var result: Array = []
+	if node is Label:
+		result.append(node.text)
+	for child in node.get_children():
+		result.append_array(_label_texts(child))
+	return result
+
+## Every golden weapon has its trait strength and the evolution never makes
+## the hit weaker.
+func _test_evoluciones_de_armas() -> void:
+	for hero in AbilityCatalog.WEAPON_EVOLUTIONS:
+		var id: String = AbilityCatalog.WEAPON_PREFIX + str(hero)
+		_expect(AbilityCatalog.weapon_evo_damage(id) >= 1.0 and AbilityCatalog.weapon_evo_power(id) > 0.0, "%s: daño ×%s, fuerza %s" % [id, AbilityCatalog.weapon_evo_damage(id), AbilityCatalog.weapon_evo_power(id)])
+
+## Block chance from every source adds up, but never past ARMOR_BLOCK_CAP.
+func _test_tope_de_bloqueo() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._run_upgrades = {}
+	world._equip = {}
+	world.run_bonuses = {}
+	world.passives["armor"] = 3
+	_expect(is_equal_approx(world.armor_block_chance(), 0.24), "debajo del tope suma normal (24 %)")
+	world.passives["armor"] = 5
+	world._run_upgrades = {"armor": 3}
+	world._equip = {"block": 27.65}
+	world.run_bonuses = {"armor": 30.0}
+	_expect(is_equal_approx(world.armor_block_chance(), world.ARMOR_BLOCK_CAP) and world.ARMOR_BLOCK_CAP < 1.0, "todo junto se queda en el tope (%d %%)" % int(world.ARMOR_BLOCK_CAP * 100.0))
+	var blocked := 0
+	for i in 400:
+		if world.try_block():
+			blocked += 1
+	_expect(blocked > 190 and blocked < 290, "en la práctica bloquea cerca del 60 %% (%d de 400)" % blocked)
+	_drop_world(world)
+	_reset_run_state()
+
+## Hearts: permanent Vitalidad up to 6 (the gold of levels 7-10 comes back
+## once), armor health doesn't grow with level and the in-run passive gives
+## half a heart.
+func _test_tope_de_corazones() -> void:
+	_expect(UpgradeCatalog.max_level("health") == 6, "Vitalidad permanente llega hasta el nivel 6")
+	var payload: Dictionary = _through_json(_state.save_payload())
+	var before: Dictionary = payload.duplicate(true)
+	payload["health"] = 10
+	payload["gold"] = 1000
+	_state.load_data(payload)
+	var refund := 0
+	for i in range(6, 10):
+		refund += UpgradeCatalog.cost("health", i)
+	_expect(_state.permanent_health == 6 and _state.gold == 1000 + refund, "un guardado con nivel 10 queda en 6 y recupera %d de oro" % refund)
+	_state.load_data(_through_json(_state.save_payload()))
+	_expect(_state.gold == 1000 + refund, "la devolución se paga una sola vez")
+	payload["health"] = 4
+	_state.load_data(payload)
+	_expect(_state.permanent_health == 4 and _state.gold == 1000, "por debajo de 6 no cambia nada")
+	_state.set_upgrade_level("health", 10)
+	_expect(_state.permanent_health == 6, "no se puede pasar de 6")
+	_state.load_data(before)
+	var armor := {"main": {"stat": "health", "base": 4.0}, "subs": [{"stat": "area", "base": 10.0}], "level": 60}
+	var stats := EquipmentCatalog.item_stats(armor)
+	_expect(is_equal_approx(stats["health"], 4.0), "la vida de la armadura no crece con el nivel (legendaria: 2 corazones)")
+	_expect(stats["area"] > 10.0, "las demás estadísticas sí crecen")
+	_expect(EquipmentCatalog.main_short(armor) == "+4", "la armadura muestra su vida fija")
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var max_hp: int = world.player.max_hp
+	world._apply_upgrade("vitality")
+	_expect(world.player.max_hp == max_hp + 1, "la pasiva Vitalidad da medio corazón")
+	_drop_world(world)
 	_reset_run_state()

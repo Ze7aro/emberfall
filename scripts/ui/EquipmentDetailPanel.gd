@@ -109,7 +109,10 @@ func _rebuild() -> void:
 			var gain := float(next_stats[stat]) - float(now_stats.get(stat, 0.0))
 			if gain > 0.0:
 				gains.append("%s %s" % [EquipmentCatalog.stat_label(stat), EquipmentCatalog.delta_text(stat, gain)])
-		var gains_label := _label("Al mejorar: " + ", ".join(gains), 12, UiTheme.ACCENT)
+		# Armor health is fixed (EquipmentCatalog.FLAT_STATS): a common armor has
+		# nothing else that grows.
+		var gains_text := ("Al mejorar: " + ", ".join(gains)) if not gains.is_empty() else "La vida de la armadura no sube con el nivel"
+		var gains_label := _label(gains_text, 12, UiTheme.ACCENT)
 		gains_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_body.add_child(gains_label)
 

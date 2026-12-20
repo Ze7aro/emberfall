@@ -100,16 +100,27 @@ Además, cada 2 días un anuncio recompensado da un reloj gratis (`HOURGLASS_AD_
 
 Las gemas dan un porcentaje del nivel actual del héroe, no una cantidad fija. La tabla está en `BLUE_GEM_PERCENT` (`game_world.gd`):
 
-| Nivel | 1 | 2–3 | 4–5 | 6–7 | 8–9 | 10 | 11–12 | 13–14 | 15+ |
-|---|---|---|---|---|---|---|---|---|---|
-| Gema celeste | 15 % | 10 % | 8 % | 6 % | 5 % | 4 % | 3 % | 2 % | 1 % |
+| Nivel | 1 | 2–3 | 4 | 5 | 6 | 7 | 8–9 | 10–11 | 12–14 | 15–19 | 20+ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Gema celeste | 15 % | 10 % | 8 % | 6 % | 5 % | 4 % | 3 % | 2 % | 1 % | 0,5 % | 0,25 % |
+
+Sin bonos hacen falta 167 gemas celestes para el nivel 10, 566 para el 15 y 1566 para el 20. Una partida completa junta unas 2000, que dan el nivel 21.
 
 La gema naranja vale 6 celestes y la dorada, 12 (`GEM_TIER_VALUE`). Los bonos de experiencia multiplican ese porcentaje.
+
+### Oro, Amplitud y magos
+
+- Cada moneda del suelo vale 1 de oro. Un enemigo común suelta 1 moneda el 15 % de las veces, un élite suelta 3 y un mini-jefe 5. Los bonos de oro se acumulan en fracciones (`_collect_coins`), así un +10 % se nota aunque la moneda valga 1. Los cofres de la partida siguen dando 15 y 30 de oro.
+- Armadura no reduce el daño: bloquea el golpe entero con una probabilidad. Pasiva, mejora, casco, set Cavernas y cofres se suman hasta un tope del 60 % (`ARMOR_BLOCK_CAP`).
+- Corazones: 3 de base, Vitalidad permanente +½ por nivel hasta el 6 (+3), la armadura da su vida fija por rareza, sin crecer con el nivel (hasta +2, `FLAT_STATS`), y la pasiva Vitalidad +½ por nivel (+2,5). El máximo es unos 10,5 corazones. Los guardados con Vitalidad 7–10 bajan a 6 y recuperan el oro de esos niveles una vez.
+- Amplitud (pasiva y mejora Cantidad) suma proyectiles solo a las habilidades, nunca al ataque básico.
+- Los magos (Vaelor, Azyren, Orven, Zerath, Halvek y Eldren) empiezan con 1 corazón y un escudo que absorbe un golpe (`start_shield` en sus `.tres`). El escudo no se recarga; se ve en el HUD como un escudo azul y alrededor del héroe. La Égida Rúnica se gasta antes porque se recarga.
+- La pantalla final muestra solo las habilidades y pasivas de la partida. El daño de quemaduras, venenos, esquirlas y meteoros se atribuye a la habilidad o al arma que los causó.
 
 ## Contenido
 
 - 14 héroes con animaciones y arma propias. Cada arma se desbloquea para todos con un desafío y tiene su evolución.
-- 12 habilidades activas y 11 pasivas, 6 espacios de cada una, nivel máximo 5 y una evolución por activa.
+- 12 habilidades activas y 11 pasivas, 4 espacios de cada una, nivel máximo 5 y una evolución por activa.
 - Campaña de 10 etapas y 3 mazmorras con modificadores, 3 jefes, élites, hordas y un mini-jefe.
 - Equipo: 6 espacios, 24 objetos, 6 rarezas, 3 sets con bonus, forja y fusión.
 - Árbol de 21 mejoras permanentes (cada fila se abre al tener todas las de arriba), misiones diarias y semanales con cofres de actividad, Códex y bestiario.

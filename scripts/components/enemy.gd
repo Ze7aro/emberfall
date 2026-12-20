@@ -25,6 +25,9 @@ const CONTACT_RANGE := 48.0 # matches the distance check in _check_contact
 var poison_timer := 0.0
 var poison_tick_clock := 0.0
 var poison_damage := 0
+## Who the poison / burn damage is credited to (ability or weapon id).
+var poison_source := "poison"
+var burn_source := "burn"
 ## Frasco Tóxico nivel 5: each poison tick while the enemy is still being
 ## re-poisoned adds a stack (up to the cap), and each stack multiplies the tick.
 var poison_stacks := 1
@@ -69,7 +72,7 @@ func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype:
 		hp = int(600.0 * difficulty)
 		move_speed = 52.0
 		contact_damage = 2 # 1 full heart per hit, regardless of difficulty
-		gold_value = 120
+		gold_value = 20
 	else:
 		match archetype:
 			Archetype.FAST:
@@ -92,7 +95,7 @@ func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype:
 				hp = int(30.0 * difficulty)
 				move_speed = 68.0 + difficulty * 10.0
 				contact_damage = 1
-		gold_value = 6
+		gold_value = 1
 	max_hp = hp
 
 ## move_and_slide plus a simple detour: after bumping into a prop the enemy
@@ -150,8 +153,8 @@ func to_snapshot() -> Dictionary:
 	return {
 		"pos": [global_position.x, global_position.y], "arch": archetype, "elite": elite_tier, "boss": is_boss,
 		"hp": hp, "max_hp": max_hp, "speed": move_speed, "contact": contact_damage, "gold": gold_value,
-		"hit_clock": hit_clock, "poison": [poison_timer, poison_tick_clock, poison_damage, poison_stacks, poison_stack_cap],
-		"burn": [burn_timer, burn_tick_clock, burn_damage], "freeze": freeze_timer, "frozen_once": _was_frozen,
+		"hit_clock": hit_clock, "poison": [poison_timer, poison_tick_clock, poison_damage, poison_stacks, poison_stack_cap, poison_source],
+		"burn": [burn_timer, burn_tick_clock, burn_damage, burn_source], "freeze": freeze_timer, "frozen_once": _was_frozen,
 		"shock": shock_timer, "shoot": _shoot_clock,
 		"charge": [_charge_clock, _charging, _charger_elapsed, _charger_direction.x, _charger_direction.y],
 	}
@@ -165,12 +168,14 @@ func apply_snapshot(data: Dictionary) -> void:
 	contact_damage = maxi(0, RunSnapshot.i(data.get("contact"), contact_damage))
 	gold_value = maxi(0, RunSnapshot.i(data.get("gold"), gold_value))
 	hit_clock = maxf(0.0, RunSnapshot.f(data.get("hit_clock"), 0.0))
-	var poison := RunSnapshot.arr(data.get("poison"), 5)
+	var poison := RunSnapshot.arr(data.get("poison"), 6)
 	poison_timer = maxf(0.0, RunSnapshot.f(poison[0], 0.0)); poison_tick_clock = RunSnapshot.f(poison[1], 0.0); poison_damage = maxi(0, RunSnapshot.i(poison[2], 0))
 	# Saves from before stacking have no [3]/[4]: one stack, cap 1.
 	poison_stack_cap = clampi(RunSnapshot.i(poison[4], 1), 1, 5)
 	poison_stacks = clampi(RunSnapshot.i(poison[3], 1), 1, poison_stack_cap)
-	var burn := RunSnapshot.arr(data.get("burn"), 3)
+	poison_source = RunSnapshot.s(poison[5], "poison")
+	var burn := RunSnapshot.arr(data.get("burn"), 4)
+	burn_source = RunSnapshot.s(burn[3], "burn")
 	burn_timer = maxf(0.0, RunSnapshot.f(burn[0], 0.0)); burn_tick_clock = RunSnapshot.f(burn[1], 0.0); burn_damage = maxi(0, RunSnapshot.i(burn[2], 0))
 	freeze_timer = maxf(0.0, RunSnapshot.f(data.get("freeze"), 0.0))
 	# Already counted for the weapon challenge: re-freezing must not count twice.
@@ -183,18 +188,22 @@ func apply_snapshot(data: Dictionary) -> void:
 	_charger_elapsed = RunSnapshot.f(charge[2], 0.0)
 	_charger_direction = Vector2(RunSnapshot.f(charge[3], 1.0), RunSnapshot.f(charge[4], 0.0))
 
-func apply_poison(duration: float, damage_per_tick: int, stack_cap: int = 1) -> void:
+func apply_poison(duration: float, damage_per_tick: int, stack_cap: int = 1, source: String = "poison") -> void:
 	if poison_timer <= 0.0:
 		poison_stacks = 1
 		poison_stack_cap = 1
 	poison_timer = maxf(poison_timer, duration)
-	poison_damage = maxi(poison_damage, damage_per_tick)
+	if damage_per_tick >= poison_damage:
+		poison_damage = damage_per_tick
+		poison_source = source
 	poison_stack_cap = maxi(poison_stack_cap, stack_cap)
 	_poison_refreshed = true
 
-func apply_burn(duration: float, damage_per_tick: int) -> void:
+func apply_burn(duration: float, damage_per_tick: int, source: String = "burn") -> void:
 	burn_timer = maxf(burn_timer, duration)
-	burn_damage = maxi(burn_damage, damage_per_tick)
+	if damage_per_tick >= burn_damage:
+		burn_damage = damage_per_tick
+		burn_source = source
 
 func apply_freeze(duration: float) -> void:
 	if not _was_frozen:
@@ -365,7 +374,7 @@ func _tick_status(delta: float) -> void:
 		poison_tick_clock -= delta
 		if poison_tick_clock <= 0.0:
 			poison_tick_clock = 1.0
-			_status_damage(poison_damage * poison_stacks, "status/poison_tick.wav", "poison")
+			_status_damage(poison_damage * poison_stacks, "status/poison_tick.wav", poison_source)
 			if _poison_refreshed and poison_stacks < poison_stack_cap:
 				poison_stacks += 1
 			_poison_refreshed = false
@@ -374,7 +383,7 @@ func _tick_status(delta: float) -> void:
 		burn_tick_clock -= delta
 		if burn_tick_clock <= 0.0:
 			burn_tick_clock = 1.0
-			_status_damage(burn_damage, "status/burn_tick.wav", "burn")
+			_status_damage(burn_damage, "status/burn_tick.wav", burn_source)
 
 ## Damage from poison/burn ticks bypasses combat multipliers (crit, boost_damage)
 ## since it's a flat damage-over-time effect, but still grants kill rewards.

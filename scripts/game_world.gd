@@ -125,6 +125,10 @@ var _fire_aura: EmberfallPersistentAura
 var _perpetual_winter: EmberfallFrostZone
 var _familiars: Array[EmberfallSpectralFamiliar] = []
 var aegis_charges := 0
+## Hits the hero's own shield still absorbs (CharacterData.start_shield). It
+## doesn't recharge.
+var hero_shield := 0
+const HERO_SHIELD_MAX := 3
 var _aegis_bubble: EmberfallAegisBubble
 var _aegis_clock := 0.0
 var _cataclysm_clock := 0.0
@@ -360,6 +364,8 @@ func _ready() -> void:
 		banishes = 2 + _up("banish")
 		_revives_left = _up("revival")
 		_gold_at_start = GameState.gold
+		var hero := GameState.get_character_data(GameState.selected_character_id)
+		hero_shield = clampi(hero.start_shield, 0, HERO_SHIELD_MAX) if hero != null else 0
 		_grant_hero_weapon()
 		for i in 4:
 			spawn_enemy()
@@ -547,7 +553,7 @@ func is_evolved(id: String) -> bool:
 	return evolved.has(id)
 
 ## Tormenta de Filos: seconds between volleys (before Enfriamiento).
-const DAGGER_EVO_INTERVAL := 0.6
+const DAGGER_EVO_INTERVAL := 0.85
 ## Tormenta de Filos: enemies each dagger goes through.
 const DAGGER_EVO_PIERCE := 3
 const DAGGER_SPEED := 640.0
@@ -600,7 +606,7 @@ func _tick_fire_aura(lvl: int, _delta: float) -> void:
 	var tick_damage := int(round((4.0 + lvl * 3.0) * 0.5 * (1.5 if is_evolved("fire") else 1.0)))
 	for enemy in enemies:
 		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(player.global_position) < radius:
-			enemy.apply_burn(2.0 * duration_multiplier(), 2 + lvl)
+			enemy.apply_burn(2.0 * duration_multiplier(), 2 + lvl, "fire")
 			_apply_damage(enemy, tick_damage)
 
 ## Corona Solar: every CORONA_KILLS_PER_HEAL enemies that die inside the
@@ -802,11 +808,12 @@ func _spread_contagion(at: Vector2) -> void:
 	pool.tree_exiting.connect(func(): _contagion_pools -= 1)
 
 ## Peste Negra's pools (arma variante_03): plain poison, no splash.
-func _spawn_poison_pool(pos: Vector2, lvl: int) -> void:
+func _spawn_poison_pool(pos: Vector2, lvl: int, source: String = "poison") -> void:
 	SfxPlayer.play("abilities/poison_bomb_impact.wav")
 	var pool := preload("res://scripts/components/poison_pool.gd").new()
 	pool.position = pos
 	pool.radius = (55.0 + lvl * 4.0) * area_multiplier()
+	pool.source_id = source
 	pool.tick_damage = 3 + lvl * 2
 	pool.lifetime = (4.0 + lvl * 0.5) * duration_multiplier()
 	pool.chase_speed = 45.0 if is_evolved("poison_bomb") else 0.0
@@ -828,6 +835,10 @@ func _fire_boomerang(lvl: int) -> void:
 	var count := 1 + (1 if lvl >= 3 else 0) + (1 if is_evolved("boomerang") else 0) + amount_bonus()
 	var target: EmberfallEnemy = nearest_from(enemies, player.global_position, 400.0)
 	var aim := player.global_position.direction_to(target.global_position) if target else player.facing_direction
+	# The spiral curves away from whoever it is aimed at, so it starts anywhere:
+	# aiming it always left the same gaps.
+	if is_evolved("boomerang"):
+		aim = Vector2.from_angle(randf() * TAU)
 	for i in count:
 		var axe := _make_skill_projectile(SkillProjectileScript.Style.AXE, "boomerang")
 		axe.direction = aim.rotated(TAU * float(i) / float(count))
@@ -839,7 +850,7 @@ func _fire_boomerang(lvl: int) -> void:
 			axe.mode = SkillProjectileScript.Mode.SPIRAL
 			axe.speed = 300.0 * proj_speed_multiplier()
 			axe.lifetime = 2.6 * duration_multiplier()
-			axe.rehit_interval = 0.5
+			axe.rehit_interval = 0.6
 		else:
 			axe.mode = SkillProjectileScript.Mode.BOOMERANG
 			axe.speed = 380.0 * proj_speed_multiplier()
@@ -909,11 +920,11 @@ func _slash_cut(lvl: int, vertical: bool, damage_share: float = 1.0) -> void:
 	fx.rotation = PI / 2.0 if vertical else 0.0
 	player.add_child(fx)
 
-func _void_burst(at: Vector2, burst_damage: int, size: float = 1.0) -> void:
+func _void_burst(at: Vector2, burst_damage: int, size: float = 1.0, source: String = "slash") -> void:
 	var radius := 60.0 * area_multiplier() * size
 	for enemy in enemies:
 		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(at) < radius:
-			_apply_damage(enemy, burst_damage, false, false)
+			_apply_damage(enemy, burst_damage, false, false, source)
 	_spawn_burst_fx(at, radius, AbilityCatalog.color("slash"))
 
 const METEOR_BASE_RADIUS := 48.0
@@ -940,8 +951,9 @@ func _meteor_target() -> Vector2:
 	var angle := randf_range(0.0, TAU)
 	return player.global_position + Vector2(cos(angle), sin(angle)) * randf_range(60.0, 220.0)
 
-func _spawn_meteor(at: Vector2, radius: float, meteor_damage: int, telegraph: float, cataclysm: bool = false) -> void:
+func _spawn_meteor(at: Vector2, radius: float, meteor_damage: int, telegraph: float, cataclysm: bool = false, source: String = "meteor") -> void:
 	var meteor := EmberfallMeteorStrike.new()
+	meteor.source_id = source
 	meteor.game_ref = self
 	meteor.position = at
 	meteor.radius = radius
@@ -956,6 +968,8 @@ const SHARD_MAX_LIFETIME := 6.0
 ## Prisma Infinito stops splitting while this many shards are alive, so
 ## Amplitud + the evolution can't flood the screen.
 const SHARD_LIVE_CAP := 24
+## Share of the shard's damage for each of the two it splits off.
+const PRISM_SPLIT_DAMAGE := 0.3
 var _live_shards := 0
 
 ## Esquirla Errante: launched in a random direction, ricochets off the
@@ -973,15 +987,17 @@ func _fire_shards(lvl: int) -> void:
 func shard_count(_lvl: int) -> int:
 	return 1 + (1 if is_evolved("shard") else 0) + amount_bonus()
 
+## Prisma Infinito throws twice as many, faster, so each one hits for 65%.
 func shard_damage(lvl: int) -> int:
-	return 12 + 5 * lvl
+	return int(round((12 + 5 * lvl) * (0.65 if is_evolved("shard") else 1.0)))
 
 ## +8% per level over the base 420, then Velocidad de proyectil.
 func shard_speed(lvl: int) -> float:
 	return 420.0 * (1.0 + 0.08 * float(lvl - 1)) * proj_speed_multiplier()
 
-func _spawn_shard(at: Vector2, dir: Vector2, damage_value: int, bounce_count: int, life: float, speed: float, can_split: bool) -> void:
+func _spawn_shard(at: Vector2, dir: Vector2, damage_value: int, bounce_count: int, life: float, speed: float, can_split: bool, source: String = "shard", pierce := -1) -> void:
 	var shard := _make_skill_projectile(SkillProjectileScript.Style.SHARD, "shard")
+	shard.source_id = source
 	shard.global_position = at
 	shard.mode = SkillProjectileScript.Mode.BOUNCE
 	shard.direction = dir
@@ -989,7 +1005,7 @@ func _spawn_shard(at: Vector2, dir: Vector2, damage_value: int, bounce_count: in
 	shard.damage = damage_value
 	shard.bounces = bounce_count
 	shard.lifetime = life
-	shard.pierce = -1
+	shard.pierce = pierce
 	shard.rehit_interval = 0.4
 	shard.visual_scale = 1.0 if can_split else 0.6
 	if can_split and is_evolved("shard"):
@@ -1002,7 +1018,7 @@ func _split_shard(at: Vector2, dir: Vector2, parent_damage: int, parent_speed: f
 	if _live_shards >= SHARD_LIVE_CAP:
 		return
 	for turn in [-0.6, 0.6]:
-		_spawn_shard(at, dir.rotated(turn), parent_damage / 2, 0, 0.9, parent_speed, false)
+		_spawn_shard(at, dir.rotated(turn), int(parent_damage * PRISM_SPLIT_DAMAGE), 0, 0.9, parent_speed, false)
 
 ## Égida Rúnica: recharges one charge at a time; player.damage() spends
 ## them through try_block() before any heart is lost.
@@ -1017,21 +1033,30 @@ func _tick_aegis(delta: float) -> void:
 		aegis_charges += 1
 		player.queue_redraw()
 
-## Called by player.damage(): Armadura's chance first, then an Égida charge.
-## True means the hit is fully negated.
+## Hits absorbed for sure right now: Égida's charges plus the hero's shield.
+func shield_charges() -> int:
+	return aegis_charges + hero_shield
+
+## Called by player.damage(): Armadura's chance first, then an Égida charge
+## (it recharges), then the hero's own shield. True means the hit is fully
+## negated.
 func try_block() -> bool:
 	if randf() < armor_block_chance():
 		return true
-	if aegis_charges <= 0:
+	if shield_charges() <= 0:
 		return false
-	aegis_charges -= 1
+	var from_aegis := aegis_charges > 0
+	if from_aegis:
+		aegis_charges -= 1
+	else:
+		hero_shield -= 1
 	player.queue_redraw()
 	SfxPlayer.play("status/freeze_apply.wav", false)
 	var shield_color := AbilityCatalog.color("aegis")
 	spawn_ring(player.global_position + Vector2(0, -4), shield_color, 70.0, 0.3, 4.0)
 	spawn_sparks(player.global_position + Vector2(0, -4), shield_color, 10, 220.0)
 	# Bastión: the breaking shield pushes everything back with a nova.
-	if is_evolved("aegis"):
+	if from_aegis and is_evolved("aegis"):
 		var radius := 110.0 * area_multiplier()
 		for enemy in enemies:
 			if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(player.global_position) < radius:
@@ -1080,15 +1105,15 @@ func _refresh_powers() -> void:
 		_fire_aura.setup(fire_aura_radius(), is_evolved("fire"))
 	if skills.has("blizzard") and is_evolved("blizzard") and not is_instance_valid(_perpetual_winter):
 		_perpetual_winter = preload("res://scripts/components/frost_zone.gd").new()
-		_perpetual_winter.radius = (70.0 + 6.0 * skill_level("blizzard")) * 1.3 * area_multiplier()
-		_perpetual_winter.tick_damage = 8 + 3 * skill_level("blizzard")
+		_perpetual_winter.radius = (70.0 + 6.0 * skill_level("blizzard")) * 1.5 * area_multiplier()
+		_perpetual_winter.tick_damage = 10 + 4 * skill_level("blizzard")
 		_perpetual_winter.freeze_duration = 1.2 * duration_multiplier()
 		_perpetual_winter.lifetime = INF
 		_perpetual_winter.game_ref = self
 		_perpetual_winter.evolved = true
 		player.add_child(_perpetual_winter)
 		player.move_child(_perpetual_winter, 0)
-	if skills.has("aegis"):
+	if skills.has("aegis") or hero_shield > 0:
 		if not is_instance_valid(_aegis_bubble):
 			_aegis_bubble = EmberfallAegisBubble.new()
 			_aegis_bubble.game_ref = self
@@ -1238,7 +1263,7 @@ func _apply_set_touch(enemy: EmberfallEnemy) -> void:
 	if _effects.has("frost_touch") and randf() < EquipmentCatalog.FROST_TOUCH_CHANCE:
 		enemy.apply_freeze(EquipmentCatalog.FROST_TOUCH_TIME * duration_multiplier())
 	if _effects.has("burning_touch") and randf() < EquipmentCatalog.BURN_TOUCH_CHANCE:
-		enemy.apply_burn(EquipmentCatalog.BURN_TOUCH_TIME * duration_multiplier(), EquipmentCatalog.BURN_TOUCH_DAMAGE)
+		enemy.apply_burn(EquipmentCatalog.BURN_TOUCH_TIME * duration_multiplier(), EquipmentCatalog.BURN_TOUCH_DAMAGE, "equipment")
 
 ## Legendary "empowered": charges every EMPOWER_INTERVAL seconds; the next
 ## hit spends it (see _apply_damage).
@@ -1799,9 +1824,9 @@ func _tick_weapon(id: String) -> void:
 			player.play_attack()
 
 ## Hero weapon: aimed at the nearest enemy in range. Grows with its own
-## level plus passives (Fuerza, Enfriamiento, Amplitud, Velocidad de
-## proyectil, Crítico) and permanent upgrades/equipment. Several shots
-## (Multiproyectil, weapon level, volley evolution) go out as a quick volley,
+## level plus passives (Fuerza, Enfriamiento, Velocidad de proyectil,
+## Crítico) and permanent upgrades/equipment; Amplitud is only for the
+## abilities. Several shots (weapon level, volley evolution) go out as a quick volley,
 ## each shot re-aimed at the nearest enemy not already doomed by the shots in
 ## flight — so a lone enemy takes them all.
 func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, interval: float) -> bool:
@@ -1821,15 +1846,16 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 	var base_damage := (BASIC_ATTACK_BASE_DAMAGE + bonus_damage * 2) * float(stats["damage"])
 	var evo_trait := AbilityCatalog.weapon_trait(id) if is_evolved(id) else ""
 	if evo_trait != "":
-		base_damage *= AbilityCatalog.WEAPON_EVO_DAMAGE
+		base_damage *= AbilityCatalog.weapon_evo_damage(id)
+	var evo_power := AbilityCatalog.weapon_evo_power(id)
 	var final_damage := int(round(base_damage * damage_multiplier() * hero_data.damage_modifier))
 	var attack_count := int(_weapon_attack_counts.get(id, 0)) + 1
 	_weapon_attack_counts[id] = attack_count
 	if attack_count % 3 == 0:
 		if evo_trait == "quake":
-			_weapon_quake(id, hero_data, final_damage)
+			_weapon_quake(id, hero_data, int(final_damage * evo_power))
 		elif evo_trait == "meteor":
-			_spawn_meteor(living_enemies[0].global_position, (METEOR_BASE_RADIUS + 20.0) * area_multiplier(), final_damage * 2, 0.5)
+			_spawn_meteor(living_enemies[0].global_position, (METEOR_BASE_RADIUS + 20.0) * area_multiplier(), int(final_damage * evo_power), 0.5, false, id)
 
 	# Some melee heroes (e.g. Theron) land an area hit instead of a
 	# single-target one every Nth swing — that replaces this attack entirely.
@@ -1837,7 +1863,7 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 		_trigger_melee_aoe(id, hero_data, final_damage)
 		return true
 
-	var shot_count := 1 + amount_bonus() + int(stats["shots"]) + (2 if evo_trait == "volley" else 0)
+	var shot_count := weapon_shot_count(stats, evo_trait)
 	var shot := {
 		"id": id,
 		"hero": hero_data,
@@ -1857,6 +1883,11 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 	else:
 		_weapon_bursts.erase(id)
 	return true
+
+## Shots per weapon attack: its level and the volley evolution. Amplitud
+## doesn't count here (it is only for the abilities).
+func weapon_shot_count(stats: Dictionary, evo_trait: String) -> int:
+	return 1 + int(stats["shots"]) + (2 if evo_trait == "volley" else 0)
 
 ## Fires the shots a volley still owes, spaced by its gap. A volley with no
 ## target left (all dead, out of range or off screen) is dropped.
@@ -1950,7 +1981,7 @@ func _trigger_melee_aoe(id: String, hero_data: CharacterData, hit_damage: int) -
 	for enemy in enemies:
 		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(player.global_position) < radius:
 			if not _apply_damage(enemy, hit_damage, false, true, id):
-				_apply_hero_guaranteed_status(enemy, hero_data)
+				_apply_hero_guaranteed_status(enemy, hero_data, id)
 			if is_evolved(id):
 				_weapon_evo_hit(id, enemy, enemy.global_position, hit_damage, player.global_position.direction_to(enemy.global_position))
 	var fx := EmberfallProjectile.new()
@@ -1979,7 +2010,7 @@ func _process(_delta: float) -> void:
 			var hit_pos: Vector2 = enemy.global_position
 			var source := str(projectile.get_meta("source", "basic"))
 			if not _apply_damage(enemy, projectile.damage_amount, false, true, source):
-				_apply_hero_guaranteed_status(enemy, projectile.get_meta("hero", null))
+				_apply_hero_guaranteed_status(enemy, projectile.get_meta("hero", null), source)
 			if AbilityCatalog.is_weapon(source) and is_evolved(source):
 				_weapon_evo_hit(source, enemy, hit_pos, projectile.damage_amount, projectile.global_position.direction_to(hit_pos))
 			_spawn_impact_flash(hit_pos, projectile.color)
@@ -2046,23 +2077,22 @@ func _segment_distance_squared(point: Vector2, from: Vector2, to: Vector2) -> fl
 ## Golden weapon traits that fire on every hit (AbilityCatalog.WEAPON_EVOLUTIONS).
 const EVO_BLAST_RADIUS := 64.0
 const EVO_CHAIN_RANGE := 170.0
-const EVO_LEECH_CHANCE := 0.06
-const EVO_EXECUTE_SHARE := 0.25
 func _weapon_evo_hit(id: String, enemy: EmberfallEnemy, at: Vector2, hit_damage: int, dir: Vector2) -> void:
 	var hero_data := AbilityCatalog.weapon_hero(id)
+	var power := AbilityCatalog.weapon_evo_power(id)
 	match AbilityCatalog.weapon_trait(id):
 		"blast":
 			var radius := EVO_BLAST_RADIUS * area_multiplier()
 			for other in enemies.duplicate():
 				if is_instance_valid(other) and not other.dead and other != enemy and other.global_position.distance_to(at) < radius:
-					if not _apply_damage(other, int(hit_damage * 0.5), false, false, id):
-						_apply_hero_guaranteed_status(other, hero_data)
+					if not _apply_damage(other, int(hit_damage * power), false, false, id):
+						_apply_hero_guaranteed_status(other, hero_data, id)
 			_spawn_burst_fx(at, radius, hero_data.attack_color if hero_data else EmberfallFx.GOLD)
 		"pool":
-			_spawn_poison_pool(at, 3)
+			_spawn_poison_pool(at, int(power), id)
 		"split":
 			for turn in [-0.7, 0.7]:
-				_spawn_shard(at, dir.rotated(turn), maxi(1, hit_damage / 2), 0, 0.8, 420.0 * proj_speed_multiplier(), false)
+				_spawn_shard(at, dir.rotated(turn), maxi(1, int(hit_damage * power)), 0, 0.8, 420.0 * proj_speed_multiplier(), false, id, 1)
 		"chain":
 			var hit: Array = [enemy]
 			var from := at
@@ -2074,14 +2104,14 @@ func _weapon_evo_hit(id: String, enemy: EmberfallEnemy, at: Vector2, hit_damage:
 				hit.append(next)
 				_spawn_chain_fx(from, next.global_position)
 				from = next.global_position
-				if not _apply_damage(next, int(hit_damage * 0.6), false, true, id):
-					_apply_hero_guaranteed_status(next, hero_data)
+				if not _apply_damage(next, int(hit_damage * power), false, true, id):
+					_apply_hero_guaranteed_status(next, hero_data, id)
 		"leech":
-			if randf() < EVO_LEECH_CHANCE:
+			if randf() < power:
 				player.heal(1)
 				spawn_sparks(player.global_position, Color("ff5a6e"), 6, 90.0)
 		"execute":
-			if is_instance_valid(enemy) and not enemy.dead and not enemy.is_boss and enemy.hp <= int(enemy.max_hp * EVO_EXECUTE_SHARE):
+			if is_instance_valid(enemy) and not enemy.dead and not enemy.is_boss and enemy.hp <= int(enemy.max_hp * power):
 				spawn_ring(at, EmberfallFx.GOLD, 30.0, 0.25, 3.0)
 				_apply_damage(enemy, enemy.hp + 1, false, false, id)
 
@@ -2100,15 +2130,15 @@ func _weapon_quake(id: String, hero_data: CharacterData, hit_damage: int) -> voi
 ## HERO-01: ties each mage's element to their weapon instead of luck
 ## (AUD-05) — Vaelor's fire always burns, Azyren's ice always briefly
 ## freezes, Orven's poison always poisons, whoever wields it.
-func _apply_hero_guaranteed_status(enemy: EmberfallEnemy, hero_data: CharacterData) -> void:
+func _apply_hero_guaranteed_status(enemy: EmberfallEnemy, hero_data: CharacterData, source: String) -> void:
 	if not is_instance_valid(enemy) or enemy.dead:
 		return
 	if hero_data == null:
 		return
 	match hero_data.guaranteed_status:
-		"burn": enemy.apply_burn(3.0 * duration_multiplier(), 5)
+		"burn": enemy.apply_burn(3.0 * duration_multiplier(), 5, source)
 		"freeze": enemy.apply_freeze(0.5 * duration_multiplier())
-		"poison": enemy.apply_poison(3.0 * duration_multiplier(), 4)
+		"poison": enemy.apply_poison(3.0 * duration_multiplier(), 4, 1, source)
 
 ## Grants the kill, drops gold OR xp (never both), and ends the run in
 ## victory once the stage boss falls.
@@ -2144,7 +2174,7 @@ func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 		spawn_pickup(enemy.global_position + Vector2(0, 18), EmberfallPickup.Kind.POTION)
 	if _effects.has("void_burst") and randf() < EquipmentCatalog.VOID_BURST_CHANCE:
 		# Deferred so a burst that kills doesn't chain inside this call.
-		_void_burst.call_deferred(enemy.global_position, int(round(EquipmentCatalog.VOID_BURST_DAMAGE * damage_multiplier())))
+		_void_burst.call_deferred(enemy.global_position, int(round(EquipmentCatalog.VOID_BURST_DAMAGE * damage_multiplier())), 1.0, "equipment")
 	if enemy == boss:
 		SfxPlayer.play("boss/boss_defeated.wav", false)
 		end_run(true)
@@ -2255,8 +2285,13 @@ func speed_multiplier() -> float:
 func regen_per_second() -> float:
 	return passive_level("regen") * 0.03 + _up("regen") * (1.0 / 30.0)
 
+## Chance that a hit is fully blocked. Every source adds up (passive, upgrade,
+## helmet, Cavernas set, chests), so it stops at ARMOR_BLOCK_CAP: past that the
+## hero would be almost untouchable.
+const ARMOR_BLOCK_CAP := 0.6
+
 func armor_block_chance() -> float:
-	return passive_level("armor") * 0.08 + _up("armor") * 0.03 + _eq("block") / 100.0 + _bonus("armor")
+	return minf(ARMOR_BLOCK_CAP, passive_level("armor") * 0.08 + _up("armor") * 0.03 + _eq("block") / 100.0 + _bonus("armor"))
 
 func crit_chance() -> float:
 	return passive_level("crit") * 0.08 + _up("crit") * 0.03 + _eq("crit") / 100.0 + _bonus("crit_chance")
@@ -2278,6 +2313,7 @@ func area_multiplier() -> float:
 func duration_multiplier() -> float:
 	return 1.0 + passive_level("duration") * 0.15 + _up("duration") * 0.08
 
+## Amplitud: extra projectiles for the abilities, never for the basic attack.
 func amount_bonus() -> int:
 	return passive_level("amount") + _up("amount")
 
@@ -2293,17 +2329,17 @@ func proj_speed_multiplier() -> float:
 
 ## Every level is the same length: what changes is the share of it that a gem
 ## fills (blue_gem_percent). Large enough that a +4 % bonus still counts when a
-## gem is worth 1 %.
+## gem is worth 0.25 %.
 const XP_PER_LEVEL := 10000
 ## Percentage of the level a blue gem fills: [up to this level, %]. From
 ## there on, BLUE_GEM_LAST_PERCENT.
-const BLUE_GEM_PERCENT := [[1, 15], [3, 10], [5, 8], [7, 6], [9, 5], [10, 4], [12, 3], [14, 2]]
-const BLUE_GEM_LAST_PERCENT := 1
+const BLUE_GEM_PERCENT := [[1, 15.0], [3, 10.0], [4, 8.0], [5, 6.0], [6, 5.0], [7, 4.0], [9, 3.0], [11, 2.0], [14, 1.0], [19, 0.5]]
+const BLUE_GEM_LAST_PERCENT := 0.25
 
-static func blue_gem_percent(hero_level: int) -> int:
+static func blue_gem_percent(hero_level: int) -> float:
 	for step in BLUE_GEM_PERCENT:
 		if hero_level <= int(step[0]):
-			return int(step[1])
+			return float(step[1])
 	return BLUE_GEM_LAST_PERCENT
 
 ## A gem worth `blue_gems` blue ones. They are added one by one, so a pile
@@ -2458,7 +2494,7 @@ func _apply_evolution(source: String) -> void:
 	_spawn_burst_fx(player.global_position, 170.0, EmberfallFx.GOLD)
 	SfxPlayer.play("progression/fusion_unlocked.wav", false)
 
-const VITALITY_HP := 2 # 1 full heart per pick
+const VITALITY_HP := 1 # half a heart per pick
 const SKIP_HEAL := 1
 const SKIP_GOLD := 5
 
@@ -2554,7 +2590,7 @@ func end_run(victory: bool) -> void:
 			"chests": _chests_opened, "evolutions": _evolutions_done,
 			"gold_collected": maxi(0, GameState.gold - _gold_at_start),
 			"damage": damage_by_source.duplicate(),
-			"skills": skills.duplicate(), "evolved": evolved.duplicate(),
+			"skills": skills.duplicate(), "passives": passives.duplicate(), "evolved": evolved.duplicate(),
 			"unlocked": newly,
 			"loot": GameState.grant_run_loot(_loot),
 		}
@@ -2635,6 +2671,7 @@ func capture_snapshot() -> Dictionary:
 			"aegis_charges": aegis_charges, "aegis_clock": _aegis_clock,
 			"cataclysm_clock": _cataclysm_clock, "empower_clock": _empower_clock, "empowered": _empowered,
 			"damage_by_source": damage_by_source.duplicate(), "gold_collected": gold_this_run(),
+			"gold_fraction": _gold_fraction, "hero_shield": hero_shield,
 			"weapon_attacks": _weapon_attack_counts.duplicate(), "autosave_clock": _autosave_clock,
 			"equip": _equip.duplicate(), "effects": _effects.keys(), "upgrades": _run_upgrades.duplicate(),
 			"bonuses": run_bonuses.duplicate(),
@@ -2747,6 +2784,8 @@ func _restore(snapshot: Dictionary) -> void:
 	# The gold picked up so far is already in the profile; keep "+N ORO"
 	# right even if the player spent gold in the menu meanwhile.
 	_gold_at_start = GameState.gold - maxi(0, RunSnapshot.i(w.get("gold_collected"), 0))
+	_gold_fraction = clampf(RunSnapshot.f(w.get("gold_fraction"), 0.0), 0.0, 1.0)
+	hero_shield = clampi(RunSnapshot.i(w.get("hero_shield"), 0), 0, HERO_SHIELD_MAX)
 	_refresh_powers()
 	for entry in RunSnapshot.list(snapshot.get("enemies")):
 		if entry is Dictionary:
@@ -2846,10 +2885,20 @@ func _on_enemy_removed(enemy: EmberfallEnemy) -> void:
 func _on_orb_removed(orb: EmberfallXPOrb) -> void:
 	if orb.collected:
 		if orb.is_gold:
-			GameState.add_gold(int(round(orb.value * gold_multiplier())))
+			_collect_coins(orb.value)
 		else:
 			collect_gem(orb.value)
 	orbs.erase(orb)
+
+## A coin is worth 1, so the gold bonuses add up in fractions: what doesn't
+## make a whole coin yet waits for the next one.
+var _gold_fraction := 0.0
+
+func _collect_coins(coins: int) -> void:
+	_gold_fraction += coins * gold_multiplier()
+	var whole := int(floorf(_gold_fraction + 0.0001))
+	_gold_fraction = maxf(0.0, _gold_fraction - whole)
+	GameState.add_gold(whole)
 
 func _on_pickup_removed(pickup: EmberfallPickup) -> void:
 	pickups.erase(pickup)

@@ -13,8 +13,18 @@ static var _art := {}
 
 var current_units := 6
 var max_units := 6
+## Hits a shield absorbs before any heart is lost (Égida Rúnica, mages).
+var shields := 0
+const SHIELD_COLOR := Color("4fa8ff")
 var heart_size := 18.0
 var spacing := 4.0
+## Widest the row may get (0 = no limit): past it the hearts shrink to fit.
+var max_width := 0.0
+## Size and gap actually drawn (heart_size / spacing, shrunk to max_width).
+var _cell := 18.0
+var _gap := 4.0
+## max_width the row was last laid out for.
+var _laid_width := 0.0
 var filled_color := Color.WHITE
 var empty_color := Color(0.30, 0.26, 0.40, 0.85)
 
@@ -22,19 +32,38 @@ func _init() -> void:
 	# The heart art is big and drawn small: smooth it instead of nearest.
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
-func set_hearts(current: int, max_val: int) -> void:
-	if current == current_units and max_val == max_units and custom_minimum_size.x > 0.0:
+func set_hearts(current: int, max_val: int, shield_count: int = 0) -> void:
+	if current == current_units and max_val == max_units and shield_count == shields and custom_minimum_size.x > 0.0 and max_width == _laid_width:
 		return
 	current_units = current
 	max_units = max_val
-	var heart_count := int(ceil(max_units / 2.0))
-	custom_minimum_size = Vector2(heart_count * (heart_size + spacing), heart_size)
+	shields = shield_count
+	_laid_width = max_width
+	var count := int(ceil(max_units / 2.0)) + shields
+	var shrink := 1.0
+	if max_width > 0.0 and count * (heart_size + spacing) > max_width:
+		shrink = max_width / (count * (heart_size + spacing))
+	_cell = heart_size * shrink
+	_gap = spacing * shrink
+	custom_minimum_size = Vector2(count * (_cell + _gap), _cell)
 	size = custom_minimum_size
 	queue_redraw()
 
 func _draw() -> void:
 	# Dark outline pass first so the hearts read over any floor or effect.
-	draw_row(self, Vector2.ZERO, heart_size, spacing, current_units, max_units, filled_color, empty_color, true)
+	draw_row(self, Vector2.ZERO, _cell, _gap, current_units, max_units, filled_color, empty_color, true)
+	for i in shields:
+		_draw_shield(Vector2((int(ceil(max_units / 2.0)) + i) * (_cell + _gap), 0))
+
+## A small blue shield the size of a heart.
+func _draw_shield(at: Vector2) -> void:
+	var shape := PackedVector2Array()
+	for point: Vector2 in [Vector2(0.5, 0.04), Vector2(0.9, 0.18), Vector2(0.88, 0.55), Vector2(0.5, 0.97), Vector2(0.12, 0.55), Vector2(0.1, 0.18)]:
+		shape.append(at + point * _cell)
+	draw_colored_polygon(shape, SHIELD_COLOR)
+	draw_colored_polygon(PackedVector2Array([shape[0], shape[1], shape[2], shape[3]]), SHIELD_COLOR.darkened(0.3))
+	shape.append(shape[0])
+	draw_polyline(shape, Color(0.05, 0.03, 0.10), maxf(1.5, _cell * 0.09), true)
 
 ## Static so world-space nodes (Node2D, not just Control) can draw the same
 ## hearts directly in their own _draw() without instancing this scene.

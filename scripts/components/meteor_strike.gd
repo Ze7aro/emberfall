@@ -6,6 +6,8 @@ class_name EmberfallMeteorStrike
 ## player's warning too, so it reads the same as a boss telegraph.
 
 var game_ref: Node
+## Ability or weapon the damage is credited to.
+var source_id := "meteor"
 var radius := 50.0
 var damage := 30
 var telegraph := 0.7
@@ -45,8 +47,8 @@ func _land() -> void:
 	if is_instance_valid(game_ref):
 		for enemy in game_ref.enemies:
 			if is_instance_valid(enemy) and not enemy.dead and global_position.distance_to(enemy.global_position) < radius:
-				enemy.apply_burn(burn_duration, maxi(2, damage / 8))
-				game_ref._apply_damage(enemy, damage, true, true, "meteor")
+				enemy.apply_burn(burn_duration, maxi(2, damage / 8), source_id)
+				game_ref._apply_damage(enemy, damage, true, true, source_id)
 		var fire := Color("ff5a3a") if cataclysm else Color("ff8a3d")
 		game_ref.spawn_ring(global_position, fire, radius * 1.15, 0.4, 7.0, true, true)
 		game_ref.spawn_ring(global_position, Color("ffd38a"), radius * 0.6, 0.25, 4.0, false, true)

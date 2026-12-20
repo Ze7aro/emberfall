@@ -25,6 +25,8 @@ var direct_damage := 0
 var poison_duration := 1.0
 var stack_cap := 1
 var game_ref: Node
+## Ability or weapon the damage is credited to.
+var source_id := "poison_bomb"
 ## Plaga Abisal: the pool slowly drifts toward the nearest enemy.
 var chase_speed := 0.0
 ## It is slow: looking for the nearest enemy a few times a second is enough.
@@ -44,7 +46,7 @@ var _restored := false
 func to_snapshot() -> Dictionary:
 	return {"kind": "pool", "pos": [global_position.x, global_position.y], "radius": radius, "lifetime": lifetime,
 		"tick": tick_damage, "direct": direct_damage, "poison_duration": poison_duration,
-		"stack_cap": stack_cap, "chase": chase_speed, "elapsed": _elapsed, "tick_clock": _tick_clock}
+		"stack_cap": stack_cap, "source": source_id, "chase": chase_speed, "elapsed": _elapsed, "tick_clock": _tick_clock}
 
 func apply_snapshot(data: Dictionary) -> void:
 	radius = clampf(RunSnapshot.f(data.get("radius"), radius), 1.0, 600.0)
@@ -53,6 +55,7 @@ func apply_snapshot(data: Dictionary) -> void:
 	direct_damage = maxi(0, RunSnapshot.i(data.get("direct"), 0))
 	poison_duration = clampf(RunSnapshot.f(data.get("poison_duration"), 1.0), 0.0, 10.0)
 	stack_cap = clampi(RunSnapshot.i(data.get("stack_cap"), 1), 1, 5)
+	source_id = RunSnapshot.s(data.get("source"), source_id)
 	chase_speed = maxf(0.0, RunSnapshot.f(data.get("chase"), 0.0))
 	_elapsed = clampf(RunSnapshot.f(data.get("elapsed"), 0.0), 0.0, lifetime)
 	_tick_clock = RunSnapshot.f(data.get("tick_clock"), 0.0)
@@ -119,10 +122,10 @@ func _apply_tick() -> void:
 	for enemy in game_ref.enemies.duplicate():
 		if not is_instance_valid(enemy) or enemy.dead or global_position.distance_to(enemy.global_position) >= radius:
 			continue
-		if direct_damage > 0 and game_ref._apply_damage(enemy, direct_damage, true, true, "poison_bomb", false):
+		if direct_damage > 0 and game_ref._apply_damage(enemy, direct_damage, true, true, source_id, false):
 			continue
 		if is_instance_valid(enemy) and not enemy.dead:
-			enemy.apply_poison(poison_duration, tick_damage, stack_cap)
+			enemy.apply_poison(poison_duration, tick_damage, stack_cap, source_id)
 
 ## Outline at this moment for a pool of radius 1; `width` 0 = its filled area.
 func _edge_mesh(width: float) -> ArrayMesh:
