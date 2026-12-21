@@ -720,9 +720,9 @@ const ESSENCE_OFFERS := [
 ]
 ## Every catalogue that may hold real-money offers, by delivery kind.
 const STORE_OFFERS := {"coin": COIN_OFFERS, "energy": ENERGY_OFFERS, "essence": ESSENCE_OFFERS}
-## Hourglass packs, bought with gems.
+## Hourglass packs, bought with gems. The single one is not here: it is free
+## for an ad, and sold for Essence while that ad waits (HOURGLASS_ESSENCE_COST).
 const HOURGLASS_OFFERS := [
-	{"id": "reloj_arena_1", "amount": 1, "cost": 30, "art": "x1"},
 	{"id": "reloj_arena_3", "amount": 3, "cost": 80, "art": "x3"},
 	{"id": "reloj_arena_5", "amount": 5, "cost": 125, "art": "x5"},
 ]
@@ -948,6 +948,22 @@ func hourglass_ad_seconds_left() -> int:
 	if hourglass_ad_at <= 0.0:
 		return 0
 	return maxi(0, int(ceil(hourglass_ad_at + HOURGLASS_AD_SECONDS - Time.get_unix_time_from_system())))
+
+## The single hourglass costs this much Essence, but only once the free one
+## was taken: while it can be had for an ad, it is not sold.
+const HOURGLASS_ESSENCE_COST := 100
+
+func buy_hourglass_with_essence() -> bool:
+	if hourglass_ad_seconds_left() <= 0 or essence < HOURGLASS_ESSENCE_COST:
+		SfxPlayer.play("economy/purchase_failed.wav", false)
+		return false
+	essence -= HOURGLASS_ESSENCE_COST
+	essence_changed.emit(essence)
+	hourglasses += 1
+	hourglass_changed.emit()
+	SfxPlayer.play("economy/purchase_success.wav", false)
+	save()
+	return true
 
 ## -- Daily gift: seven in a row, then the week starts again --
 

@@ -88,9 +88,9 @@ Los paquetes están en `COIN_OFFERS`, `ENERGY_OFFERS` y `ESSENCE_OFFERS` de `Gam
 Con gemas se compran los baúles y los relojes de arena:
 
 - Baúles (`CHEST_TIERS`): de a uno o de a 10, con un 10 % de descuento (`CHEST_BULK_DISCOUNT`).
-- Reloj de arena (`HOURGLASS_OFFERS`): packs de 1, 3 y 5 por 30, 80 y 125 gemas. Se usa desde Inicio y la campaña va a ×2 durante 20 minutos de tiempo real; las mazmorras no se aceleran. Usar otro suma sus 20 minutos. La pausa, la subida de nivel y los menús siguen a velocidad normal.
+- Reloj de arena (`HOURGLASS_OFFERS`): packs de 3 y 5 por 80 y 125 gemas. El reloj suelto no se vende con gemas: ver abajo. Se usa desde Inicio y la campaña va a ×2 durante 20 minutos de tiempo real; las mazmorras no se aceleran. Usar otro suma sus 20 minutos. La pausa, la subida de nivel y los menús siguen a velocidad normal.
 
-Además, cada 2 días un anuncio recompensado da un reloj gratis (`HOURGLASS_AD_SECONDS`).
+El reloj suelto es primero gratis con un anuncio recompensado, uno cada 2 días (`HOURGLASS_AD_SECONDS`). Una vez pedido, la misma carta lo vende por 100 de Esencia (`HOURGLASS_ESSENCE_COST`) hasta que termina la espera y vuelve el anuncio; mientras el gratis está disponible no se vende.
 
 ### Regalo diario
 

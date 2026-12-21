@@ -136,7 +136,7 @@ func _test_reloj_de_arena() -> void:
 	_state.hourglass_ends_at = 0.0
 	_expect(not _state.use_hourglass(), "sin relojes no se puede usar ninguno")
 	var amounts: Array = _state.HOURGLASS_OFFERS.map(func(o): return int(o.amount))
-	_expect(amounts == [1, 3, 5], "se vende en packs de 1, 3 y 5")
+	_expect(amounts == [3, 5], "con gemas se vende en packs de 3 y 5 (el de 1 va por anuncio o Esencia)")
 	for i in _state.HOURGLASS_OFFERS.size():
 		var offer: Dictionary = _state.HOURGLASS_OFFERS[i]
 		if i > 0:
@@ -147,7 +147,8 @@ func _test_reloj_de_arena() -> void:
 		_expect(not _state.buy_hourglass_offer(i) and _state.hourglasses == owned, "sin gemas no se compra")
 		_state.gems = int(offer.cost)
 		_expect(_state.buy_hourglass_offer(i) and _state.gems == 0 and _state.hourglasses == owned + int(offer.amount), "el pack de %d se entrega y se cobra" % offer.amount)
-	_expect(not _state.buy_hourglass_offer(-1) and not _state.buy_hourglass_offer(3), "un pack inexistente se rechaza")
+	_expect(not _state.buy_hourglass_offer(-1) and not _state.buy_hourglass_offer(2), "un pack inexistente se rechaza")
+	_state.hourglasses = 9
 	for screen in ["playing", "paused", "level_up"]:
 		_state.screen = screen
 		_expect(not _state.use_hourglass() and _state.hourglasses == 9, "no se activa con una partida en marcha (%s)" % screen)
@@ -188,6 +189,23 @@ func _test_reloj_por_anuncio() -> void:
 	_expect(not _state.grant_ad_offer(id), "unos segundos antes todavía no")
 	_state.hourglass_ad_at -= 11.0
 	_expect(_state.grant_ad_offer(id) and _state.hourglasses == 2, "a los 2 días se puede de nuevo")
+	# Reloj suelto: mientras el gratis está disponible no se vende; una vez
+	# pedido, se compra con Esencia hasta que vuelve el anuncio.
+	var essence: int = _state.essence
+	var cost: int = _state.HOURGLASS_ESSENCE_COST
+	_state.hourglass_ad_at = 0.0
+	_state.essence = cost * 3
+	_expect(not _state.buy_hourglass_with_essence() and _state.hourglasses == 2 and _state.essence == cost * 3, "con el gratis disponible no se vende por Esencia")
+	_expect(_state.grant_ad_offer(id) and _state.hourglasses == 3, "se pide el gratis")
+	_expect(_state.buy_hourglass_with_essence() and _state.hourglasses == 4 and _state.essence == cost * 2, "después se compra con Esencia")
+	_expect(_state.buy_hourglass_with_essence() and _state.hourglasses == 5 and _state.essence == cost, "y se puede repetir")
+	_state.essence = cost - 1
+	_expect(not _state.buy_hourglass_with_essence() and _state.hourglasses == 5 and _state.essence == cost - 1, "sin Esencia suficiente no se compra")
+	_state.hourglass_ad_at -= 172801.0
+	_state.essence = cost
+	_expect(not _state.buy_hourglass_with_essence() and _state.essence == cost, "al volver el anuncio deja de venderse")
+	_state.essence = essence
+	_state.hourglasses = 2
 	_state.hourglass_ad_at += 999999.0
 	_state._check_period_resets()
 	_expect(_state.hourglass_ad_seconds_left() <= 172800, "atrasar el reloj del dispositivo no deja la espera trabada")
