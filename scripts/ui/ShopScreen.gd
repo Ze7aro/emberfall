@@ -86,9 +86,9 @@ const OFFER_ART := {
 	"recarga_esencia_baja": "shop/essence_small.png",
 	"recarga_esencia_media": "shop/essence_medium.png",
 	"recarga_esencia_grande": "shop/essence_large.png",
-	"reloj_arena_1": "icons/hourglass.png",
-	"reloj_arena_3": "shop/hourglass_3.png",
-	"reloj_arena_5": "shop/hourglass_5.png",
+	"reloj_arena_1": "acelerador_run.png",
+	"reloj_arena_3": "acelerador_run.png",
+	"reloj_arena_5": "acelerador_run.png",
 	"baul_comun": "shop/chest_common.png",
 	"baul_epico": "shop/chest_epic.png",
 }
@@ -103,7 +103,8 @@ func _art_node(offer_id: String, fallback: Label, height: float) -> Control:
 	var rect := _GlowRect.new()
 	rect.glow = glow_color
 	rect.texture = load(path) as Texture2D
-	rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# Small pixel art stays sharp; big art (shrunk a lot) is smoothed instead.
+	rect.texture_filter = UiTheme.filter_for(rect.texture, height)
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rect.custom_minimum_size = Vector2(0, height)

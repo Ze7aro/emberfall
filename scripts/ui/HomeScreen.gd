@@ -116,7 +116,7 @@ func _build_missions_side() -> void:
 		if main_layout:
 			main_layout.open_modal(&"login")
 	, GameState.can_claim_login, GameState.login_changed)
-	var side := _side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/ui/icons/hourglass.png", "Reloj", _open_hourglass
+	var side := _side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/ui/acelerador_run.png", "Reloj", _open_hourglass
 	, func() -> bool: return false, GameState.notifications_changed)
 	var caption: Label = side.get_node("Caption")
 	var ring: StyleBoxFlat = (side.get_node("Ring") as Panel).get_theme_stylebox("panel")
@@ -196,7 +196,7 @@ func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press
 	side.add_child(caption)
 	var icon := TextureRect.new()
 	icon.texture = load(icon_path) as Texture2D
-	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.texture_filter = UiTheme.filter_for(icon.texture, SIDE_SIZE)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

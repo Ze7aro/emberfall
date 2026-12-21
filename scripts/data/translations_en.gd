@@ -154,6 +154,8 @@ const TABLE := {
 
 	# --- Jefes y bestiario ---------------------------------------------------
 	"Coloso Rúnico": "Runic Colossus",
+	"Guardián del Alba": "Dawn Guardian",
+	"Ojo del Abismo": "Eye of the Abyss",
 	"Guardián Hueco": "Hollow Guardian",
 	"Matriarca de Ceniza": "Ash Matriarch",
 	"Coloso del Glaciar": "Glacier Colossus",

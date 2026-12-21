@@ -168,6 +168,8 @@ var _floor_period := Vector2.ZERO
 var _decor_textures: Array = [] # [name, Texture2D]
 var _decor_chunks := {} # Vector2i -> Array[Sprite2D]
 var _chapter := 1
+## Daily dungeons: a small closed map (null on the endless campaign field).
+var _arena: EmberfallDungeonArena
 
 func _build_biome_background() -> void:
 	_chapter = int(GameState.current_stage_context.get("chapter", 1))
@@ -195,8 +197,16 @@ func _build_biome_background() -> void:
 		_floor_sprite.modulate = FLOOR_SHADE
 		_floor_sprite.z_index = -99
 		add_child(_floor_sprite)
-	_decor_textures = _load_decor_textures(_chapter)
+	if ChapterCatalog.arena_style(_chapter) != "":
+		_arena = EmberfallDungeonArena.new()
+		_arena.setup(self, _chapter)
+		add_child(_arena)
+	else:
+		_decor_textures = _load_decor_textures(_chapter)
 	_follow_floor(Vector2.ZERO)
+
+func arena() -> EmberfallDungeonArena:
+	return _arena
 
 ## Called every frame: keeps the floor under the camera and decor around it.
 func _follow_floor(center: Vector2) -> void:
@@ -255,40 +265,49 @@ func _spawn_decor_chunk(chunk: Vector2i) -> Array[Node2D]:
 	for i in DECOR_PER_CHUNK:
 		var at := (Vector2(chunk) + Vector2(rng.randf(), rng.randf())) * DECOR_CHUNK
 		var pick: Array = _decor_textures[rng.randi() % _decor_textures.size()]
-		var decor_name: String = pick[0]
-		var tex: Texture2D = pick[1]
+		var size := DECOR_SIZE * rng.randf_range(0.8, 1.15)
+		var flip := rng.randf() < 0.5
 		if at.length() < 160.0:
 			continue # keep the starting spot clear
-		var decor := Sprite2D.new()
-		decor.texture = tex
-		decor.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		var k := DECOR_SIZE * rng.randf_range(0.8, 1.15) / float(maxi(tex.get_width(), tex.get_height()))
-		decor.scale = Vector2(k * (-1.0 if rng.randf() < 0.5 else 1.0), k)
-		decor.position = at
-		decor.modulate = Color(0.78, 0.78, 0.84)
-		decor.z_index = -98
-		add_child(decor)
-		made.append(decor)
-		if DECOR_SOLID.has(decor_name):
-			var drawn := tex.get_size() * absf(k)
-			var body := StaticBody2D.new()
-			body.collision_layer = 1
-			body.collision_mask = 0
-			var shape := CollisionShape2D.new()
-			var circle := CircleShape2D.new()
-			circle.radius = maxf(drawn.x, drawn.y) * float(DECOR_SOLID[decor_name])
-			shape.shape = circle
-			body.add_child(shape)
-			# At the base of the prop, where it meets the floor.
-			body.position = at + Vector2(0, drawn.y * 0.5 - circle.radius * 0.8)
-			add_child(body)
-			made.append(body)
+		made.append_array(place_decor(at, str(pick[0]), pick[1], size, flip))
+	return made
+
+## One prop: its picture (longest side `size`) and, for a solid kind, a
+## circle at its base that the hero and enemies bump into.
+func place_decor(at: Vector2, decor_name: String, tex: Texture2D, size: float, flip: bool) -> Array[Node2D]:
+	var made: Array[Node2D] = []
+	var decor := Sprite2D.new()
+	decor.texture = tex
+	decor.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var k := size / float(maxi(tex.get_width(), tex.get_height()))
+	decor.scale = Vector2(k * (-1.0 if flip else 1.0), k)
+	decor.position = at
+	decor.modulate = Color(0.78, 0.78, 0.84)
+	decor.z_index = -98
+	add_child(decor)
+	made.append(decor)
+	if DECOR_SOLID.has(decor_name):
+		var drawn := tex.get_size() * absf(k)
+		var body := StaticBody2D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var shape := CollisionShape2D.new()
+		var circle := CircleShape2D.new()
+		circle.radius = maxf(drawn.x, drawn.y) * float(DECOR_SOLID[decor_name])
+		shape.shape = circle
+		body.add_child(shape)
+		# At the base of the prop, where it meets the floor.
+		body.position = at + Vector2(0, drawn.y * 0.5 - circle.radius * 0.8)
+		add_child(body)
+		made.append(body)
 	return made
 
 ## Infinite map: regular enemies the player outran reappear ahead of them
 ## instead of trailing forever off-screen. Bosses, élites and the mini-boss
 ## stay put (the player is meant to deal with them).
 func _recycle_far_enemies() -> void:
+	if _arena != null:
+		return # a closed map: nobody gets left behind
 	var heading: Vector2 = player.velocity.normalized() if player.velocity.length() > 10.0 else Vector2.from_angle(randf() * TAU)
 	for enemy in enemies:
 		if not is_instance_valid(enemy) or enemy.dead or enemy.is_boss or enemy.elite_tier > 0:
@@ -341,6 +360,8 @@ func _ready() -> void:
 	player.setup(self)
 	player.died.connect(_on_player_died)
 	add_child(player)
+	if _arena != null:
+		player.set_camera_bounds(_arena.camera_rect())
 	# Built now rather than on the first hit, where it would cause a hitch.
 	EmberfallShape.atlas()
 	sparks = EmberfallSparks.new()
@@ -467,12 +488,22 @@ func _physics_process(delta: float) -> void:
 const RECYCLE_INTERVAL := 0.25
 var _recycle_clock := 0.0
 
+## In an arena the boss makes an entrance first (EmberfallDungeonArena),
+## which calls _create_boss() when it lands or comes out of its rift.
 func spawn_boss() -> void:
+	if _arena != null:
+		if not _arena.boss_arriving():
+			GameState.set_boss_encounter(true)
+			_arena.boss_entrance()
+		return
+	_create_boss(offscreen_spawn_point(BIG_SPAWN_MARGIN_BOSS))
+
+func _create_boss(at: Vector2) -> EmberfallBoss:
 	boss_spawned = true
 	GameState.set_boss_encounter(true)
 	SfxPlayer.play("boss/boss_spawn.wav", false)
 	boss = EmberfallBoss.new()
-	boss.position = offscreen_spawn_point(BIG_SPAWN_MARGIN_BOSS)
+	boss.position = at
 	boss.setup(player, (1.0 + elapsed / 90.0) * _stage_difficulty() * dungeon_difficulty(), true)
 	boss.configure_variant(_boss_variant_for_chapter())
 	_dress_boss(boss)
@@ -483,6 +514,7 @@ func spawn_boss() -> void:
 	add_child(boss)
 	enemies.append(boss)
 	GameState.save()
+	return boss
 
 # --- Active abilities --------------------------------------------------------
 
@@ -1525,6 +1557,9 @@ func _dress_boss(which: EmberfallBoss) -> void:
 	var path := ChapterCatalog.boss_art(int(GameState.current_stage_context.get("chapter", 1)))
 	if path != "" and ResourceLoader.exists(path):
 		which.use_art(load(path) as Texture2D)
+	var own_name := ChapterCatalog.boss_name(int(GameState.current_stage_context.get("chapter", 1)))
+	if own_name != "":
+		which.display_name = own_name
 
 ## Stages and dungeons alike carry a real "chapter" (1-5, see
 ## HomeScreen/DungeonSelectionScreen); ChapterCatalog says which boss
@@ -1534,6 +1569,9 @@ func _boss_variant_for_chapter() -> int:
 	return int(EmberfallBoss.Variant.get(variant_name, EmberfallBoss.Variant.STANDARD))
 
 func spawn_enemy() -> void:
+	if _arena != null:
+		_arena.summon(_pick_archetype())
+		return
 	var angle := randf_range(0.0, TAU)
 	_spawn_enemy_at(player.position + Vector2(cos(angle), sin(angle)) * 540.0, _pick_archetype())
 
@@ -1554,7 +1592,7 @@ func _spawn_enemy_at(at: Vector2, archetype: int, elite_tier: int = 0) -> Emberf
 # --- Élites, wave events and special drops -------------------------------------
 
 func _tick_events() -> void:
-	if boss_spawned:
+	if boss_spawned or (_arena != null and _arena.boss_arriving()):
 		return
 	if elapsed >= _next_elite_time:
 		_next_elite_time = elapsed + randf_range(ELITE_INTERVAL_MIN, ELITE_INTERVAL_MAX)
@@ -1590,7 +1628,10 @@ func offscreen_spawn_point(margin: float) -> Vector2:
 
 func spawn_elite(tier: int) -> void:
 	var archetype: int = EmberfallEnemy.Archetype.TANK if tier >= 2 else _pick_archetype()
-	_spawn_enemy_at(offscreen_spawn_point(BIG_SPAWN_MARGIN), archetype, tier)
+	if _arena != null:
+		_arena.summon(archetype, tier)
+	else:
+		_spawn_enemy_at(offscreen_spawn_point(BIG_SPAWN_MARGIN), archetype, tier)
 	if tier >= 2:
 		announced.emit("¡Se acerca un mini-jefe!", VIOLET)
 		SfxPlayer.play("boss/boss_spawn.wav", false)
@@ -1603,12 +1644,20 @@ func run_wave_event(kind: String) -> void:
 		"ring":
 			announced.emit("¡Horda!", DANGER)
 			var count := 14 + chapter * 2
+			if _arena != null:
+				for i in 14 + mini(chapter, 5) * 2:
+					_arena.summon(EmberfallEnemy.Archetype.CHASER)
+				return
 			var offset := randf() * TAU
 			for i in count:
 				var at := player.position + Vector2.from_angle(offset + TAU * i / count) * 380.0
 				_spawn_enemy_at(at, EmberfallEnemy.Archetype.CHASER)
 		"swarm":
 			announced.emit("¡Enjambre!", DANGER)
+			if _arena != null:
+				for i in 10 + mini(chapter, 5) * 2:
+					_arena.summon(EmberfallEnemy.Archetype.FAST)
+				return
 			var from := Vector2.from_angle(randf() * TAU)
 			var across := from.orthogonal()
 			for i in 10 + chapter * 2:
@@ -2969,6 +3018,8 @@ func _restore(snapshot: Dictionary) -> void:
 	# A boss that was up but is missing from the save comes back instead of
 	# leaving a run that can never be won.
 	boss_spawned = is_instance_valid(boss)
+	if boss_spawned and _arena != null:
+		_arena.attach_boss(boss)
 	for entry in RunSnapshot.list(snapshot.get("orbs")):
 		if entry is Dictionary:
 			_restore_orb(entry, old_xp)

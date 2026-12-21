@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "volumen_de_audio"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio"]:
 		_current = test
 		await call("_test_" + test)
 	print("")
@@ -290,7 +290,133 @@ func _test_tema_de_mazmorra() -> void:
 			var frames: Array = art["side"]
 			var own := frames.size() == 3 and str((frames[0] as Texture2D).resource_path).contains("/luz/" if theme == 101 else "/void/")
 			_expect(own and int(art["facing"]) == 0 and bool(art["pixel"]), "tema %d: %s usa su dibujo" % [theme, folder])
+	_expect(ChapterCatalog.floor_path(ChapterCatalog.THEME_LUZ).ends_with("mazmorra_luz.png") and ChapterCatalog.floor_path(ChapterCatalog.THEME_VOID).ends_with("mazmorra_void.png"), "las mazmorras usan su propio suelo")
+	_expect(ChapterCatalog.decor_dir(ChapterCatalog.THEME_LUZ).ends_with("/luz/") and ChapterCatalog.decor_dir(ChapterCatalog.THEME_VOID).ends_with("/void/"), "y sus propios decorados")
+	for theme_dir: String in ["luz", "void"]:
+		for prop: String in ["pilar", "lapida", "brasero", "cristal", "calaveras"]:
+			_expect(ResourceLoader.exists("res://assets/mundo/decorados/%s/%s.png" % [theme_dir, prop]), "el menú encuentra %s/%s" % [theme_dir, prop])
 	_expect(ChapterCatalog.info(101)["name"] == "CATACUMBAS CARMESÍ" and ChapterCatalog.info(5)["name"] == "GLACIAR ARCANO", "los temas no pisan la campaña")
+
+## Runs the arena (and its rifts) for `seconds` without waiting for frames.
+func _step_arena(arena: Node, seconds: float) -> void:
+	var steps := int(ceil(seconds / 0.05))
+	for i in steps:
+		arena._physics_process(0.05)
+		for rift in arena._rifts.duplicate() + ([arena._boss_rift] if arena._boss_rift != null else []):
+			if is_instance_valid(rift) and not rift.is_queued_for_deletion():
+				rift._physics_process(0.05)
+
+func _test_arena_de_catacumbas() -> void:
+	_reset_run_state()
+	_state.load_data({"level": 15, "dungeons_cleared": 2})
+	_state.begin_stage(SANCTUM)
+	_state.screen = "playing"
+	var world := _make_world()
+	_expect(world.arena() == null, "el Santuario sigue con el mapa abierto")
+	_drop_world(world)
+	_reset_run_state()
+	_state.load_data({"level": 15, "dungeons_cleared": 2})
+	_state.begin_stage(CATACOMBS)
+	_state.screen = "playing"
+	world = _make_world()
+	var arena: Node = world.arena()
+	_expect(arena != null and arena.style == "portals" and arena.portals.size() == 4, "Catacumbas: arena cerrada con 4 portales")
+	var walls: Array = arena.get_children().filter(func(n: Node) -> bool: return n is StaticBody2D)
+	_expect(walls.size() == 4, "tiene 4 paredes que no se cruzan")
+	var rect: Rect2 = arena.rect
+	_expect(rect.size.x < 1400.0 and rect.size.y < 1800.0, "es un mapa chico")
+	var near_portal := func(e: Node) -> bool:
+		for p: Vector2 in arena.portals:
+			if e.position.distance_to(p) < 70.0:
+				return true
+		return false
+	_expect(world.enemies.size() == 4 and world.enemies.all(near_portal), "los primeros enemigos salen de los portales")
+	world.spawn_enemy()
+	world.spawn_elite(1)
+	world.run_wave_event("ring")
+	_expect(world.enemies.size() == 4 + 2 + 24 and world.enemies.all(near_portal), "élites y hordas también salen de los portales")
+	_expect(world.enemies.all(func(e: Node) -> bool: return rect.has_point(e.position)), "todo nace dentro de la arena")
+	world.player.position = Vector2(5000, -5000)
+	arena._physics_process(0.05)
+	_expect(rect.grow(41.0).has_point(world.player.position), "el héroe no puede salir de la arena")
+	# El jefe cae del cielo.
+	world.elapsed = 300.0
+	world.player.position = Vector2.ZERO
+	world.spawn_boss()
+	_expect(arena.boss_arriving() and not world.boss_spawned and world.boss == null, "primero aparece la sombra, todavía sin jefe")
+	world.spawn_boss()
+	_step_arena(arena, 1.5)
+	_expect(is_instance_valid(world.boss) and world.boss_spawned and not world.boss.is_physics_processing(), "el jefe cae y en el aire no ataca")
+	_expect(world.enemies.filter(func(e: Node) -> bool: return e.is_boss).size() == 1, "un solo jefe aunque se pida dos veces")
+	_step_arena(arena, 0.5)
+	_expect(not arena.boss_arriving() and world.boss.is_physics_processing() and world.boss.position.distance_to(arena._boss_at) < 1.0, "aterriza y empieza a pelear")
+	_expect(world.boss.position.distance_to(world.player.position) >= arena.BOSS_LANDING_PUSH - 1.0, "no cae encima del héroe")
+	_expect(world.boss.display_name == "Guardián del Alba", "el jefe tiene nombre propio")
+	world.boss.position = Vector2(9000, 0)
+	arena._physics_process(0.05)
+	_expect(rect.has_point(world.boss.position), "el jefe tampoco sale de la arena")
+	_drop_world(world)
+	# Guardar mientras cae: al volver, cae de nuevo.
+	_reset_run_state()
+	_state.load_data({"level": 15, "dungeons_cleared": 2})
+	_state.begin_stage(CATACOMBS)
+	_state.screen = "playing"
+	world = _make_world()
+	world.elapsed = 300.0
+	world.spawn_boss()
+	_step_arena(world.arena(), 0.5)
+	_expect(world.suspend(), "se puede guardar con el jefe llegando")
+	_state.active_run = _through_json(_state.active_run)
+	_drop_world(world)
+	world = _make_world(_state.prepare_resume())
+	_state.screen = "playing"
+	_expect(not world.boss_spawned and world.arena() != null and not world.arena().boss_arriving(), "al volver no hay jefe a medias")
+	world.spawn_boss()
+	_expect(world.arena().boss_arriving(), "y vuelve a caer")
+	_drop_world(world)
+	_reset_run_state()
+
+func _test_arena_de_obsidiana() -> void:
+	_reset_run_state()
+	_state.load_data({"level": 15, "dungeons_cleared": 2})
+	_state.begin_stage(OBSIDIAN)
+	_state.screen = "playing"
+	var world := _make_world()
+	var arena: Node = world.arena()
+	_expect(arena != null and arena.style == "rifts" and arena.portals.is_empty(), "Obsidiana: arena con grietas")
+	_expect(world.enemies.is_empty() and arena.rifts_alive() >= 1, "los enemigos esperan a que se abra la grieta")
+	var first: Node = arena._rifts[0]
+	_expect(first.pending.size() <= arena.RIFT_MAX_PENDING, "cada grieta suelta hasta 3")
+	for rift in arena._rifts:
+		var distance: float = rift.position.distance_to(world.player.position)
+		_expect(distance >= arena.RIFT_MIN_DISTANCE - 1.0 and arena.rect.has_point(rift.position), "la grieta abre lejos del héroe y dentro del mapa (%d)" % int(distance))
+	_step_arena(arena, 0.5)
+	_expect(world.enemies.is_empty(), "durante el aviso no sale nadie")
+	_step_arena(arena, 1.2)
+	_expect(world.enemies.size() == 4, "abierta, suelta a sus enemigos (%d)" % world.enemies.size())
+	_expect(world.enemies.all(func(e: Node) -> bool: return arena.rect.has_point(e.position)), "dentro de la arena")
+	_step_arena(arena, 1.0)
+	_expect(arena._rifts.all(func(r: Node) -> bool: return not is_instance_valid(r) or r.is_queued_for_deletion() or r.closing()), "vacías, se cierran")
+	for i in 20:
+		world.spawn_enemy()
+	_expect(arena.rifts_alive() <= arena.RIFT_MAX_LIVE, "no se abren más de 6 grietas a la vez")
+	# El jefe abre una grieta grande.
+	world.elapsed = 300.0
+	world.spawn_boss()
+	_expect(arena.boss_arriving() and arena._boss_rift != null and arena._boss_rift.size > arena.RIFT_SIZE * 2.0, "el jefe abre una grieta grande")
+	_step_arena(arena, 1.7)
+	_expect(is_instance_valid(world.boss) and world.boss.scale.x < 1.0 and not world.boss.is_physics_processing(), "sale de la grieta sin atacar todavía")
+	_step_arena(arena, 0.7)
+	_expect(not arena.boss_arriving() and world.boss.scale.is_equal_approx(Vector2.ONE) and world.boss.is_physics_processing(), "ya afuera, pelea")
+	_expect(world.boss.display_name == "Ojo del Abismo", "el jefe tiene nombre propio")
+	_expect(arena._boss_rift.hold_open, "su grieta queda abierta mientras vive")
+	var saved_boss: Node = world.boss
+	world.enemies.erase(saved_boss)
+	saved_boss.free()
+	arena._physics_process(0.05)
+	_expect(arena._boss_rift == null, "muerto el jefe, la grieta se cierra")
+	_drop_world(world)
+	_reset_run_state()
 
 func _test_volumen_de_audio() -> void:
 	var music_bus := AudioServer.get_bus_index("Music")

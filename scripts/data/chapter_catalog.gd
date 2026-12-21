@@ -90,16 +90,24 @@ const CHAPTERS := {
 ## - boss_art: one picture for the boss instead of its variant's poses.
 ## - roster values may be a single .png (one frame, no walk cycle).
 ## Luz has no "fast" (its chaser runs), void has no "charger" (its moth does).
+## - arena: small closed map (EmberfallDungeonArena): "portals" (walls and a
+##   portal per side) or "rifts" (rock ring over the void, random rifts).
+## - arena_border / arena_field: decor files (no .png) lining the edge and
+##   scattered over the battlefield.
+## - boss_name: shown over the boss instead of its variant's name.
 const THEME_LUZ := 101
 const THEME_VOID := 102
 const DUNGEON_THEMES := {
 	THEME_LUZ: {
 		"name": "CATACUMBAS CARMESÍ",
 		"floor": "res://assets/mundo/suelos/mazmorra_luz.png", "floor_fallback": "res://assets/mundo/suelos/cap3_forja.png",
-		"decor_dir": "res://assets/mundo/decorados/mazmorra_luz/", "decor_fallback": 3,
+		"decor_dir": "res://assets/mundo/decorados/luz/", "decor_fallback": 3,
 		"tint": Color("2a2016"), "glow": Color("ffd36a"), "decor": 3, "boss": "STANDARD",
 		"pixel_art": true,
-		"boss_art": "res://assets/personajes/enemigos/luz/boss.png",
+		"boss_art": "res://assets/personajes/enemigos/luz/boss.png", "boss_name": "Guardián del Alba",
+		"arena": "portals",
+		"arena_border": ["lapida", "obelisco_solar", "pilar", "brasero", "cristal"],
+		"arena_field": ["calaveras", "huesos", "circulo_runico"],
 		"roster": {
 			"chaser": "luz/chaser.png", "fast": "luz/chaser.png", "tank": "luz/tank.png",
 			"shooter": "luz/shooter.png", "charger": "luz/charger.png", "elite": "luz/elite.png",
@@ -108,10 +116,13 @@ const DUNGEON_THEMES := {
 	THEME_VOID: {
 		"name": "PROFUNDIDADES DE OBSIDIANA",
 		"floor": "res://assets/mundo/suelos/mazmorra_void.png", "floor_fallback": "res://assets/mundo/suelos/cap1_criptas.png",
-		"decor_dir": "res://assets/mundo/decorados/mazmorra_void/", "decor_fallback": 1,
+		"decor_dir": "res://assets/mundo/decorados/void/", "decor_fallback": 1,
 		"tint": Color("150e24"), "glow": Color("a05cff"), "decor": 1, "boss": "HEAVY",
 		"pixel_art": true,
-		"boss_art": "res://assets/personajes/enemigos/void/boss.png",
+		"boss_art": "res://assets/personajes/enemigos/void/boss.png", "boss_name": "Ojo del Abismo",
+		"arena": "rifts",
+		"arena_border": ["roca_vacio", "pilar", "cristal", "lapida", "brasero"],
+		"arena_field": ["calaveras", "circulo_runico"],
 		"roster": {
 			"chaser": "void/chaser.png", "fast": "void/fast.png", "tank": "void/tank.png",
 			"shooter": "void/shooter.png", "charger": "void/fast.png", "elite": "void/elite.png",
@@ -156,6 +167,16 @@ static func decor_dir(chapter: int) -> String:
 			return own
 		return "res://assets/mundo/decorados/cap%d/" % int(data.get("decor_fallback", 1))
 	return "res://assets/mundo/decorados/cap%d/" % int(data["decor"])
+
+## "portals", "rifts" or "" (the endless campaign field).
+static func arena_style(chapter: int) -> String:
+	return str(info(chapter).get("arena", ""))
+
+static func arena_decor(chapter: int, key: String) -> Array:
+	return Array(info(chapter).get(key, []))
+
+static func boss_name(chapter: int) -> String:
+	return str(info(chapter).get("boss_name", ""))
 
 ## A dungeon theme's one-picture boss ("" for the variant's own poses).
 static func boss_art(chapter: int) -> String:

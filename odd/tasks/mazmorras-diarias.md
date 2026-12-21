@@ -1,6 +1,6 @@
 # Mazmorras diarias: Catacumbas (oro) y Obsidiana (gemas)
 
-- Estado: esperando arte del usuario
+- Estado: arenas cerradas hechas; Catacumbas usa muros, portales y cráter dibujados en código hasta que llegue su arte
 - Ticket del roadmap: AUD-04 (mazmorras con experiencia propia)
 - Pedido original: "Las catacumbas carmesi usen los enemigos [enemigos/luz] donde el drop de oro es 15 veces superior a lo que se puede ganar en una run. Profundidades de Obsidiana: usan [enemigos/void] donde el drop es de gemas. se pueden ganar 100 en la primera. estas mazmorras se dificultan cada vez que se hacen (una vez al dia) hasta el max de lvl 6. y las ganancias de oro y gemas van aumentando por nivel. santuario por ahora lo dejamos como esta. Tenemos que crear los suelos y decoraciones asi que pasame los prompts"
 - Última actualización: 2026-12-21
@@ -81,11 +81,25 @@ No incluye:
 - [x] Carta de mazmorra, HUD, pausa y resultados con el botín.
 - [x] Prompts de suelos y decoraciones (`docs/PROMPTS_MAZMORRAS.md`).
 - [x] Verificación: pruebas, traducciones, arranque y capturas.
-- [ ] Arte de suelos y decoraciones del usuario: copiarlo a
+- [x] Arte de suelos y decoraciones del usuario en
   `assets/mundo/suelos/mazmorra_luz.png`, `mazmorra_void.png` y
-  `assets/mundo/decorados/mazmorra_luz/`, `mazmorra_void/` (se usan solos).
-- [ ] Estilo de cada mapa (lo define el usuario después de los suelos);
-  nombre propio del jefe (hoy muestra el de su variante).
+  `assets/mundo/decorados/luz/`, `void/`.
+- [x] Arenas cerradas (`scripts/components/dungeon_arena.gd`), 1040×1520 px
+  de mundo, con paredes invisibles y cámara limitada:
+  - Catacumbas: muros, un portal por muro (salen todos los enemigos, más a
+    menudo por los portales lejanos), decorados de borde dentro de los muros
+    y de campo en el medio; el jefe cae del cielo tras una sombra de 1,4 s y
+    deja un cráter.
+  - Obsidiana: anillo de rocas sobre el vacío; grietas al azar (lejos del
+    héroe) que avisan 0,9 s, se abren, sueltan hasta 3 enemigos y se cierran
+    (máximo 6 a la vez); el jefe abre una grieta grande y sale de ella.
+  - El jefe no se mueve ni ataca mientras llega; guardar en ese momento
+    hace que vuelva a llegar al reanudar. Sin hordas durante la llegada.
+  - Jefes con nombre propio: Guardián del Alba y Ojo del Abismo.
+- [ ] Arte de Catacumbas que falta: muros, esquinas, portal (cerrado y
+  activo) y cráter (prompts en `docs/PROMPTS_MAZMORRAS.md`); hoy se dibujan
+  en código.
+- [x] Estilo de cada mapa (arenas del usuario) y nombre propio del jefe.
 - [ ] Probar en teléfono: ¿se llega a 100 gemas en 5 minutos? ¿La curva
   de dificultad del nivel 6 es justa?
 
@@ -100,8 +114,15 @@ No incluye:
 - Los `chaser` de luz y void se redujeron a 72 px de alto; originales en
   `enemigos/<tema>/extras/chaser_original.png` (con `.gdignore`).
 - No verificado: teléfono, ritmo real de gemas en 5 minutos.
+- Arenas: pruebas `arena_de_catacumbas` y `arena_de_obsidiana` (portales,
+  grietas, límites, llegada del jefe, guardar durante la llegada); 2369
+  comprobaciones correctas. Capturas de ambas arenas: vista general,
+  grietas avisando, sombra del jefe, jefe aterrizado y saliendo de la grieta.
+- Arte del usuario integrado: 2331 comprobaciones correctas (la prueba exige
+  suelo y decorados propios y los cinco del menú); capturas de cartas y
+  partidas con el suelo y los decorados nuevos.
 
 ## Próximo paso
 
-Cuando lleguen los suelos y decoraciones, copiarlos a las rutas de arriba,
-revisar una partida de cada tema y ajustar tinte (`tint`, `glow`) del tema.
+Integrar el arte de Catacumbas cuando llegue (se usa solo) y probar en
+teléfono el ritmo de 5 minutos, las 100 gemas y el nivel 6.

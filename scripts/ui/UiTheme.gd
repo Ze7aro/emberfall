@@ -263,6 +263,13 @@ static func icon(file_name: String) -> Texture2D:
 		return ImageTexture.create_from_image(image)
 	return texture
 
+## Small pixel art stays sharp (nearest); art much bigger than where it's
+## drawn (like the 256 px acelerador_run icon) is smoothed with mipmaps.
+static func filter_for(texture: Texture2D, drawn_height: float) -> CanvasItem.TextureFilter:
+	if texture != null and texture.get_height() > drawn_height * 1.5:
+		return CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return CanvasItem.TEXTURE_FILTER_NEAREST
+
 static func icon_rect(file_name: String, size: float = 24.0) -> TextureRect:
 	var rect := TextureRect.new()
 	rect.texture = icon(file_name)

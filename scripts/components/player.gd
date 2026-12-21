@@ -22,6 +22,7 @@ var _facing_right := true
 var _attack_anim_time := 0.0
 var _camera: Camera2D
 var _hit_shake_time := 0.0
+var _hit_shake_strength := 3.0
 
 ## Continuous aim direction, not just the 2-way body-sprite facing: updated
 ## whenever the player actually moves, and read as a fallback by anything
@@ -154,6 +155,7 @@ func damage(amount: int) -> void:
 		amount = game.incoming_damage(amount)
 	invulnerable = 1.2 + (game.invuln_bonus() if game else 0.0)
 	_hit_shake_time = 0.0 if GameState.reduce_motion else 0.10
+	_hit_shake_strength = 3.0
 	GameState.vibrate(60)
 	if game:
 		game.note_damage_taken(mini(amount, hp))
@@ -163,6 +165,23 @@ func damage(amount: int) -> void:
 		died.emit()
 	queue_redraw()
 
+## A stronger, longer shake for big moments (a boss landing). Off with
+## "Menos movimiento".
+func shake(time: float, strength: float) -> void:
+	if GameState.reduce_motion:
+		return
+	_hit_shake_time = maxf(_hit_shake_time, time)
+	_hit_shake_strength = maxf(strength, 1.0)
+
+## Keeps the camera over a closed map (daily-dungeon arenas).
+func set_camera_bounds(bounds: Rect2) -> void:
+	if not is_instance_valid(_camera):
+		return
+	_camera.limit_left = int(bounds.position.x)
+	_camera.limit_top = int(bounds.position.y)
+	_camera.limit_right = int(bounds.end.x)
+	_camera.limit_bottom = int(bounds.end.y)
+
 ## A 3px, 0.1s nudge confirms that the hero was hit without the prolonged
 ## camera shake that becomes tiring in a top-down mobile survival game.
 func _update_hit_shake(delta: float) -> void:
@@ -170,7 +189,7 @@ func _update_hit_shake(delta: float) -> void:
 		return
 	_hit_shake_time = maxf(0.0, _hit_shake_time - delta)
 	if _hit_shake_time > 0.0:
-		_camera.offset = Vector2(randf_range(-3.0, 3.0), randf_range(-3.0, 3.0))
+		_camera.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _hit_shake_strength
 	else:
 		_camera.offset = Vector2.ZERO
 

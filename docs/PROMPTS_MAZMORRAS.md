@@ -6,8 +6,8 @@ Dos temas nuevos, con los enemigos que ya están en `assets/personajes/enemigos/
 
 | Tema | Mazmorra | Suelo | Decorados |
 |---|---|---|---|
-| luz | Catacumbas Carmesí | `assets/mundo/suelos/mazmorra_luz.png` | `assets/mundo/decorados/mazmorra_luz/` |
-| void | Profundidades de Obsidiana | `assets/mundo/suelos/mazmorra_void.png` | `assets/mundo/decorados/mazmorra_void/` |
+| luz | Catacumbas Carmesí | `assets/mundo/suelos/mazmorra_luz.png` | `assets/mundo/decorados/luz/` |
+| void | Profundidades de Obsidiana | `assets/mundo/suelos/mazmorra_void.png` | `assets/mundo/decorados/void/` |
 
 ## Reglas de formato
 
@@ -68,6 +68,55 @@ Pixel art game prop, 128x128, transparent background, viewed from above, dark fa
 ### circulo_runico.png (se pisa)
 
 Pixel art game prop, 128x128, transparent background, viewed from above, dark fantasy roguelike, limited palette, flat on the ground. Subject: a faded holy sun circle engraved on the floor, thin golden lines with a faint glow, slightly broken. Avoid: purple or blue, perspective, standing objects, background.
+
+### Arena de Catacumbas: piezas que faltan
+
+Diseño acordado: mapa cerrado, más chico que la campaña, con un límite que no se
+cruza y un portal en el medio de cada borde, de donde salen los enemigos. El jefe
+cae del cielo. Ya están hechos el suelo y los decorados de borde: `lapida`,
+`obelisco_solar`, `pilar`, `brasero` y `cristal`. Estas piezas completan el resto,
+con el mismo estilo: piedra carmesí, adornos de oro y el sol grabado.
+
+La arena ya funciona con versiones dibujadas en código; cada pieza reemplaza a la
+suya en cuanto existe en `assets/mundo/decorados/luz/` con este nombre.
+Obsidiana no necesita piezas nuevas: sus grietas usan `grieta_vacio.png`.
+
+#### muro_horizontal.png (borde de arriba y de abajo; se repite a lo largo)
+
+Pixel art game tile, 256x64, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, matching a set of crimson stone props with gold trim and engraved sun symbols. Subject: a straight low wall segment of dark crimson stone blocks with a thin gold band along the top; the left and right ends cut cleanly so the segment repeats seamlessly side by side. Avoid: towers, doors, shadow on the ground, background, text.
+
+#### muro_vertical.png (bordes izquierdo y derecho; se repite hacia abajo)
+
+Pixel art game tile, 64x256, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, matching a set of crimson stone props with gold trim and engraved sun symbols. Subject: the same low crimson stone wall seen from its side running vertically, top face visible, thin gold band; the top and bottom ends cut cleanly so it repeats seamlessly. Avoid: towers, doors, shadow on the ground, background, text.
+
+#### esquina.png (las cuatro esquinas)
+
+Pixel art game prop, 128x128, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, matching a set of crimson stone props with gold trim and engraved sun symbols. Subject: a square corner tower of crimson stone, slightly taller than a low wall, with a small golden sun emblem on top. Avoid: shadow on the ground, background, text.
+
+#### portal.png (uno por borde, en el piso)
+
+Pixel art game prop, 128x128, transparent background, viewed from above, dark fantasy roguelike, 1px dark outline, limited palette, matching a set of crimson stone props with gold trim and engraved sun symbols. Subject: a round summoning portal set into the floor, a ring of crimson stone with eight small golden sun studs, the inside a swirling pool of white-gold holy light. Lies flat on the ground so it works on any edge. Avoid: standing arch, perspective, shadow, background, text.
+
+#### portal_activo.png (el mismo portal mientras sale un enemigo)
+
+Pixel art game prop, 128x128, transparent background, viewed from above, dark fantasy roguelike, 1px dark outline, limited palette. Subject: exactly the same round crimson-and-gold floor portal as before, but fully open: the light inside is brighter, overflowing past the ring with short rays of golden light. Same size and position as the closed version. Avoid: changing the ring shape, standing arch, perspective, background, text.
+
+#### crater_luz.png (donde cae el jefe; queda en el piso)
+
+Pixel art game decal, 192x192, transparent background, viewed from above, dark fantasy roguelike, limited palette, flat on the ground. Subject: an impact crater in crimson stone floor tiles, broken slabs pushed outward in a ring, glowing golden cracks radiating from the center. Avoid: fire, smoke, perspective, standing objects, background.
+
+#### Campo de batalla (se pisa o es obstáculo bajo)
+
+Para el centro del mapa sirven `calaveras`, `huesos` y `circulo_runico` (prompts
+de arriba), más estas dos, que se pisan:
+
+##### grieta_luz.png
+
+Pixel art game decal, 128x128, transparent background, viewed from above, dark fantasy roguelike, limited palette, flat on the ground. Subject: a jagged crack across crimson floor slabs with faint golden light glowing from inside. Avoid: perspective, standing objects, background.
+
+##### escombros.png
+
+Pixel art game decal, 128x128, transparent background, viewed from above, dark fantasy roguelike, 1px dark outline, limited palette, flat on the ground. Subject: a few small broken crimson stone chunks and a fallen golden ornament scattered on the floor. Avoid: big rocks, perspective, shadow, background.
 
 ## Tema void — Profundidades de Obsidiana
 
