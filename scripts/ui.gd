@@ -26,6 +26,10 @@ var _banish_hint: Label
 ## Owned abilities, always visible under the timer (actives row, passives
 ## row). Rebuilt only when `_build_signature` changes, not every frame.
 var _build_bar: VBoxContainer
+## Stats list under the build bar (GameState.show_run_stats).
+var _stats_list: VBoxContainer
+var _stats_signature := ""
+var _stats_clock := 0.0
 var _build_signature := ""
 ## "Descartar" arms this; the next card tapped is banished instead of picked.
 var _banish_mode := false
@@ -93,6 +97,10 @@ func setup(owner: Node) -> void:
 	_build_bar.add_theme_constant_override("separation", 3)
 	_build_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_build_bar)
+	_stats_list = VBoxContainer.new()
+	_stats_list.add_theme_constant_override("separation", 1)
+	_stats_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_stats_list)
 	var markers: Control = preload("res://scripts/ui/OffscreenMarkers.gd").new()
 	add_child(markers)
 	markers.setup(world, top + XP_BAR_HEIGHT + 140.0)
@@ -204,7 +212,7 @@ func _toggle_pause() -> void:
 		SfxPlayer.play_ui("ui/resume.wav")
 		GameState.change_screen("playing")
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not is_instance_valid(world):
 		return
 	pause_button.visible = GameState.screen == "playing"
@@ -219,6 +227,7 @@ func _process(_delta: float) -> void:
 		_confirm_exit = false
 	if GameState.screen not in ["playing", "level_up"]:
 		return
+	_refresh_stats(delta)
 	if is_instance_valid(_tutorial_hint) and is_instance_valid(world.player) and world.player.velocity.length_squared() > 400.0:
 		_tutorial_hint.queue_free()
 		_tutorial_hint = null
@@ -370,11 +379,6 @@ func _build_power_card(option: String) -> Control:
 		stack.add_child(_card_label("%s + %s" % [AbilityCatalog.display_name(base_id), AbilityCatalog.display_name(paired)], 8, UiTheme.PURPLE))
 	else:
 		stack.add_child(_card_label("NV. %d → %d" % [current_level, current_level + 1], 11, UiTheme.PURPLE))
-	# Put the evolution recipe directly under the level line, where it is
-	# visible before the longer ability description.
-	if not is_evolution and AbilityCatalog.has_evolution(option):
-		var partner := AbilityCatalog.evolution_partner(option)
-		stack.add_child(_card_label("Evolución: NV. %d/%d + %s NV. %d/%d" % [current_level, AbilityCatalog.MAX_LEVEL, AbilityCatalog.display_name(partner), world.passive_level(partner), AbilityCatalog.passive_max_level(partner)], 8, Color(GOLD, 0.75)))
 	var desc_text := AbilityCatalog.description(option)
 	if AbilityCatalog.is_weapon(option) and current_level > 0:
 		desc_text = AbilityCatalog.weapon_level_text(current_level + 1)
@@ -384,6 +388,17 @@ func _build_power_card(option: String) -> Control:
 	desc.max_lines_visible = 5
 	desc.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	stack.add_child(desc)
+	# "EVO:" with the partners' icons, under the description, once the player
+	# has made that evolution in some run (like Vampire Survivors).
+	if not is_evolution:
+		var partners: Array[String] = world.evolution_hint(option)
+		if not partners.is_empty():
+			stack.add_child(_evo_hint_row(partners))
+			# Keeps the row off the card's bottom frame.
+			var bottom_gap := Control.new()
+			bottom_gap.custom_minimum_size = Vector2(0, 10)
+			bottom_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			stack.add_child(bottom_gap)
 	# The whole card is the button.
 	var pick := Button.new()
 	pick.flat = true
@@ -392,6 +407,83 @@ func _build_power_card(option: String) -> Control:
 	pick.pressed.connect(_on_card_pressed.bind(option))
 	card.add_child(pick)
 	return card
+
+func _evo_hint_row(partners: Array[String]) -> Control:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 4)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var evo_label := _card_label("EVO:", 9, GOLD)
+	evo_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(evo_label)
+	for id in partners:
+		var icon := _ability_icon(id, false, 22.0)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Owned partners are lit; missing ones are dimmed.
+		var owned: bool = world.skills.has(id) or world.passive_level(id) > 0
+		icon.modulate = Color.WHITE if owned else Color(1, 1, 1, 0.45)
+		row.add_child(icon)
+	return row
+
+## Stats list on the left (Nordic Ashes style). Rebuilt only when a value
+## changes, checked twice a second. It sits lower, away from the build bar,
+## and in grey (icons too) so it reads as background information.
+const STATS_TOP_SHARE := 0.32
+const STATS_TEXT_COLOR := Color(0.72, 0.72, 0.76, 0.8)
+static var _grey_material: ShaderMaterial
+
+static func _grey() -> ShaderMaterial:
+	if _grey_material == null:
+		var shader := Shader.new()
+		shader.code = """shader_type canvas_item;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV) * COLOR;
+	float g = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+	COLOR = vec4(vec3(g * 0.9 + 0.08), c.a * 0.8);
+}"""
+		_grey_material = ShaderMaterial.new()
+		_grey_material.shader = shader
+	return _grey_material
+
+func _refresh_stats(delta: float) -> void:
+	_stats_list.visible = GameState.show_run_stats
+	if not _stats_list.visible:
+		return
+	var below_bar := _build_bar.position.y + _build_bar.size.y + 16.0
+	_stats_list.position = Vector2(12, maxf(below_bar, get_viewport().get_visible_rect().size.y * STATS_TOP_SHARE))
+	_stats_clock -= delta
+	if _stats_clock > 0.0:
+		return
+	_stats_clock = 0.5
+	var rows: Array[Dictionary] = world.run_stat_rows()
+	var signature := str(rows)
+	if signature == _stats_signature:
+		return
+	_stats_signature = signature
+	for child in _stats_list.get_children():
+		child.queue_free()
+	for entry in rows:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var icon := TextureRect.new()
+		icon.texture = UpgradeCatalog.icon(str(entry["id"]))
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(18, 18)
+		icon.material = _grey()
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(icon)
+		var value := Label.new()
+		value.text = str(entry["text"])
+		value.add_theme_font_size_override("font_size", 11)
+		value.add_theme_color_override("font_color", STATS_TEXT_COLOR)
+		value.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+		value.add_theme_constant_override("shadow_offset_x", 1)
+		value.add_theme_constant_override("shadow_offset_y", 1)
+		value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(value)
+		_stats_list.add_child(row)
 
 func _card_label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()

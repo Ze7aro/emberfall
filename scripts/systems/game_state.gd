@@ -102,6 +102,8 @@ var tutorial_completed := false
 var vibration_enabled := true
 ## Turns off camera shake, hit stop and bright hit flashes.
 var reduce_motion := false
+## Stats list on the left of the HUD during a run (Configuración).
+var show_run_stats := true
 ## 0 small, 1 normal, 2 large — see JOYSTICK_SCALES.
 var joystick_size := 1
 ## "auto" (idioma del dispositivo), "es" o "en" — ver Localization.
@@ -533,6 +535,10 @@ func _apply_stage_clear(context: Dictionary) -> void:
 func is_stage_unlocked(index: int) -> bool:
 	return index <= 1 or highest_stage_cleared >= index - 1
 
+## Index (1-based) of the furthest stage the player can play: Inicio opens on it.
+func last_unlocked_stage() -> int:
+	return clampi(highest_stage_cleared + 1, 1, STAGE_COUNT)
+
 func are_dungeons_unlocked() -> bool:
 	return highest_stage_cleared >= DUNGEON_UNLOCK_STAGE
 
@@ -658,6 +664,10 @@ func set_vibration_enabled(value: bool) -> void:
 
 func set_reduce_motion(value: bool) -> void:
 	reduce_motion = value
+	save()
+
+func set_show_run_stats(value: bool) -> void:
+	show_run_stats = value
 	save()
 
 func set_language(value: String) -> void:
@@ -1825,7 +1835,7 @@ func save_payload() -> Dictionary:
 		"hero_stats": hero_stats, "unlocked_weapons": unlocked_weapons,
 		"discovered_abilities": discovered_abilities, "discovered_evolutions": discovered_evolutions, "bestiary": bestiary,
 		"music": music_enabled, "effects": effects_enabled, "tutorial_completed": tutorial_completed,
-		"vibration": vibration_enabled, "reduce_motion": reduce_motion, "joystick_size": joystick_size, "language": language,
+		"vibration": vibration_enabled, "reduce_motion": reduce_motion, "show_run_stats": show_run_stats, "joystick_size": joystick_size, "language": language,
 		"level": level, "experience": experience, "experience_to_next": experience_to_next,
 		"selected_character_id": str(selected_character_id), "selected_character_texture": selected_character_texture,
 		"selected_character_sprite_folder": selected_character_sprite_folder,
@@ -1949,6 +1959,7 @@ func load_data(data: Dictionary) -> void:
 	tutorial_completed = _safe_bool(data.get("tutorial_completed"), false)
 	vibration_enabled = _safe_bool(data.get("vibration"), true)
 	reduce_motion = _safe_bool(data.get("reduce_motion"), false)
+	show_run_stats = _safe_bool(data.get("show_run_stats"), true)
 	joystick_size = clampi(_safe_int(data.get("joystick_size"), 1), 0, JOYSTICK_SCALES.size() - 1)
 	language = str(data.get("language", "auto"))
 	if not language in ["auto", "es", "en"]:

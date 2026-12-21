@@ -111,7 +111,6 @@ const TABLE := {
 	"PASIVA": "PASSIVE",
 	"NUEVA": "NEW",
 	"NV. %d → %d": "LV. %d → %d",
-	"Evolución: NV. %d/%d + %s NV. %d/%d": "Evolution: LV. %d/%d + %s LV. %d/%d",
 	"¿SALIR?": "QUIT?",
 	"SÍ, SALIR": "YES, QUIT",
 	# --- Partida guardada (reanudar) ------------------------------------------
@@ -237,9 +236,9 @@ const TABLE := {
 	"LEGIÓN ESPECTRAL": "SPECTRAL LEGION",
 	"Más familiares, disparan el doble y atraen orbes": "More familiars that fire twice as fast and pull orbs",
 	"ÉGIDA RÚNICA": "RUNIC AEGIS",
-	"Escudo que bloquea un golpe y se recarga": "A shield that blocks one hit and recharges",
+	"Escudo de hasta 2 cargas: cada una bloquea un golpe y se recargan": "A shield of up to 2 charges: each blocks one hit and they recharge",
 	"BASTIÓN": "BASTION",
-	"Dos cargas; al romperse lanza una nova que empuja": "Two charges; breaking releases a nova that knocks back",
+	"Hasta 3 cargas; cada una al romperse lanza una nova que empuja": "Up to 3 charges; each one breaking releases a nova that knocks back",
 
 	# --- Pasivas -------------------------------------------------------------
 	"FUERZA": "MIGHT",
@@ -685,6 +684,9 @@ const TABLE := {
 	"JUEGO": "GAME",
 	"Vibración": "Vibration",
 	"Al recibir daño": "When taking damage",
+	"Estadísticas en la partida": "Stats during a run",
+	"Lista de tus bonos a la izquierda": "List of your bonuses on the left",
+	"EVO:": "EVO:",
 	"Menos movimiento": "Reduced motion",
 	"Reduce temblores y destellos": "Less shaking and flashing",
 	"Chico": "Small",
@@ -709,5 +711,4 @@ const TABLE := {
 	"Licencia de Godot Engine": "Godot Engine license",
 	"Componentes de terceros": "Third-party components",
 	"Licencia SIL Open Font License de Alegreya Sans": "SIL Open Font License for Alegreya Sans",
-	"Licencia SIL Open Font License de Cinzel Decorative": "SIL Open Font License for Cinzel Decorative",
 }

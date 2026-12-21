@@ -9,12 +9,10 @@ const DEVELOPER_NAME := "Z-rho[Dev]"
 
 const WIDTH := 340.0
 const OFL_ALEGREYA := "res://assets/ui/fuentes/OFL_alegreyasans.txt"
-const OFL_CINZEL := "res://assets/ui/fuentes/OFL_cinzeldecorative.txt"
 
 const THIRD_PARTY_LINES := [
 	"Godot Engine — licencia MIT",
 	"Alegreya Sans (The Alegreya Sans Project Authors) — SIL Open Font License 1.1",
-	"Cinzel Decorative (Natanael Gama) — SIL Open Font License 1.1",
 	"Godot Google Play Billing — licencia MIT",
 	"Godot AdMob Plugin (Poing Studios) — licencia MIT",
 	"Google Mobile Ads SDK y Google Play Billing Library — © Google",
@@ -102,8 +100,6 @@ func _reveal_licenses() -> void:
 
 	_licenses_box.add_child(_label("Licencia SIL Open Font License de Alegreya Sans", 12, UiTheme.TEXT_MUTED))
 	_licenses_box.add_child(_label(FileAccess.get_file_as_string(OFL_ALEGREYA), 11, UiTheme.TEXT_MUTED))
-	_licenses_box.add_child(_label("Licencia SIL Open Font License de Cinzel Decorative", 12, UiTheme.TEXT_MUTED))
-	_licenses_box.add_child(_label(FileAccess.get_file_as_string(OFL_CINZEL), 11, UiTheme.TEXT_MUTED))
 
 ## Wrapping label that fills the row width.
 func _label(text: String, size: int, color: Color) -> Label:

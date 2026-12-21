@@ -56,6 +56,7 @@ func _build() -> void:
 	body.add_child(UiTheme.section_title("JUEGO", "", UiTheme.GOLD))
 	body.add_child(_toggle_row("Vibración", "Al recibir daño", GameState.vibration_enabled, GameState.set_vibration_enabled))
 	body.add_child(_toggle_row("Menos movimiento", "Reduce temblores y destellos", GameState.reduce_motion, GameState.set_reduce_motion))
+	body.add_child(_toggle_row("Estadísticas en la partida", "Lista de tus bonos a la izquierda", GameState.show_run_stats, GameState.set_show_run_stats))
 	body.add_child(_joystick_row())
 	body.add_child(_language_row())
 

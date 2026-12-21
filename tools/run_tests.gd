@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario"]:
 		_current = test
 		await call("_test_" + test)
 	print("")
@@ -1146,7 +1146,8 @@ func _test_areas_superpuestas() -> void:
 	var layers := _children_of(world, "area_layer")
 	_expect(layers.size() == 1, "hay una sola capa de áreas")
 	layers[0]._process(0.0)
-	_expect(layers[0].visible and layers[0]._areas.size() == 6, "entran aura, ventisca, charcos, meteoro y anillo (%d)" % layers[0]._areas.size())
+	# The meteor marks the ground with its own arcane circle, not a tint.
+	_expect(layers[0].visible and layers[0]._areas.size() == 5, "entran aura, ventisca, charcos y anillo; el meteoro usa su círculo (%d)" % layers[0]._areas.size())
 	var sorted := true
 	for i in range(1, layers[0]._areas.size()):
 		sorted = sorted and layers[0]._areas[i - 1].radius >= layers[0]._areas[i].radius
@@ -1505,5 +1506,196 @@ func _test_tope_de_corazones() -> void:
 	var max_hp: int = world.player.max_hp
 	world._apply_upgrade("vitality")
 	_expect(world.player.max_hp == max_hp + 1, "la pasiva Vitalidad da medio corazón")
+	_drop_world(world)
+	_reset_run_state()
+
+## Level-up "EVO:" hint: hidden until the evolution was made once; then an
+## active shows its passive and the passive shows its actives and this
+## hero's weapon (not other heroes' weapons), but not one evolved this run.
+func _test_pista_de_evolucion() -> void:
+	_reset_run_state()
+	var saved: Array[String] = _state.discovered_evolutions.duplicate()
+	_state.discovered_evolutions.clear()
+	_state.selected_character_id = &"variante_01"
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	_expect(world.evolution_hint("poison_bomb").is_empty() and world.evolution_hint("area").is_empty(), "sin descubrir no hay pista")
+	_state.discovered_evolutions.append("poison_bomb")
+	_state.discovered_evolutions.append("arma:variante_01")
+	_state.discovered_evolutions.append("arma:variante_14")
+	_expect(world.evolution_hint("poison_bomb") == ["area"], "la activa muestra su pasiva")
+	var for_area: Array[String] = world.evolution_hint("area")
+	_expect("poison_bomb" in for_area and "arma:variante_01" in for_area and "arma:variante_14" not in for_area, "la pasiva muestra sus activas y el arma propia, no la de otro héroe (%s)" % str(for_area))
+	_expect(for_area[0] == "arma:variante_01", "lo que ya tienes va primero")
+	_expect(world.evolution_hint("might").is_empty(), "una pasiva sin evoluciones descubiertas no muestra nada")
+	world.evolved.append("poison_bomb")
+	_expect(world.evolution_hint("poison_bomb").is_empty() and "poison_bomb" not in world.evolution_hint("area"), "lo ya evolucionado en la partida no se muestra")
+	_drop_world(world)
+	_state.discovered_evolutions.assign(saved)
+	_reset_run_state()
+
+## Stats list on the HUD: run + permanent + equipment, only what changed,
+## and the setting to hide it survives a save.
+func _test_estadisticas_del_hud() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._run_upgrades = {"cooldown": 1}
+	world._equip = {"damage_pct": 5.0}
+	world.run_bonuses = {}
+	world.passives = {"might": 3, "amount": 2, "crit": 1}
+	var texts := {}
+	for row: Dictionary in world.run_stat_rows():
+		texts[str(row["id"])] = str(row["text"])
+	_expect(texts.get("damage") == "+35%", "daño suma partida y equipo (%s)" % texts.get("damage"))
+	_expect(texts.get("cooldown") == "-3%", "enfriamiento permanente en negativo (%s)" % texts.get("cooldown"))
+	_expect(texts.get("amount") == "+2", "amplitud como cantidad (%s)" % texts.get("amount"))
+	_expect(texts.get("crit") == "8%", "crítico como probabilidad (%s)" % texts.get("crit"))
+	_expect(not texts.has("area") and not texts.has("growth"), "lo que no cambió no aparece")
+	_expect(world.stat_value_text(-0.175, "pct") == "-17,5%" and world.stat_value_text(-0.175, "pct", false) == "-17.5%", "decimales con coma en español")
+	_drop_world(world)
+	var payload: Dictionary = _through_json(_state.save_payload())
+	var before: Dictionary = payload.duplicate(true)
+	_expect(_state.show_run_stats, "la lista viene activada")
+	payload["show_run_stats"] = false
+	_state.load_data(payload)
+	_expect(not _state.show_run_stats, "desactivarla se guarda")
+	payload.erase("show_run_stats")
+	_state.load_data(payload)
+	_expect(_state.show_run_stats, "un guardado viejo la tiene activada")
+	_state.load_data(before)
+	_reset_run_state()
+
+## Inicio opens on the furthest unlocked stage, never past the last one.
+func _test_inicio_en_ultimo_mapa() -> void:
+	_reset_run_state()
+	var saved: int = _state.highest_stage_cleared
+	_state.highest_stage_cleared = 0
+	_expect(_state.last_unlocked_stage() == 1, "sin progreso abre en el mapa 1")
+	_state.highest_stage_cleared = 4
+	_expect(_state.last_unlocked_stage() == 5, "con 4 superados abre en el 5")
+	_state.highest_stage_cleared = _state.STAGE_COUNT
+	_expect(_state.last_unlocked_stage() == _state.STAGE_COUNT, "con todo superado abre en el último")
+	_state.highest_stage_cleared = 4
+	var home: Control = load("res://scenes/screens/HomeScreen.tscn").instantiate()
+	root.add_child(home)
+	var selection: Node = home.get_node("MapSelection")
+	_expect(int(selection._map_index) == 4 and _state.is_stage_unlocked(int(selection._maps[selection._map_index]["index"])), "la pantalla de inicio muestra el mapa 5 (%d)" % (int(selection._map_index) + 1))
+	root.remove_child(home)
+	home.free()
+	_state.highest_stage_cleared = saved
+	_reset_run_state()
+
+## A run potion heals half a heart (1 unit).
+func _test_pocion_medio_corazon() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world.player.max_hp = 10
+	world.player.hp = 4
+	world.spawn_pickup(world.player.position, 2)
+	var potion: Node = world.pickups.back() if not world.pickups.is_empty() else null
+	_expect(potion != null, "se crea la poción")
+	if potion != null:
+		world._collect_pickup(potion)
+	_expect(world.player.hp == 5, "la poción cura medio corazón (%d)" % world.player.hp)
+	_drop_world(world)
+	_reset_run_state()
+
+## Meteors: the arcane circle forms first (1 s; Cataclismo 3 s) between the
+## floor and the enemies, and the meteor only lands when it is complete.
+func _test_circulo_de_meteoro() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	_state.screen = "playing"
+	var world := _make_world()
+	_expect(is_equal_approx(world.METEOR_TELEGRAPH, 1.0) and is_equal_approx(world.CATACLYSM_TELEGRAPH, 3.0), "los meteoros tardan 1 s y Cataclismo 3 s")
+	for cataclysm: bool in [false, true]:
+		var telegraph: float = world.CATACLYSM_TELEGRAPH if cataclysm else world.METEOR_TELEGRAPH
+		world._spawn_meteor(world.player.position + Vector2(400, 0), 60.0, 30, telegraph, cataclysm)
+		var meteor: Node = world.get_child(world.get_child_count() - 1)
+		var circle: Sprite2D = meteor.circle
+		_expect(circle != null and not circle.z_as_relative and circle.z_index < 0 and circle.z_index > -98, "el círculo queda sobre el piso y bajo los enemigos (z %d)" % (circle.z_index if circle else 0))
+		var steps := int(round(telegraph / 0.1))
+		for i in steps - 1:
+			meteor._physics_process(0.1)
+		_expect(not meteor._landed, "no cae antes de que termine el círculo (%.1f s)" % telegraph)
+		var activation: float = meteor._circle_material.get_shader_parameter("activation")
+		_expect(activation < 1.0, "el círculo todavía no se activó del todo")
+		meteor._physics_process(0.11)
+		_expect(meteor._landed, "cae cuando el círculo termina (%.1f s)" % telegraph)
+		meteor.queue_free()
+	_drop_world(world)
+	_reset_run_state()
+
+## The shield's colour follows the charges left (3 red, 2 blue, 1 green),
+## flashes on a hit and breaks on the last one.
+func _test_escudo_por_cargas() -> void:
+	_reset_run_state()
+	_state.selected_character_id = &"variante_01"
+	_state.begin_stage(STAGE_ONE)
+	_state.screen = "playing"
+	var world := _make_world()
+	world.skills["aegis"] = 5
+	world.evolved.append("aegis")
+	_expect(world.aegis_max_charges() == 3, "Bastión guarda hasta 3 cargas")
+	world.evolved.erase("aegis")
+	_expect(world.aegis_max_charges() == 2, "la Égida sin evolucionar guarda hasta 2")
+	world.aegis_charges = 0
+	for i in 40:
+		world._tick_aegis(1.0)
+	_expect(world.aegis_charges == 2, "se recarga hasta 2 y no pasa de ahí")
+	world.evolved.append("aegis")
+	for i in 40:
+		world._tick_aegis(1.0)
+	_expect(world.aegis_charges == 3, "con Bastión se recarga hasta 3")
+	_expect(world.shield_charges() == 4, "mago con Bastión: 4 cargas, el máximo")
+	world._refresh_powers()
+	var bubble: Node = world._aegis_bubble
+	_expect(bubble != null, "aparece el escudo")
+	if bubble == null:
+		_drop_world(world)
+		return
+	bubble._process(0.016)
+	var hue := func() -> float: return float(bubble.shield_material.get_shader_parameter("state_hue"))
+	_expect(is_equal_approx(hue.call(), 0.99) and bubble.sprite.visible, "4 cargas: rojo")
+	world.aegis_charges = 2
+	bubble._process(0.016)
+	_expect(is_equal_approx(hue.call(), 0.99), "3 cargas: rojo")
+	world.aegis_charges = 1
+	bubble._process(0.016)
+	_expect(is_equal_approx(hue.call(), 0.61) and float(bubble.shield_material.get_shader_parameter("flash")) > 0.0, "2 cargas: azul, con destello")
+	world.aegis_charges = 0
+	bubble._process(0.016)
+	_expect(is_equal_approx(hue.call(), 0.34), "1 carga: verde")
+	world.hero_shield = 0
+	bubble._process(0.05)
+	_expect(bubble.sprite.visible and float(bubble.shield_material.get_shader_parameter("break_progress")) > 0.0, "sin cargas se rompe")
+	bubble._process(0.4)
+	_expect(not bubble.sprite.visible, "y desaparece al terminar de romperse")
+	_drop_world(world)
+	_reset_run_state()
+
+## Aura Ígnea: drawn and dealing damage around the hero's feet, 15% bigger.
+func _test_aura_en_los_pies() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._run_upgrades = {}
+	world._equip = {}
+	world.run_bonuses = {}
+	world.passives = {}
+	world.skills["fire"] = 5
+	world._refresh_powers()
+	var feet: Vector2 = load("res://scripts/components/player.gd").FEET_OFFSET
+	_expect(world._fire_aura.position == feet, "el aura se dibuja en los pies")
+	_expect(is_equal_approx(world.fire_aura_radius(), 108.0 * 1.15), "nivel 5: radio 15%% mayor (%.1f)" % world.fire_aura_radius())
+	world.evolved.append("fire")
+	_expect(is_equal_approx(world.fire_aura_radius(), 108.0 * 1.4 * 1.15), "evolución: radio 15%% mayor (%.1f)" % world.fire_aura_radius())
+	_expect(world.fire_aura_center() == world.player.global_position + feet, "el daño sale de los pies")
+	world._refresh_powers()
+	var ring: Sprite2D = world._fire_aura.ring
+	_expect(ring != null and not ring.z_as_relative and ring.z_index < 0 and ring.z_index > -98, "el anillo de fuego queda sobre el piso y bajo los enemigos")
+	_expect(is_equal_approx(ring.scale.x * 256.0 * 0.352, world.fire_aura_radius()), "el anillo coincide con el radio de daño")
 	_drop_world(world)
 	_reset_run_state()

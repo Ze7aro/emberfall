@@ -242,11 +242,12 @@ func set_map(data: Dictionary) -> void:
 		_hero_sprite.visible = unlocked
 	_refresh_dots()
 
-func set_maps(list: Array[Dictionary]) -> void:
+## `start_index`: the map shown first (Inicio passes the last unlocked stage).
+func set_maps(list: Array[Dictionary], start_index := 0) -> void:
 	_maps = list
-	_map_index = 0
+	_map_index = clampi(start_index, 0, maxi(0, _maps.size() - 1))
 	if not _maps.is_empty():
-		set_map(_maps[0])
+		set_map(_maps[_map_index])
 
 func show_previous_map() -> void:
 	_map_index = posmod(_map_index - 1, _maps.size())

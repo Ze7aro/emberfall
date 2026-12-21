@@ -21,15 +21,16 @@ func _ready() -> void:
 		_build_resume_card()
 	map_selection.unlock_check = func(data: Dictionary) -> bool:
 		return GameState.is_stage_unlocked(int(data.get("index", 1)))
-	map_selection.set_maps(_build_stages())
+	# Always opens on the furthest stage unlocked, not on the first one.
+	map_selection.set_maps(_build_stages(), GameState.last_unlocked_stage() - 1)
 	map_selection.previous_map_requested.connect(map_selection.show_previous_map)
 	map_selection.next_map_requested.connect(map_selection.show_next_map)
 	map_selection.start_map_requested.connect(_on_start_map_requested)
 	_build_missions_side()
 
-## RUN-RESUME: the saved run, in the free left end of the shortcut row so the
-## stage card below keeps all its room (its column has ~28 px to spare at
-## 390×844). Shows where it was left and REANUDAR; abandoning goes through
+## RUN-RESUME: the saved run, between the left column of shortcuts and the
+## two on the right, so the stage card below keeps all its room (its column
+## has ~28 px to spare at 390×844). Shows where it was left and REANUDAR; abandoning goes through
 ## the confirmations of JUGAR ("ABANDONAR Y JUGAR") or of the run's pause.
 func _build_resume_card() -> void:
 	var summary := GameState.resumable_run_summary()
@@ -41,10 +42,10 @@ func _build_resume_card() -> void:
 	style.content_margin_left = 8; style.content_margin_right = 8
 	style.content_margin_top = 5; style.content_margin_bottom = 6
 	card.add_theme_stylebox_override("panel", style)
-	# From the left edge to just before the hourglass (the row is right-anchored).
+	# From the left column to just before Avisos (the right pair is right-anchored).
 	card.anchor_left = 0.0; card.anchor_right = 1.0
-	card.offset_left = 16; card.offset_right = -254
-	card.offset_top = UiTheme.CONTENT_TOP + 4.0; card.offset_bottom = UiTheme.CONTENT_TOP + 76.0
+	card.offset_left = SIDE_MARGIN + SIDE_SIZE + 12.0; card.offset_right = -(SIDE_MARGIN + SIDE_STEP + SIDE_SIZE + 10.0)
+	card.offset_top = SIDE_TOP; card.offset_bottom = SIDE_TOP + 72.0
 	add_child(card)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
@@ -80,34 +81,43 @@ func _build_resume_card() -> void:
 	)
 	column.add_child(resume)
 
-## Floating shortcuts under the HUD: Reloj, Misiones, Avisos, Ajustes y Regalo.
+## Floating shortcuts just under the HUD: Regalo, Misiones and Reloj in a
+## column on the left; Avisos and Ajustes in a row on the right. Both start
+## at the same height.
+const SIDE_TOP := UiTheme.CONTENT_TOP - 34.0
+const SIDE_SIZE := 50.0
+const SIDE_MARGIN := 16.0
+## Horizontal step on the right row; vertical step on the left column (the
+## caption hangs 18 px under each ring).
+const SIDE_STEP := 58.0
+const SIDE_ROW_STEP := 72.0
+
 func _build_missions_side() -> void:
-	var top := UiTheme.CONTENT_TOP + 8.0
-	_side_button(Vector2(74, top), "res://assets/ui/icons/mail.png", "Avisos", func():
+	var top := SIDE_TOP
+	_side_button(Vector2(SIDE_MARGIN + SIDE_STEP, top), "res://assets/ui/icons/mail.png", "Avisos", func():
 		var main_layout := _find_navigator()
 		if main_layout:
 			main_layout.open_modal(&"notifications")
 			GameState.mark_notifications_read()
 	, func() -> bool: return GameState.unread_notification_count() > 0, GameState.notifications_changed, true)
-	_side_button(Vector2(132, top), "res://assets/ui/icons/missions.png", "Misiones", func():
+	_side_button(Vector2(SIDE_MARGIN, top + SIDE_ROW_STEP), "res://assets/ui/icons/missions.png", "Misiones", func():
 		var main_layout := _find_navigator()
 		if main_layout:
 			main_layout.open_modal(&"missions")
-	, func() -> bool: return GameState.has_claimable_missions(), GameState.missions_changed, true)
-	_side_button(Vector2(16, top), "res://assets/ui/icons/engranajes.png", "Ajustes", func():
+	, func() -> bool: return GameState.has_claimable_missions(), GameState.missions_changed)
+	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/engranajes.png", "Ajustes", func():
 		var main_layout := _find_navigator()
 		if main_layout:
 			main_layout.open_modal(&"settings")
 	, func() -> bool: return false, GameState.notifications_changed, true)
 
-	# Second row: the first one is full when there is a run to resume.
-	_side_button(Vector2(16, top + 78.0), "res://assets/ui/icons/gift.png", "Regalo", func():
+	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/gift.png", "Regalo", func():
 		var main_layout := _find_navigator()
 		if main_layout:
 			main_layout.open_modal(&"login")
-	, GameState.can_claim_login, GameState.login_changed, true)
-	var side := _side_button(Vector2(190, top), "res://assets/ui/icons/hourglass.png", "Reloj", _open_hourglass
-	, func() -> bool: return false, GameState.notifications_changed, true)
+	, GameState.can_claim_login, GameState.login_changed)
+	var side := _side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/ui/icons/hourglass.png", "Reloj", _open_hourglass
+	, func() -> bool: return false, GameState.notifications_changed)
 	var caption: Label = side.get_node("Caption")
 	var ring: StyleBoxFlat = (side.get_node("Ring") as Panel).get_theme_stylebox("panel")
 	# How many are left, or the countdown while one is running.

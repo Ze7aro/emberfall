@@ -1,6 +1,9 @@
 extends CharacterBody2D
 class_name EmberfallPlayer
 
+## Where the hero stands, relative to the body center (the node's origin).
+const FEET_OFFSET := Vector2(0, 19)
+
 signal died
 const BASE_MAX_HP := 6 # 3 hearts, 2 half-heart units each
 const DEFAULT_SPRITE_FOLDER := "variante_01_baculo (Vaelor)"
@@ -43,7 +46,7 @@ func setup(owner: Node) -> void:
 	var circle := CircleShape2D.new()
 	circle.radius = 14.0
 	feet.shape = circle
-	feet.position = Vector2(0, 19)
+	feet.position = FEET_OFFSET
 	add_child(feet)
 	var hero_data := GameState.get_character_data(GameState.selected_character_id)
 	max_hp += GameState.permanent_health + GameState.get_equipped_bonus("health")

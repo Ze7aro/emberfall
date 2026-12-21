@@ -29,7 +29,7 @@ const DROP_POTION := 0.008
 const DROP_MAGNET := 0.004
 const DROP_BOMB := 0.003
 const DROP_GOLD_MAGNET := 0.004
-const POTION_HEAL := 2 # 1 full heart
+const POTION_HEAL := 1 # half a heart
 const MAX_ABILITY_LEVEL := AbilityCatalog.MAX_LEVEL
 const SkillProjectileScript := preload("res://scripts/components/skill_projectile.gd")
 
@@ -533,7 +533,7 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 			_cataclysm_clock += delta
 			if _cataclysm_clock >= 10.0 * cd:
 				_cataclysm_clock = 0.0
-				_spawn_meteor(_meteor_target(), METEOR_BASE_RADIUS * 2.8 * area_multiplier(), (28 + 10 * skill_level("meteor")) * 4, 1.1, true)
+				_spawn_meteor(_meteor_target(), METEOR_BASE_RADIUS * 2.8 * area_multiplier(), (28 + 10 * skill_level("meteor")) * 4, CATACLYSM_TELEGRAPH, true)
 	if skills.has("shard") and _due("shard", 3.0 * cd):
 		_fire_shards(skill_level("shard"))
 	if skills.has("aegis"):
@@ -604,8 +604,9 @@ func _tick_fire_aura(lvl: int, _delta: float) -> void:
 	damage_source = "fire"
 	var radius := fire_aura_radius()
 	var tick_damage := int(round((4.0 + lvl * 3.0) * 0.5 * (1.5 if is_evolved("fire") else 1.0)))
+	var center := fire_aura_center()
 	for enemy in enemies:
-		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(player.global_position) < radius:
+		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(center) < radius:
 			enemy.apply_burn(2.0 * duration_multiplier(), 2 + lvl, "fire")
 			_apply_damage(enemy, tick_damage)
 
@@ -617,7 +618,7 @@ var _corona_kills := 0
 func _note_corona_kill(enemy: EmberfallEnemy) -> void:
 	if not is_evolved("fire") or not is_instance_valid(player):
 		return
-	if enemy.global_position.distance_to(player.global_position) >= fire_aura_radius():
+	if enemy.global_position.distance_to(fire_aura_center()) >= fire_aura_radius():
 		return
 	_corona_kills += 1
 	if _corona_kills < CORONA_KILLS_PER_HEAL:
@@ -627,8 +628,15 @@ func _note_corona_kill(enemy: EmberfallEnemy) -> void:
 		player.heal(1)
 		spawn_sparks(player.global_position + Vector2(0, -8), Color("ffd27a"), 8, 110.0)
 
+## 15% bigger than it used to be, evolved or not.
+const FIRE_AURA_SCALE := 1.15
+
 func fire_aura_radius() -> float:
-	return (FIRE_AURA_BASE_RADIUS + 18.0 + 6.0 * skill_level("fire")) * area_multiplier() * (1.4 if is_evolved("fire") else 1.0)
+	return (FIRE_AURA_BASE_RADIUS + 18.0 + 6.0 * skill_level("fire")) * area_multiplier() * (1.4 if is_evolved("fire") else 1.0) * FIRE_AURA_SCALE
+
+## The aura is centred on the hero's feet, not the middle of the body.
+func fire_aura_center() -> Vector2:
+	return player.global_position + EmberfallPlayer.FEET_OFFSET
 
 ## Cadena Eléctrica: a rain of lightning. Every STORM_INTERVAL seconds it
 ## rolls storm_bolts() bolts and spreads them at random over that same time;
@@ -928,6 +936,10 @@ func _void_burst(at: Vector2, burst_damage: int, size: float = 1.0, source: Stri
 	_spawn_burst_fx(at, radius, AbilityCatalog.color("slash"))
 
 const METEOR_BASE_RADIUS := 48.0
+## Seconds the arcane circle takes to form before a meteor lands: normal
+## meteors (and Obús Ígneo's) 1 s, Cataclismo's giant one 3 s.
+const METEOR_TELEGRAPH := 1.0
+const CATACLYSM_TELEGRAPH := 3.0
 
 ## Lluvia de Meteoros: lands on enemies near the player when there are any,
 ## otherwise anywhere close by, always with a visible marker first.
@@ -942,7 +954,7 @@ func meteor_radius(lvl: int) -> float:
 func _trigger_meteors(lvl: int) -> void:
 	var count := 1 + (lvl - 1) / 2 + amount_bonus()
 	for i in count:
-		_spawn_meteor(_meteor_target(), meteor_radius(lvl), 28 + 10 * lvl, 0.7)
+		_spawn_meteor(_meteor_target(), meteor_radius(lvl), 28 + 10 * lvl, METEOR_TELEGRAPH)
 
 func _meteor_target() -> Vector2:
 	var nearby := enemies.filter(func(e): return is_instance_valid(e) and not e.dead and e.global_position.distance_to(player.global_position) < 320.0)
@@ -1020,11 +1032,17 @@ func _split_shard(at: Vector2, dir: Vector2, parent_damage: int, parent_speed: f
 	for turn in [-0.6, 0.6]:
 		_spawn_shard(at, dir.rotated(turn), int(parent_damage * PRISM_SPLIT_DAMAGE), 0, 0.9, parent_speed, false)
 
+## Égida Rúnica holds up to 2 charges, Bastión up to 3.
+const AEGIS_MAX_CHARGES := 2
+const BASTION_MAX_CHARGES := 3
+
+func aegis_max_charges() -> int:
+	return BASTION_MAX_CHARGES if is_evolved("aegis") else AEGIS_MAX_CHARGES
+
 ## Égida Rúnica: recharges one charge at a time; player.damage() spends
 ## them through try_block() before any heart is lost.
 func _tick_aegis(delta: float) -> void:
-	var max_charges := 2 if is_evolved("aegis") else 1
-	if aegis_charges >= max_charges:
+	if aegis_charges >= aegis_max_charges():
 		_aegis_clock = 0.0
 		return
 	_aegis_clock += delta
@@ -1098,6 +1116,7 @@ func _refresh_powers() -> void:
 	if skills.has("fire"):
 		if not is_instance_valid(_fire_aura):
 			_fire_aura = preload("res://scripts/components/persistent_aura.gd").new()
+			_fire_aura.position = EmberfallPlayer.FEET_OFFSET
 			player.add_child(_fire_aura)
 			player.move_child(_fire_aura, 0)
 			SfxPlayer.play("abilities/constant_fire_start.wav", false)
@@ -1855,7 +1874,7 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 		if evo_trait == "quake":
 			_weapon_quake(id, hero_data, int(final_damage * evo_power))
 		elif evo_trait == "meteor":
-			_spawn_meteor(living_enemies[0].global_position, (METEOR_BASE_RADIUS + 20.0) * area_multiplier(), int(final_damage * evo_power), 0.5, false, id)
+			_spawn_meteor(living_enemies[0].global_position, (METEOR_BASE_RADIUS + 20.0) * area_multiplier(), int(final_damage * evo_power), METEOR_TELEGRAPH, false, id)
 
 	# Some melee heroes (e.g. Theron) land an area hit instead of a
 	# single-target one every Nth swing — that replaces this attack entirely.
@@ -2325,6 +2344,84 @@ func bounce_bonus() -> int:
 func proj_speed_multiplier() -> float:
 	return 1.0 + passive_level("proj_speed") * 0.15 + _up("proj_speed") * 0.08 + _eq("proj_speed") / 100.0
 
+# --- Evolution hint and stats list (HUD) -----------------------------------------
+
+## Partners to show on a level-up card, like Vampire Survivors' "evo:": only
+## for evolutions the player has already made once (GameState.
+## discovered_evolutions). An active or weapon card shows its passive; a
+## passive card shows the actives (and this hero's weapon) it evolves.
+## Evolutions already made in this run are left out.
+func evolution_hint(option: String) -> Array[String]:
+	var found: Array[String] = []
+	if AbilityCatalog.is_passive(option):
+		var candidates: Array[String] = []
+		for id in AbilityCatalog.ACTIVES:
+			candidates.append(str(id))
+		candidates.append(own_weapon_id())
+		for id in candidates:
+			if AbilityCatalog.evolution_partner(id) == option and id in GameState.discovered_evolutions and not is_evolved(id):
+				found.append(id)
+		# Owned ones first: those are the ones this pick brings closer.
+		found.sort_custom(func(a: String, b: String) -> bool: return skills.has(a) and not skills.has(b))
+		return found.slice(0, 3)
+	if AbilityCatalog.has_evolution(option) and option in GameState.discovered_evolutions and not is_evolved(option):
+		found.append(AbilityCatalog.evolution_partner(option))
+	return found
+
+## Base move speed of the hero (player.gd), to show movement as a percentage.
+const PLAYER_BASE_SPEED := 220.0
+
+## Rows of the stats list on the left of the HUD (Nordic Ashes style): the
+## run's passives and chests plus permanent upgrades and equipment, as the
+## formulas above already add them. Only stats that differ from the base.
+## Each row: {id (upgrade icon), text}.
+func run_stat_rows() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	_stat_row(rows, "damage", damage_multiplier() - 1.0, "pct")
+	_stat_row(rows, "cooldown", cooldown_multiplier() - 1.0, "pct")
+	_stat_row(rows, "area", area_multiplier() - 1.0, "pct")
+	_stat_row(rows, "duration", duration_multiplier() - 1.0, "pct")
+	_stat_row(rows, "amount", float(amount_bonus()), "count")
+	_stat_row(rows, "proj_speed", proj_speed_multiplier() - 1.0, "pct")
+	_stat_row(rows, "crit", crit_chance(), "chance")
+	_stat_row(rows, "armor", armor_block_chance(), "chance")
+	_stat_row(rows, "regen", regen_per_second() * 30.0, "regen")
+	_stat_row(rows, "magnet", pickup_radius() / 80.0 - 1.0, "pct")
+	if is_instance_valid(player):
+		_stat_row(rows, "speed", player.speed / PLAYER_BASE_SPEED * speed_multiplier() - 1.0, "pct")
+	_stat_row(rows, "growth", xp_multiplier() - 1.0, "pct")
+	_stat_row(rows, "greed", gold_multiplier() - 1.0, "pct")
+	_stat_row(rows, "luck", luck_multiplier() - 1.0, "pct")
+	_stat_row(rows, "boss_damage", boss_damage_multiplier() - 1.0, "pct")
+	return rows
+
+func _stat_row(rows: Array[Dictionary], id: String, value: float, kind: String) -> void:
+	if absf(value) < 0.0005:
+		return
+	rows.append({"id": id, "text": stat_value_text(value, kind)})
+
+## "+35%", "-17,5%", "25%", "+2", "+0,9/min" (hearts per minute). Comma
+## decimals in Spanish.
+static func stat_value_text(value: float, kind: String, comma := true) -> String:
+	var text := ""
+	match kind:
+		"count":
+			text = "%+d" % int(value)
+		"regen":
+			text = "+%s/min" % _short_number(value, comma)
+		"chance":
+			text = "%s%%" % _short_number(value * 100.0, comma)
+		_:
+			text = ("+" if value > 0.0 else "-") + "%s%%" % _short_number(absf(value) * 100.0, comma)
+	return text
+
+static func _short_number(value: float, comma: bool) -> String:
+	var rounded := snappedf(value, 0.1)
+	if is_equal_approx(rounded, roundf(rounded)):
+		return str(int(roundf(rounded)))
+	var text := "%.1f" % rounded
+	return text.replace(".", ",") if comma else text
+
 # --- Level-up -------------------------------------------------------------------
 
 ## Every level is the same length: what changes is the share of it that a gem
@@ -2773,7 +2870,7 @@ func _restore(snapshot: Dictionary) -> void:
 	for id: String in saved_timers:
 		if skills.has(id):
 			skill_timers[id] = maxf(0.0, float(saved_timers[id]))
-	aegis_charges = clampi(RunSnapshot.i(w.get("aegis_charges"), 0), 0, 2)
+	aegis_charges = clampi(RunSnapshot.i(w.get("aegis_charges"), 0), 0, BASTION_MAX_CHARGES)
 	_aegis_clock = maxf(0.0, RunSnapshot.f(w.get("aegis_clock"), 0.0))
 	_cataclysm_clock = maxf(0.0, RunSnapshot.f(w.get("cataclysm_clock"), 0.0))
 	_empower_clock = maxf(0.0, RunSnapshot.f(w.get("empower_clock"), 0.0))
