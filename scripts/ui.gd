@@ -237,6 +237,8 @@ func _process(delta: float) -> void:
 	hearts.max_width = get_viewport().get_visible_rect().size.x - 130.0
 	hearts.set_hearts(world.player.hp, world.player.max_hp, world.shield_charges())
 	timer_label.text = "%02d:%02d  ·  %d BAJAS" % [int(world.elapsed) / 60, int(world.elapsed) % 60, world.kills]
+	if world.dungeon_gem_cap() > 0:
+		timer_label.text += "  ·  %d / %d GEMAS" % [world.dungeon_gems_this_run(), world.dungeon_gem_cap()]
 	var boost := GameState.run_boost_seconds_left()
 	if boost > 0:
 		timer_label.text += "  ·  ×2 %02d:%02d" % [boost / 60, boost % 60]
@@ -429,6 +431,8 @@ func _evo_hint_row(partners: Array[String]) -> Control:
 ## changes, checked twice a second. It sits lower, away from the build bar,
 ## and in grey (icons too) so it reads as background information.
 const STATS_TOP_SHARE := 0.32
+## Gap between the stats list and the screen's left edge.
+const STATS_LEFT := 4.0
 const STATS_TEXT_COLOR := Color(0.72, 0.72, 0.76, 0.8)
 static var _grey_material: ShaderMaterial
 
@@ -450,7 +454,7 @@ func _refresh_stats(delta: float) -> void:
 	if not _stats_list.visible:
 		return
 	var below_bar := _build_bar.position.y + _build_bar.size.y + 16.0
-	_stats_list.position = Vector2(12, maxf(below_bar, get_viewport().get_visible_rect().size.y * STATS_TOP_SHARE))
+	_stats_list.position = Vector2(STATS_LEFT, maxf(below_bar, get_viewport().get_visible_rect().size.y * STATS_TOP_SHARE))
 	_stats_clock -= delta
 	if _stats_clock > 0.0:
 		return
@@ -840,6 +844,8 @@ func _pause_stats() -> Control:
 	box.add_theme_constant_override("separation", 4)
 	var seconds := int(world.elapsed)
 	var line := "%d:%02d  ·  %d BAJAS  ·  NV.%d  ·  +%d ORO" % [seconds / 60, seconds % 60, world.kills, world.level, world.gold_this_run()]
+	if world.dungeon_gem_cap() > 0:
+		line += "  ·  +%d GEMAS" % world.dungeon_gems_this_run()
 	box.add_child(_card_label(line, 12, UiTheme.TEXT))
 	var damage: Dictionary = world.damage_by_source
 	var ids: Array = world.skills.keys().filter(func(id): return int(damage.get(id, 0)) > 0)

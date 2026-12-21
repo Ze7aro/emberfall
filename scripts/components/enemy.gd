@@ -460,7 +460,15 @@ static func walk_art(folder: String, chapter: int) -> Dictionary:
 		return _art_cache[key]
 	var art := {"side": [], "front": [], "facing": int(ART_FACING.get(folder, 0)), "pixel": false}
 	var roster := ChapterCatalog.roster_folder(chapter, folder)
-	if roster != "":
+	if roster.ends_with(".png"):
+		# A dungeon theme's single picture: the same frame for the whole
+		# cycle, drawn as it comes (no flipping).
+		if ResourceLoader.exists(roster):
+			var still := load(roster) as Texture2D
+			art["side"] = [still, still, still]
+			art["facing"] = 0
+			art["pixel"] = ChapterCatalog.is_pixel_art(chapter)
+	elif roster != "":
 		art["side"] = _load_walk(roster + "side_right/")
 		art["front"] = _load_walk(roster + "front/")
 		art["facing"] = 1

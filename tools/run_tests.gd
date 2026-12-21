@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "volumen_de_audio"]:
 		_current = test
 		await call("_test_" + test)
 	print("")
@@ -174,6 +174,154 @@ func _test_reloj_de_arena() -> void:
 	_state.load_data(payload)
 	_expect(_state.hourglasses == 0 and _state.hourglass_seconds_left() == 0, "un guardado dañado carga sin relojes")
 	_state.gems = gems
+
+# --- Mazmorras diarias (odd/tasks/mazmorras-diarias.md) -------------------------
+
+const CATACOMBS := {"id": &"crimson_catacombs", "type": "dungeon", "index": 1, "name": "CATACUMBAS CARMESÍ", "chapter": 101, "daily": true, "loot": "gold", "gold_coin_mult": 15, "gold_reward": 150, "gems_reward": 5, "modifier": "swarm"}
+const OBSIDIAN := {"id": &"obsidian_depths", "type": "dungeon", "index": 2, "name": "PROFUNDIDADES DE OBSIDIANA", "chapter": 102, "daily": true, "loot": "gems", "gem_cap": 100, "gold_reward": 220, "gems_reward": 7, "modifier": "hardened"}
+const SANCTUM := {"id": &"withered_sanctum", "type": "dungeon", "index": 3, "name": "SANTUARIO MARCHITO", "chapter": 3, "gold_reward": 300, "gems_reward": 9, "modifier": "reckoning"}
+
+func _test_mazmorras_diarias() -> void:
+	_reset_run_state()
+	_state.load_data({"level": 15, "dungeons_cleared": 2})
+	var id := "crimson_catacombs"
+	_expect(_state.dungeon_level(id) == 1 and _state.can_enter_dungeon_today(id), "empieza en nivel 1 y con la entrada del día")
+	_expect(_state.begin_stage(CATACOMBS) and int(_state.current_stage_context.get("dungeon_level", 0)) == 1, "la partida lleva el nivel de la mazmorra")
+	_state.energy = _state.MAX_ENERGY
+	_expect(_state.start_run() and not _state.can_enter_dungeon_today(id), "empezar gasta la entrada del día")
+	_reset_run_state()
+	_expect(not _state.begin_stage(CATACOMBS), "no se puede entrar dos veces el mismo día")
+	_expect(_state.can_enter_dungeon_today("obsidian_depths"), "cada mazmorra tiene su propia entrada")
+	_expect(_state.begin_stage(SANCTUM) and _state.begin_stage(SANCTUM), "el Santuario no es diario")
+	_reset_run_state()
+	# Perder no sube el nivel; ganar sí, hasta 6.
+	_state._settle_run(false, 10, CATACOMBS.merged({"dungeon_level": 1}))
+	_expect(_state.dungeon_level(id) == 1, "perder no sube el nivel")
+	_state._settle_run(true, 10, CATACOMBS.merged({"dungeon_level": 1}))
+	_expect(_state.dungeon_level(id) == 2, "ganar lo sube a 2")
+	for i in 8:
+		_state._apply_stage_clear(CATACOMBS)
+	_expect(_state.dungeon_level(id) == 6, "no pasa del nivel 6")
+	_expect(is_equal_approx(_state.dungeon_loot_multiplier(1), 1.0) and is_equal_approx(_state.dungeon_loot_multiplier(6), 2.25), "botín: x1 en nivel 1, x2,25 en nivel 6")
+	_expect(is_equal_approx(_state.dungeon_difficulty_multiplier(1), 1.0) and is_equal_approx(_state.dungeon_difficulty_multiplier(6), 2.0), "enemigos: x1 en nivel 1, x2 en nivel 6")
+	# Al día siguiente se puede entrar otra vez; atrasar el reloj no la traba.
+	_state.dungeon_entry_day[id] = _state._local_day() - 1
+	_expect(_state.can_enter_dungeon_today(id), "al día siguiente vuelve la entrada")
+	_state.dungeon_entry_day[id] = _state._local_day() + 3
+	_expect(_state.can_enter_dungeon_today(id), "un día guardado en el futuro no la deja trabada")
+	_state.dungeon_entry_day[id] = _state._local_day()
+	# Guardar y cargar, y datos dañados.
+	_state.load_data(_through_json(_state.save_payload()))
+	_expect(_state.dungeon_level(id) == 6 and not _state.can_enter_dungeon_today(id), "nivel y entrada se guardan")
+	_state.load_data({"level": 15, "dungeon_levels": {id: 99, "x": "roto"}, "dungeon_entry_day": "roto"})
+	_expect(_state.dungeon_level(id) == 6 and _state.dungeon_level("x") == 1 and _state.can_enter_dungeon_today(id), "un guardado dañado carga con valores seguros")
+	_state.load_data({})
+	_reset_run_state()
+
+func _test_botin_de_mazmorra() -> void:
+	_reset_run_state()
+	_state.load_data({"level": 15, "dungeons_cleared": 2, "dungeon_levels": {"crimson_catacombs": 3}})
+	_state.begin_stage(CATACOMBS)
+	_state.screen = "playing"
+	var world := _make_world()
+	_expect(world.dungeon_level() == 3 and is_equal_approx(world.dungeon_gold_multiplier(), 15.0 * 1.5), "Catacumbas nivel 3: cada moneda vale 22,5")
+	_expect(is_equal_approx(world.dungeon_difficulty(), 1.4) and is_equal_approx(world._boss_time(), 300.0), "nivel 3: enemigos x1,4 y jefe a los 5 minutos")
+	var gold: int = _state.gold
+	world._gold_fraction = 0.0
+	world._collect_coins(2)
+	_expect(_state.gold - gold == int(floor(2 * world.gold_multiplier() * 22.5 + 0.0001)), "las monedas pagan el multiplicador")
+	_expect(world.dungeon_gem_cap() == 0, "Catacumbas no suelta gemas")
+	_drop_world(world)
+	_reset_run_state()
+	# Obsidiana nivel 1: gemas en vez de oro, hasta 100.
+	_state.load_data({"level": 15, "dungeons_cleared": 2})
+	_state.begin_stage(OBSIDIAN)
+	_state.screen = "playing"
+	world = _make_world()
+	_expect(world.dungeon_gem_cap() == 100 and is_equal_approx(world.dungeon_gold_multiplier(), 1.0), "Obsidiana nivel 1: hasta 100 gemas")
+	var orbs_before: int = world.orbs.size()
+	for i in 60:
+		world._drop_coins(Vector2(40 + i, 0), 1)
+	var gem_orbs: Array = world.orbs.filter(func(o): return o.is_gems)
+	var dropped := 0
+	for orb in gem_orbs:
+		dropped += orb.value
+	_expect(dropped == 100 and world._dungeon_gems_dropped == 100, "suelta exactamente 100 y para (%d)" % dropped)
+	_expect(world.orbs.size() > orbs_before + gem_orbs.size() - 1, "pasado el tope, cae experiencia en su lugar")
+	_expect(not gem_orbs.any(func(o): return o.is_gold), "las gemas no son monedas")
+	var gems: int = _state.gems
+	var first: Node = gem_orbs[0]
+	var first_value: int = first.value
+	first.collected = true
+	world._on_orb_removed(first)
+	_expect(_state.gems == gems + first_value and world.dungeon_gems_this_run() == first_value, "juntar una gema la suma al perfil")
+	# Guardar a mitad de partida conserva lo juntado y el tope.
+	_expect(world.suspend(), "se puede guardar a mitad de la mazmorra")
+	var saved: Dictionary = _through_json(_state.active_run)
+	_drop_world(world)
+	_state.screen = "menu"
+	_state.active_run = saved
+	var resumed := _make_world(_state.prepare_resume())
+	_expect(resumed.dungeon_level() == 1 and resumed.dungeon_gems_this_run() == first_value and resumed._dungeon_gems_dropped == 100, "reanudar conserva nivel, gemas y tope")
+	_expect(resumed.orbs.filter(func(o): return o.is_gems).size() == gem_orbs.size() - 1, "las gemas del suelo vuelven como gemas")
+	# El daño escala con el nivel: en el 6, cada golpe de medio corazón quita uno entero.
+	_state.current_stage_context["dungeon_level"] = 6
+	_expect(resumed.incoming_damage(1) == 2 and resumed.incoming_damage(2) == 4, "nivel 6: el daño se duplica")
+	_state.current_stage_context["dungeon_level"] = 1
+	_expect(resumed.incoming_damage(1) == 1, "nivel 1: daño normal")
+	_drop_world(resumed)
+	_reset_run_state()
+	# El Santuario sigue igual: 15 minutos y sin multiplicadores.
+	_state.begin_stage(SANCTUM)
+	world = _make_world()
+	_expect(world.dungeon_level() == 0 and is_equal_approx(world._boss_time(), 900.0) and world.incoming_damage(1) == 1, "el Santuario no cambia")
+	_drop_world(world)
+	_state.load_data({})
+	_reset_run_state()
+
+func _test_tema_de_mazmorra() -> void:
+	var enemy_script: GDScript = load("res://scripts/components/enemy.gd")
+	for theme in [101, 102]:
+		_expect(ResourceLoader.exists(ChapterCatalog.floor_path(theme)), "el tema %d tiene suelo (propio o prestado)" % theme)
+		_expect(DirAccess.dir_exists_absolute(ChapterCatalog.decor_dir(theme)), "el tema %d tiene decorados (propios o prestados)" % theme)
+		_expect(ResourceLoader.exists(ChapterCatalog.boss_art(theme)), "el tema %d tiene jefe propio" % theme)
+		for folder in ["chaser", "fast", "tank", "shooter", "charger", "elite"]:
+			var art: Dictionary = enemy_script.walk_art(folder, theme)
+			var frames: Array = art["side"]
+			var own := frames.size() == 3 and str((frames[0] as Texture2D).resource_path).contains("/luz/" if theme == 101 else "/void/")
+			_expect(own and int(art["facing"]) == 0 and bool(art["pixel"]), "tema %d: %s usa su dibujo" % [theme, folder])
+	_expect(ChapterCatalog.info(101)["name"] == "CATACUMBAS CARMESÍ" and ChapterCatalog.info(5)["name"] == "GLACIAR ARCANO", "los temas no pisan la campaña")
+
+func _test_volumen_de_audio() -> void:
+	var music_bus := AudioServer.get_bus_index("Music")
+	var sfx_bus := AudioServer.get_bus_index("SFX")
+	var ui_bus := AudioServer.get_bus_index("UI")
+	_expect(music_bus >= 0 and sfx_bus >= 0 and ui_bus >= 0, "existen los buses de música, efectos e interfaz")
+	_state.set_music_volume(0.5)
+	_expect(is_equal_approx(AudioServer.get_bus_volume_db(music_bus), linear_to_db(0.5)) and not AudioServer.is_bus_mute(music_bus), "música al 50 %")
+	_state.set_effects_volume(0.25)
+	_expect(is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(0.25)) and is_equal_approx(AudioServer.get_bus_volume_db(ui_bus), linear_to_db(0.25)), "efectos al 25 %, también los de la interfaz")
+	_state.set_effects_volume(0.0)
+	_expect(AudioServer.is_bus_mute(sfx_bus) and AudioServer.is_bus_mute(ui_bus), "en 0 los efectos quedan en silencio")
+	_state.set_music_volume(3.0)
+	_expect(is_equal_approx(_state.music_volume, 1.0), "no pasa del 100 %")
+	_state.set_effects_volume(0.6)
+	_state.load_data(_through_json(_state.save_payload()))
+	_expect(is_equal_approx(_state.music_volume, 1.0) and is_equal_approx(_state.effects_volume, 0.6), "los volúmenes se guardan")
+	_expect(is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(0.6)), "y se aplican al cargar")
+	_state.load_data({"music_volume": "roto", "effects_volume": -4})
+	_expect(is_equal_approx(_state.music_volume, 1.0) and is_equal_approx(_state.effects_volume, 0.0), "un guardado dañado carga con valores seguros")
+	_state.load_data({})
+	_expect(is_equal_approx(_state.music_volume, 1.0) and is_equal_approx(_state.effects_volume, 1.0) and not AudioServer.is_bus_mute(sfx_bus), "un guardado viejo arranca al 100 %")
+	var modal: Node = load("res://scenes/ui/SettingsModal.tscn").instantiate()
+	root.add_child(modal)
+	_expect(modal.find_child("MusicVolume", true, false) != null and modal.find_child("EffectsVolume", true, false) != null, "Ajustes muestra los dos volúmenes")
+	var slider: HSlider = modal.find_child("EffectsVolume", true, false).find_child("Slider", true, false)
+	slider.value = 40.0
+	_expect(is_equal_approx(_state.effects_volume, 0.4), "mover el control cambia el volumen")
+	root.remove_child(modal)
+	modal.free()
+	_state.load_data({})
 
 func _test_reloj_por_anuncio() -> void:
 	var id: String = _state.HOURGLASS_AD_ID
@@ -827,10 +975,22 @@ func _test_campaign_save_progress() -> void:
 	_expect(_state.is_stage_unlocked(11) and not _state.is_stage_unlocked(12), "desbloquea la siguiente etapa")
 	_state.load_data({"highest_stage_cleared": 99})
 	_expect(_state.highest_stage_cleared == 15, "el progreso se recorta a 15 etapas")
-	_state.load_data({"highest_stage_cleared": 8})
-	_expect(not _state.are_dungeons_unlocked(), "las mazmorras siguen cerradas antes del fin del capítulo 3")
-	_state.load_data({"highest_stage_cleared": 9})
-	_expect(_state.are_dungeons_unlocked(), "las mazmorras se abren al terminar el capítulo 3")
+	_state.load_data({"highest_stage_cleared": 15, "level": 14})
+	_expect(not _state.are_dungeons_unlocked() and not _state.is_dungeon_unlocked(1), "con toda la campaña pero nivel 14, las mazmorras siguen cerradas")
+	_expect(not _state.begin_stage({"type": "dungeon", "index": 1, "chapter": 1}), "y no se puede entrar a una")
+	_state.load_data({"highest_stage_cleared": 0, "level": 15})
+	_expect(_state.are_dungeons_unlocked() and _state.is_dungeon_unlocked(1) and not _state.is_dungeon_unlocked(2), "al nivel 15 se abren, sin importar la campaña; la 2 pide superar la 1")
+	# Subir del 14 al 15 las abre y deja un aviso, una sola vez.
+	_state.load_data({"level": 14, "experience": 0, "experience_to_next": 100})
+	var before: int = _state.notifications.size()
+	_state.add_experience(99)
+	_expect(not _state.are_dungeons_unlocked() and _state.notifications.size() == before, "a un punto del 15 siguen cerradas")
+	_state.add_experience(1)
+	_expect(_state.level == 15 and _state.are_dungeons_unlocked(), "al llegar al 15 se abren")
+	_expect(_state.notifications.size() == before + 1 and str(_state.notifications[0].get("text", "")) == "¡Mazmorras desbloqueadas!", "y avisa")
+	_state.add_experience(500)
+	_expect(_state.notifications.size() == before + 1, "el aviso no se repite al seguir subiendo")
+	_state.load_data({})
 
 ## Frasco Tóxico: the splash, pool and stacking poison; Peste Negra's pools
 ## stay plain; Plaga Abisal's contagion respects its cap.

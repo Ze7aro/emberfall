@@ -30,7 +30,8 @@ const ENERGY_INTERVAL := 300.0
 ## index: stages 1-9 are the same fights they were before the split.
 const STAGE_COUNT := ChapterCatalog.STAGE_COUNT
 ## Dungeons open after the last stage of chapter 3.
-const DUNGEON_UNLOCK_STAGE := 9
+## Dungeons open at this account level (GameState.level), not by campaign stage.
+const DUNGEON_UNLOCK_LEVEL := 15
 
 ## Six equipment slots; items, stats and rarities live in EquipmentCatalog.
 const EQUIPMENT_TYPES := EquipmentCatalog.TYPES
@@ -97,6 +98,10 @@ var hero_stats: Dictionary = {}
 var unlocked_weapons: Array[String] = []
 var music_enabled := true
 var effects_enabled := true
+## Volume of the music and of every sound effect (SFX and UI buses), 0..1.
+## The switches above still mute; these set how loud it is when on.
+var music_volume := 1.0
+var effects_volume := 1.0
 var tutorial_completed := false
 ## Accessibility/comfort options (Configuración).
 var vibration_enabled := true
@@ -289,6 +294,11 @@ func start_run() -> bool:
 	var was_full := energy >= MAX_ENERGY
 	energy -= ENERGY_COST
 	energy_changed.emit(energy)
+	# A daily dungeon's entry is spent the moment the run starts (saved
+	# below), so quitting or losing doesn't give the day's entry back.
+	if is_daily_dungeon(current_stage_context):
+		dungeon_entry_day[str(current_stage_context.get("id", ""))] = _local_day()
+		progress_changed.emit()
 	# Spending doesn't reset the regen countdown unless it wasn't running yet
 	# (i.e. energy was full, so there was nothing counting down until now).
 	if was_full:
@@ -314,10 +324,24 @@ func is_scenario_unlocked(context: Dictionary) -> bool:
 func begin_stage(context: Dictionary) -> bool:
 	if not is_scenario_unlocked(context):
 		return false
+	if is_daily_dungeon(context):
+		if not can_enter_dungeon_today(str(context.get("id", ""))):
+			return false
+		# The run plays at the level the dungeon had when it started.
+		context = context.duplicate()
+		context["dungeon_level"] = dungeon_level(str(context.get("id", "")))
 	current_stage_context = context
 	last_stage_context = context
 	select_map(StringName(str(context.get("id", ""))))
 	return true
+
+## Gems picked up mid-run (a daily gem dungeon's loot).
+func add_gems(amount: int) -> void:
+	if amount <= 0:
+		return
+	gems += amount
+	_save_dirty = true
+	gems_changed.emit(gems)
 
 ## Rewards granted immediately as loot is collected mid-run (gold/xp orbs).
 func add_gold(amount: int) -> void:
@@ -531,6 +555,10 @@ func _apply_stage_clear(context: Dictionary) -> void:
 			dungeons_cleared = index
 			progress_changed.emit()
 			missions_changed.emit()
+		if is_daily_dungeon(context):
+			var id := str(context.get("id", ""))
+			dungeon_levels[id] = mini(DUNGEON_MAX_LEVEL, dungeon_level(id) + 1)
+			progress_changed.emit()
 
 func is_stage_unlocked(index: int) -> bool:
 	return index <= 1 or highest_stage_cleared >= index - 1
@@ -540,7 +568,7 @@ func last_unlocked_stage() -> int:
 	return clampi(highest_stage_cleared + 1, 1, STAGE_COUNT)
 
 func are_dungeons_unlocked() -> bool:
-	return highest_stage_cleared >= DUNGEON_UNLOCK_STAGE
+	return level >= DUNGEON_UNLOCK_LEVEL
 
 func is_dungeon_unlocked(index: int) -> bool:
 	return are_dungeons_unlocked() and (index <= 1 or dungeons_cleared >= index - 1)
@@ -549,12 +577,16 @@ func add_experience(amount: int) -> void:
 	if amount <= 0:
 		return
 	experience += amount
+	var dungeons_were_open := are_dungeons_unlocked()
 	while experience >= experience_to_next:
 		experience -= experience_to_next
 		experience_to_next = int(experience_to_next * 1.25)
 		level += 1
 		level_changed.emit(level)
 	experience_changed.emit(experience, experience_to_next)
+	if not dungeons_were_open and are_dungeons_unlocked():
+		progress_changed.emit()
+		add_notification("¡Mazmorras desbloqueadas!")
 	save()
 
 func set_selected_character(character_id: StringName, texture_path: String = "", sprite_folder: String = "") -> void:
@@ -652,6 +684,29 @@ func set_boss_encounter(active: bool) -> void:
 		return
 	boss_encounter_active = active
 	boss_encounter_changed.emit(active)
+
+## Slider value; `persist` false while dragging (saved when it's released).
+func set_music_volume(value: float, persist := true) -> void:
+	music_volume = clampf(value, 0.0, 1.0)
+	apply_audio_volumes()
+	if persist:
+		save()
+
+func set_effects_volume(value: float, persist := true) -> void:
+	effects_volume = clampf(value, 0.0, 1.0)
+	apply_audio_volumes()
+	if persist:
+		save()
+
+## Bus volumes from the sliders: 0 mutes the bus outright.
+func apply_audio_volumes() -> void:
+	for pair in [["Music", music_volume], ["SFX", effects_volume], ["UI", effects_volume]]:
+		var bus := AudioServer.get_bus_index(str(pair[0]))
+		if bus < 0:
+			continue
+		var volume: float = pair[1]
+		AudioServer.set_bus_mute(bus, volume <= 0.001)
+		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(volume, 0.001)))
 
 func set_effects_enabled(value: bool) -> void:
 	effects_enabled = value
@@ -1233,6 +1288,37 @@ const LOOT_TABLES := {
 	"dungeon_first": {"chance": 1.0, "weights": {"epic": 85, "epic_plus": 12, "legendary": 3}},
 	"weekly_milestone": {"chance": 1.0, "weights": {"rare": 60, "epic": 40}},
 }
+## -- Daily dungeons: one entry a day each; every win raises its level --
+
+## Dungeons whose map data has "daily": true are played once per local day
+## and climb from level 1 to DUNGEON_MAX_LEVEL, one level per victory. Each
+## level adds DUNGEON_LOOT_STEP to their loot and DUNGEON_DIFFICULTY_STEP
+## to enemy health and damage.
+const DUNGEON_MAX_LEVEL := 6
+const DUNGEON_LOOT_STEP := 0.25
+const DUNGEON_DIFFICULTY_STEP := 0.20
+## Dungeon id -> level (1..DUNGEON_MAX_LEVEL); missing means 1.
+var dungeon_levels := {}
+## Dungeon id -> local day (_local_day()) its entry was last spent.
+var dungeon_entry_day := {}
+
+static func is_daily_dungeon(context: Dictionary) -> bool:
+	return str(context.get("type", "")) == "dungeon" and bool(context.get("daily", false))
+
+func dungeon_level(id: String) -> int:
+	return clampi(int(dungeon_levels.get(id, 1)), 1, DUNGEON_MAX_LEVEL)
+
+## A different day than the last entry (not just a later one), so moving the
+## device clock back can't lock a dungeon for days.
+func can_enter_dungeon_today(id: String) -> bool:
+	return int(dungeon_entry_day.get(id, -1)) != _local_day()
+
+static func dungeon_loot_multiplier(dungeon_level_value: int) -> float:
+	return 1.0 + DUNGEON_LOOT_STEP * (clampi(dungeon_level_value, 1, DUNGEON_MAX_LEVEL) - 1)
+
+static func dungeon_difficulty_multiplier(dungeon_level_value: int) -> float:
+	return 1.0 + DUNGEON_DIFFICULTY_STEP * (clampi(dungeon_level_value, 1, DUNGEON_MAX_LEVEL) - 1)
+
 ## Esencia for clearing a dungeon again: base + per dungeon index.
 const DUNGEON_REPEAT_ESSENCE := 30
 const DUNGEON_REPEAT_ESSENCE_STEP := 15
@@ -1851,12 +1937,14 @@ func save_payload() -> Dictionary:
 		"hero_stats": hero_stats, "unlocked_weapons": unlocked_weapons,
 		"discovered_abilities": discovered_abilities, "discovered_evolutions": discovered_evolutions, "bestiary": bestiary,
 		"music": music_enabled, "effects": effects_enabled, "tutorial_completed": tutorial_completed,
+		"music_volume": music_volume, "effects_volume": effects_volume,
 		"vibration": vibration_enabled, "reduce_motion": reduce_motion, "show_run_stats": show_run_stats, "joystick_size": joystick_size, "language": language,
 		"level": level, "experience": experience, "experience_to_next": experience_to_next,
 		"selected_character_id": str(selected_character_id), "selected_character_texture": selected_character_texture,
 		"selected_character_sprite_folder": selected_character_sprite_folder,
 		"selected_map_id": str(selected_map_id), "notifications": notifications,
 		"highest_stage_cleared": highest_stage_cleared, "dungeons_cleared": dungeons_cleared, "first_clears": first_clears,
+		"dungeon_levels": dungeon_levels, "dungeon_entry_day": dungeon_entry_day,
 		"claimed_free_offers": claimed_free_offers,
 		"processed_purchases": processed_purchases,
 		"owned_characters": owned_characters.map(func(id): return str(id)),
@@ -1972,6 +2060,9 @@ func load_data(data: Dictionary) -> void:
 				bestiary[str(key)] = maxi(0, _safe_int(stored_bestiary[key], 0))
 	music_enabled = _safe_bool(data.get("music"), true)
 	effects_enabled = _safe_bool(data.get("effects"), true)
+	music_volume = clampf(_safe_float(data.get("music_volume"), 1.0), 0.0, 1.0)
+	effects_volume = clampf(_safe_float(data.get("effects_volume"), 1.0), 0.0, 1.0)
+	apply_audio_volumes()
 	tutorial_completed = _safe_bool(data.get("tutorial_completed"), false)
 	vibration_enabled = _safe_bool(data.get("vibration"), true)
 	reduce_motion = _safe_bool(data.get("reduce_motion"), false)
@@ -1992,6 +2083,16 @@ func load_data(data: Dictionary) -> void:
 	notifications = stored_notifications if stored_notifications is Array else []
 	highest_stage_cleared = clampi(_safe_int(data.get("highest_stage_cleared"), 0), 0, STAGE_COUNT)
 	dungeons_cleared = maxi(0, _safe_int(data.get("dungeons_cleared"), 0))
+	dungeon_levels = {}
+	var stored_levels = data.get("dungeon_levels", {})
+	if stored_levels is Dictionary:
+		for id in stored_levels:
+			dungeon_levels[str(id)] = clampi(_safe_int(stored_levels[id], 1), 1, DUNGEON_MAX_LEVEL)
+	dungeon_entry_day = {}
+	var stored_days = data.get("dungeon_entry_day", {})
+	if stored_days is Dictionary:
+		for id in stored_days:
+			dungeon_entry_day[str(id)] = _safe_int(stored_days[id], -1)
 	var stored_first_clears = data.get("first_clears", [])
 	first_clears = (stored_first_clears as Array).filter(func(v): return v is String) if stored_first_clears is Array else []
 	var stored_purchases = data.get("processed_purchases", [])

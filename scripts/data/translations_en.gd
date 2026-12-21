@@ -52,7 +52,14 @@ const TABLE := {
 	"INICIAR": "START",
 	"MAPA": "MAP",
 	"Capítulo %s · Nivel %s": "Chapter %s · Stage %s",
-	"Recompensas: %d oro · %d esmeraldas": "Rewards: %d gold · %d emeralds",
+	"Recompensas: %d oro · %d gemas": "Rewards: %d gold · %d gems",
+	"Victoria: %d oro · %d gemas": "Victory: %d gold · %d gems",
+	"Hasta %d gemas en el camino": "Up to %d gems along the way",
+	"Cada moneda vale %s de oro": "Each coin is worth %s gold",
+	"Nivel %d / %d · %s": "Level %d / %d · %s",
+	"Disponible hoy": "Available today",
+	"Ya jugada hoy": "Played today",
+	"%d / %d GEMAS": "%d / %d GEMS",
 	"SELECCIONA ETAPA": "SELECT STAGE",
 
 	# --- Mazmorras -----------------------------------------------------------
@@ -64,7 +71,9 @@ const TABLE := {
 	"Ajuste de cuentas: enemigos 20% más frecuentes en los últimos 5 minutos": "Reckoning: enemies spawn 20% faster in the final 5 minutes",
 	"EXPLORA LA OSCURIDAD. OBTÉN GRANDES RECOMPENSAS.": "EXPLORE THE DARK. EARN GREAT REWARDS.",
 	"ENTRAR": "ENTER",
-	"MAZMORRAS BLOQUEADAS\nSupera la pantalla 10 para desbloquearlas.": "DUNGEONS LOCKED\nClear stage 10 to unlock them.",
+	"MAZMORRAS BLOQUEADAS\nSe desbloquean al nivel 15 de la cuenta.": "DUNGEONS LOCKED\nThey unlock at account level 15.",
+	"Tu nivel: %d / %d": "Your level: %d / %d",
+	"¡Mazmorras desbloqueadas!": "Dungeons unlocked!",
 
 	# --- Partida: avisos y HUD ----------------------------------------------
 	"¡Se acerca un mini-jefe!": "A mini-boss approaches!",
@@ -685,6 +694,7 @@ const TABLE := {
 	"Vibración": "Vibration",
 	"Al recibir daño": "When taking damage",
 	"Estadísticas en la partida": "Stats during a run",
+	"Volumen": "Volume",
 	"Lista de tus bonos a la izquierda": "List of your bonuses on the left",
 	"EVO:": "EVO:",
 	"Menos movimiento": "Reduced motion",

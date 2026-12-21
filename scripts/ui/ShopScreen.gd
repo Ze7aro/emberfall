@@ -160,7 +160,7 @@ func _hourglass_single_card() -> Control:
 	_ad_card_free = GameState.hourglass_ad_seconds_left() <= 0
 	var card := _card_base(Vector2(0, 155)); card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var box := VBoxContainer.new(); box.add_theme_constant_override("separation", 2); card.add_child(box)
-	_ad_note = Label.new(); _ad_note.name = "FreeNote"; _ad_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _ad_note.clip_text = true; box.add_child(_ad_note)
+	_ad_note = Label.new(); _ad_note.name = "FreeNote"; _ad_note.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED; _ad_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _ad_note.clip_text = true; box.add_child(_ad_note)
 	var art := Label.new(); art.text = "x1"; art.custom_minimum_size = Vector2(0, 62); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_color_override("font_color", GOLD); box.add_child(_art_node("reloj_arena_1", art, 62))
 	var amount := Label.new(); amount.text = "1"; amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", GOLD); box.add_child(amount)
 	var unit := Label.new(); unit.text = "reloj"; unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
@@ -192,7 +192,7 @@ func _refresh_ad_button() -> void:
 		_rebuild()
 		return
 	if left <= 0:
-		_ad_note.text = "GRATIS"
+		_ad_note.text = tr("GRATIS")
 		_ad_note.add_theme_font_size_override("font_size", 13)
 		_ad_note.add_theme_font_override("font", UiTheme.bold_font())
 		_ad_note.add_theme_color_override("font_color", UiTheme.ACCENT)

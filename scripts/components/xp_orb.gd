@@ -6,6 +6,9 @@ class_name EmberfallXPOrb
 var value := 1
 var collected := false
 var is_gold := false
+## A daily gem dungeon's loot: `value` gems for the profile (game_world
+## credits them), drawn as the shop's gem.
+var is_gems := false
 ## XP gem rarity: 0 normal (cyan), 1 orange (élites / random drops after the
 ## first élite falls, worth 6 blue ones), 2 golden (mini-boss, worth 12). Gold coins ignore it.
 var tier := 0
@@ -21,15 +24,16 @@ var _magnet_speed := MAGNET_START_SPEED
 func _init() -> void:
 	z_index = -1 # On the ground, under the enemies.
 
-func setup(amount: int, gold: bool = false, gem_tier: int = 0) -> void:
+func setup(amount: int, gold: bool = false, gem_tier: int = 0, gems := false) -> void:
 	value = amount
+	is_gems = gems and not gold
 	is_gold = gold
-	tier = 0 if gold else clampi(gem_tier, 0, 2)
+	tier = 0 if gold or is_gems else clampi(gem_tier, 0, 2)
 	material = _tier_material(tier)
 	queue_redraw()
 
 func to_snapshot() -> Dictionary:
-	return {"pos": [global_position.x, global_position.y], "value": value, "gold": is_gold, "mag": magnetized, "tier": tier}
+	return {"pos": [global_position.x, global_position.y], "value": value, "gold": is_gold, "gems": is_gems, "mag": magnetized, "tier": tier}
 
 func absorb(amount: int) -> void:
 	value += amount
@@ -46,7 +50,7 @@ func tick(player: Node2D, pickup_radius: float, delta: float) -> void:
 		global_position = global_position.move_toward(player.global_position, 320.0 * delta)
 	if distance < 30.0:
 		collected = true
-		SfxPlayer.play("economy/pickup_gold.wav" if is_gold else "economy/pickup_xp.wav")
+		SfxPlayer.play("economy/pickup_gold.wav" if is_gold or is_gems else "economy/pickup_xp.wav")
 		queue_free()
 
 ## Gem / coin art from assets/pickups (PLAN_FINALIZACION §6.4). The tier
@@ -56,6 +60,7 @@ const XP_MEDIUM := preload("res://assets/mundo/recolectables/xp_mediana.png")
 const XP_LARGE := preload("res://assets/mundo/recolectables/xp_grande.png")
 const GOLD_COIN := preload("res://assets/mundo/recolectables/moneda.png")
 const GOLD_STACK := preload("res://assets/mundo/recolectables/monedas.png")
+const GEM := preload("res://assets/ui/icons/gem.png")
 
 ## Same gem art, recoloured by luminance so the cyan gem reads as orange or
 ## golden while keeping its outline and highlights.
@@ -94,7 +99,10 @@ static func gold_material() -> Material:
 func _draw() -> void:
 	var texture: Texture2D
 	var height: float
-	if is_gold:
+	if is_gems:
+		texture = GEM
+		height = 18.0 if value > 2 else 15.0
+	elif is_gold:
 		# One coin on the ground is always 1 gold; more than one, a stack.
 		texture = GOLD_STACK if value > 1 else GOLD_COIN
 		height = 20.0 if value > 1 else 15.0

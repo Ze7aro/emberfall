@@ -150,6 +150,8 @@ func damage(amount: int) -> void:
 	if game and game.try_block():
 		invulnerable = 0.6
 		return
+	if game:
+		amount = game.incoming_damage(amount)
 	invulnerable = 1.2 + (game.invuln_bonus() if game else 0.0)
 	_hit_shake_time = 0.0 if GameState.reduce_motion else 0.10
 	GameState.vibrate(60)

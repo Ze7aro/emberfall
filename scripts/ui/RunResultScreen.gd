@@ -118,8 +118,9 @@ func _stats_row(summary: Dictionary) -> HBoxContainer:
 func _rewards_text(summary: Dictionary, rewards: Dictionary) -> String:
 	var gold := int(summary.get("gold_collected", 0)) + int(rewards.get("gold", 0))
 	var parts := PackedStringArray(["+%d ORO" % gold])
-	if int(rewards.get("gems", 0)) > 0:
-		parts.append("+%d GEMAS" % int(rewards.get("gems", 0)))
+	var gems := int(summary.get("gems_collected", 0)) + int(rewards.get("gems", 0))
+	if gems > 0:
+		parts.append("+%d GEMAS" % gems)
 	if int(rewards.get("essence", 0)) > 0:
 		parts.append("+%d ESENCIA" % int(rewards.get("essence", 0)))
 	parts.append("+%d EXP" % int(rewards.get("xp", 0)))

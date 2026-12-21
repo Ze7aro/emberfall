@@ -23,7 +23,7 @@ Se ejecutó la importación del editor sin interfaz con Godot `4.7.2.stable.offi
 | Fusiones | 5 recetas detectadas por nivel de habilidades | Solo agregan nombres a un array; falta comportamiento de combate y comunicación |
 | Personajes | 14 recursos con sprites, precios, requisitos y variaciones de ataque | Gran parte comparte reglas; fuego/hielo/veneno no conceden automáticamente su efecto elemental |
 | Campaña | 10 entradas con nombres, desbloqueos y recompensas | `game_world.gd` no usa el contexto para cambiar mapa, oleadas o jefe |
-| Mazmorras | 3 entradas; desbloqueo después de la pantalla 10 | Comparten el mismo mundo de combate; falta experiencia propia |
+| Mazmorras | 3 entradas; desbloqueo al nivel 15 de la cuenta (`DUNGEON_UNLOCK_LEVEL`) | Comparten el mismo mundo de combate; falta experiencia propia |
 | Progresión | Oro, gemas, nivel de cuenta, 3 mejoras permanentes | Curvas de adquisición, utilidad del nivel de cuenta y límites claros |
 | Equipo | 6 espacios, 18 objetos, 3 rarezas, cofres con oro | Comparación clara, duplicados, crecimiento del inventario y balance |
 | Misiones | 3 diarias y 4 semanales con reclamo persistente | Validar periodos, reloj, cambios de fecha y recompensas únicas |

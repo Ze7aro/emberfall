@@ -115,6 +115,14 @@ func configure_variant(new_variant: int) -> void:
 	_poses.clear()
 	for file in ["idle.png", "attack_01.png", "attack_02.png"]:
 		_poses.append(load(folder + file) as Texture2D)
+
+## A dungeon theme's boss: one picture for every pose, untinted. The
+## variant keeps its attacks and stats.
+func use_art(texture: Texture2D) -> void:
+	if texture == null:
+		return
+	_poses = [texture, texture, texture]
+	_tint = Color.WHITE
 	match variant:
 		Variant.HEAVY, Variant.GLACIAL: # tankier and slower, but hits a wide area
 			hp = int(hp * 1.25)

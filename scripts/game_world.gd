@@ -195,7 +195,7 @@ func _build_biome_background() -> void:
 		_floor_sprite.modulate = FLOOR_SHADE
 		_floor_sprite.z_index = -99
 		add_child(_floor_sprite)
-	_decor_textures = _load_decor_textures(ChapterCatalog.decor_folder(_chapter))
+	_decor_textures = _load_decor_textures(_chapter)
 	_follow_floor(Vector2.ZERO)
 
 ## Called every frame: keeps the floor under the camera and decor around it.
@@ -209,7 +209,7 @@ func _follow_floor(center: Vector2) -> void:
 
 func _load_decor_textures(chapter: int) -> Array:
 	var found: Array = []
-	var folder := DECOR_DIR % chapter
+	var folder := ChapterCatalog.decor_dir(chapter)
 	if DirAccess.dir_exists_absolute(folder):
 		for file in ResourceLoader.list_directory(folder):
 			if file.get_extension().to_lower() == "png":
@@ -473,8 +473,9 @@ func spawn_boss() -> void:
 	SfxPlayer.play("boss/boss_spawn.wav", false)
 	boss = EmberfallBoss.new()
 	boss.position = offscreen_spawn_point(BIG_SPAWN_MARGIN_BOSS)
-	boss.setup(player, (1.0 + elapsed / 90.0) * _stage_difficulty(), true)
+	boss.setup(player, (1.0 + elapsed / 90.0) * _stage_difficulty() * dungeon_difficulty(), true)
 	boss.configure_variant(_boss_variant_for_chapter())
+	_dress_boss(boss)
 	boss.game_ref = self
 	boss.tree_exiting.connect(_on_enemy_removed.bind(boss))
 	if LIGHTING_ENABLED:
@@ -1440,7 +1441,71 @@ func _stage_spawn_interval_mult() -> float:
 	return float(STAGE_SPAWN_INTERVAL_MULT.get(stage_index, 1.0))
 
 func _difficulty_multiplier() -> float:
-	return (1.3 if _dungeon_modifier() == "hardened" else 1.0) * _stage_difficulty()
+	return (1.3 if _dungeon_modifier() == "hardened" else 1.0) * _stage_difficulty() * dungeon_difficulty()
+
+## -- Daily dungeons (GameState.is_daily_dungeon): level 1-6, loot by kind --
+
+## This run's daily-dungeon level, 0 outside one.
+func dungeon_level() -> int:
+	if not GameState.is_daily_dungeon(GameState.current_stage_context):
+		return 0
+	return clampi(int(GameState.current_stage_context.get("dungeon_level", 1)), 1, GameState.DUNGEON_MAX_LEVEL)
+
+## Enemy health and damage factor from the dungeon level (1.0 elsewhere).
+func dungeon_difficulty() -> float:
+	return GameState.dungeon_difficulty_multiplier(dungeon_level()) if dungeon_level() > 0 else 1.0
+
+## "gold", "gems" or "" — what this dungeon pays out on the ground.
+func dungeon_loot() -> String:
+	return str(GameState.current_stage_context.get("loot", "")) if dungeon_level() > 0 else ""
+
+## What one coin is worth: x15 (by the level) in a gold dungeon, else 1.
+func dungeon_gold_multiplier() -> float:
+	if dungeon_loot() != "gold":
+		return 1.0
+	return float(GameState.current_stage_context.get("gold_coin_mult", 15)) * GameState.dungeon_loot_multiplier(dungeon_level())
+
+## Gems one drop is worth before the level, and the most a gem dungeon run
+## gives (both grow with the level's loot multiplier).
+const DUNGEON_GEMS_PER_DROP := 3.0
+func dungeon_gem_cap() -> int:
+	if dungeon_loot() != "gems":
+		return 0
+	return int(round(float(GameState.current_stage_context.get("gem_cap", 100)) * GameState.dungeon_loot_multiplier(dungeon_level())))
+
+## Damage that reaches the hero: the dungeon level adds its share, as whole
+## half-hearts plus a chance of one more, so the average matches exactly.
+func incoming_damage(amount: int) -> int:
+	var scaled := amount * dungeon_difficulty()
+	var whole := int(floorf(scaled + 0.0001))
+	return whole + (1 if randf() < scaled - whole else 0)
+
+## Gems dropped so far this run (never past dungeon_gem_cap()), gems picked
+## up, and the fraction of a gem still owed to the next drop.
+var _dungeon_gems_dropped := 0
+var _dungeon_gems := 0
+var _gem_drop_fraction := 0.0
+
+func dungeon_gems_this_run() -> int:
+	return _dungeon_gems
+
+## Gold on the ground, or gems instead in a gem dungeon (until its cap).
+func _drop_coins(at: Vector2, amount: int) -> void:
+	if dungeon_loot() != "gems":
+		spawn_gold(at, amount)
+		return
+	_gem_drop_fraction += DUNGEON_GEMS_PER_DROP * GameState.dungeon_loot_multiplier(dungeon_level())
+	var whole := mini(int(floorf(_gem_drop_fraction + 0.0001)), dungeon_gem_cap() - _dungeon_gems_dropped)
+	_gem_drop_fraction = maxf(0.0, _gem_drop_fraction - floorf(_gem_drop_fraction + 0.0001))
+	if whole <= 0:
+		spawn_xp(at)
+		return
+	_dungeon_gems_dropped += whole
+	_spawn_orb(at, whole, false, 0, true)
+
+func _collect_dungeon_gems(amount: int) -> void:
+	_dungeon_gems += amount
+	GameState.add_gems(amount)
 
 ## Campaign base strength by chapter and sub-chapter (ChapterCatalog);
 ## dungeons are tuned by their own modifier and stay at 1.0.
@@ -1449,8 +1514,17 @@ func _stage_difficulty() -> float:
 		return 1.0
 	return ChapterCatalog.stage_difficulty(int(GameState.current_stage_context.get("index", 1)))
 
+## Daily dungeons are short: their boss comes at 5:00 instead of 15:00.
+const DAILY_DUNGEON_BOSS_TIME := 300.0
+
 func _boss_time() -> float:
-	return BOSS_TIME
+	return DAILY_DUNGEON_BOSS_TIME if dungeon_level() > 0 else BOSS_TIME
+
+## A dungeon theme's own boss picture (ChapterCatalog.boss_art).
+func _dress_boss(which: EmberfallBoss) -> void:
+	var path := ChapterCatalog.boss_art(int(GameState.current_stage_context.get("chapter", 1)))
+	if path != "" and ResourceLoader.exists(path):
+		which.use_art(load(path) as Texture2D)
 
 ## Stages and dungeons alike carry a real "chapter" (1-5, see
 ## HomeScreen/DungeonSelectionScreen); ChapterCatalog says which boss
@@ -1567,7 +1641,7 @@ func _roll_small_drop(at: Vector2) -> void:
 ## Pulls every coin (gold) or every XP gem on the map to the player.
 func _magnetize_orbs(gold: bool) -> void:
 	for orb in orbs:
-		if is_instance_valid(orb) and orb.is_gold == gold:
+		if is_instance_valid(orb) and (orb.is_gold or orb.is_gems) == gold:
 			orb.magnetized = true
 
 func _collect_pickup(pickup: EmberfallPickup) -> void:
@@ -2178,9 +2252,9 @@ func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 		# Élites drop an orange gem, mini-bosses a golden one.
 		var gem_tier := 2 if enemy.elite_tier >= 2 else 1
 		spawn_xp(enemy.global_position + Vector2(24, 0), gem_tier)
-		spawn_gold(enemy.global_position + Vector2(-24, 0), enemy.gold_value)
+		_drop_coins(enemy.global_position + Vector2(-24, 0), enemy.gold_value)
 	elif randf() < 0.15:
-		spawn_gold(enemy.global_position, enemy.gold_value)
+		_drop_coins(enemy.global_position, enemy.gold_value)
 	elif _elite_kills > 0 and not enemy.is_boss and randf() < ORANGE_GEM_CHANCE:
 		spawn_xp(enemy.global_position, 1)
 	else:
@@ -2238,13 +2312,13 @@ func spawn_xp(at: Vector2, gem_tier: int = 0) -> void:
 func spawn_gold(at: Vector2, amount: int) -> void:
 	_spawn_orb(at, amount, true)
 
-func _spawn_orb(at: Vector2, amount: int, gold: bool, gem_tier: int = 0) -> void:
+func _spawn_orb(at: Vector2, amount: int, gold: bool, gem_tier: int = 0, gems := false) -> void:
 	# Special gems never merge, so they stay visible as the reward they are.
-	if gem_tier == 0 and orbs.size() >= ORB_CAP and _merge_orb(at, amount, gold):
+	if gem_tier == 0 and not gems and orbs.size() >= ORB_CAP and _merge_orb(at, amount, gold):
 		return
 	var orb := EmberfallXPOrb.new()
 	orb.position = at
-	orb.setup(amount, gold, gem_tier)
+	orb.setup(amount, gold, gem_tier, gems)
 	orb.tree_exiting.connect(_on_orb_removed.bind(orb))
 	add_child(orb)
 	orbs.append(orb)
@@ -2253,7 +2327,7 @@ func _merge_orb(at: Vector2, amount: int, gold: bool) -> bool:
 	var best: EmberfallXPOrb
 	var best_distance := INF
 	for orb in orbs:
-		if not is_instance_valid(orb) or orb.collected or orb.is_gold != gold or orb.tier != 0:
+		if not is_instance_valid(orb) or orb.collected or orb.is_gold != gold or orb.tier != 0 or orb.is_gems:
 			continue
 		var distance: float = orb.global_position.distance_squared_to(at)
 		if distance < best_distance:
@@ -2686,6 +2760,7 @@ func end_run(victory: bool) -> void:
 			"victory": victory, "kills": kills, "level": level, "time": int(elapsed),
 			"chests": _chests_opened, "evolutions": _evolutions_done,
 			"gold_collected": maxi(0, GameState.gold - _gold_at_start),
+			"gems_collected": _dungeon_gems,
 			"damage": damage_by_source.duplicate(),
 			"skills": skills.duplicate(), "passives": passives.duplicate(), "evolved": evolved.duplicate(),
 			"unlocked": newly,
@@ -2769,6 +2844,7 @@ func capture_snapshot() -> Dictionary:
 			"cataclysm_clock": _cataclysm_clock, "empower_clock": _empower_clock, "empowered": _empowered,
 			"damage_by_source": damage_by_source.duplicate(), "gold_collected": gold_this_run(),
 			"gold_fraction": _gold_fraction, "hero_shield": hero_shield,
+			"dungeon_gems": _dungeon_gems, "dungeon_gems_dropped": _dungeon_gems_dropped, "gem_drop_fraction": _gem_drop_fraction,
 			"weapon_attacks": _weapon_attack_counts.duplicate(), "autosave_clock": _autosave_clock,
 			"equip": _equip.duplicate(), "effects": _effects.keys(), "upgrades": _run_upgrades.duplicate(),
 			"bonuses": run_bonuses.duplicate(),
@@ -2881,6 +2957,9 @@ func _restore(snapshot: Dictionary) -> void:
 	# The gold picked up so far is already in the profile; keep "+N ORO"
 	# right even if the player spent gold in the menu meanwhile.
 	_gold_at_start = GameState.gold - maxi(0, RunSnapshot.i(w.get("gold_collected"), 0))
+	_dungeon_gems = maxi(0, RunSnapshot.i(w.get("dungeon_gems"), 0))
+	_dungeon_gems_dropped = clampi(RunSnapshot.i(w.get("dungeon_gems_dropped"), 0), _dungeon_gems, maxi(_dungeon_gems, dungeon_gem_cap()))
+	_gem_drop_fraction = clampf(RunSnapshot.f(w.get("gem_drop_fraction"), 0.0), 0.0, 1.0)
 	_gold_fraction = clampf(RunSnapshot.f(w.get("gold_fraction"), 0.0), 0.0, 1.0)
 	hero_shield = clampi(RunSnapshot.i(w.get("hero_shield"), 0), 0, HERO_SHIELD_MAX)
 	_refresh_powers()
@@ -2928,6 +3007,7 @@ func _restore_enemy(data: Dictionary) -> void:
 		var boss_node := EmberfallBoss.new()
 		boss_node.setup(player, 1.0, true)
 		boss_node.configure_variant(clampi(RunSnapshot.i(data.get("variant"), _boss_variant_for_chapter()), 0, EmberfallBoss.Variant.size() - 1))
+		_dress_boss(boss_node)
 		enemy = boss_node
 	else:
 		enemy = EmberfallEnemy.new()
@@ -2959,7 +3039,7 @@ func _restore_orb(data: Dictionary, old_xp := false) -> void:
 		amount = GEM_TIER_VALUE[tier] if tier > 0 else maxi(1, amount / 10)
 	var orb := EmberfallXPOrb.new()
 	orb.position = RunSnapshot.v2(data.get("pos"), player.position)
-	orb.setup(amount, RunSnapshot.b(data.get("gold"), false), RunSnapshot.i(data.get("tier"), 0))
+	orb.setup(amount, RunSnapshot.b(data.get("gold"), false), RunSnapshot.i(data.get("tier"), 0), RunSnapshot.b(data.get("gems"), false))
 	orb.magnetized = RunSnapshot.b(data.get("mag"), false)
 	orb.tree_exiting.connect(_on_orb_removed.bind(orb))
 	add_child(orb)
@@ -2981,7 +3061,9 @@ func _on_enemy_removed(enemy: EmberfallEnemy) -> void:
 
 func _on_orb_removed(orb: EmberfallXPOrb) -> void:
 	if orb.collected:
-		if orb.is_gold:
+		if orb.is_gems:
+			_collect_dungeon_gems(orb.value)
+		elif orb.is_gold:
 			_collect_coins(orb.value)
 		else:
 			collect_gem(orb.value)
@@ -2992,7 +3074,7 @@ func _on_orb_removed(orb: EmberfallXPOrb) -> void:
 var _gold_fraction := 0.0
 
 func _collect_coins(coins: int) -> void:
-	_gold_fraction += coins * gold_multiplier()
+	_gold_fraction += coins * gold_multiplier() * dungeon_gold_multiplier()
 	var whole := int(floorf(_gold_fraction + 0.0001))
 	_gold_fraction = maxf(0.0, _gold_fraction - whole)
 	GameState.add_gold(whole)

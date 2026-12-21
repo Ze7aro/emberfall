@@ -83,6 +83,42 @@ const CHAPTERS := {
 	},
 }
 
+## Dungeon themes: chapter numbers past the campaign that only dungeons use
+## (their map data's "chapter"). Same keys as CHAPTERS, plus:
+## - floor_fallback / decor_fallback: a campaign floor and decor chapter to
+##   borrow while the theme's own art (floor, decor_dir) isn't there yet.
+## - boss_art: one picture for the boss instead of its variant's poses.
+## - roster values may be a single .png (one frame, no walk cycle).
+## Luz has no "fast" (its chaser runs), void has no "charger" (its moth does).
+const THEME_LUZ := 101
+const THEME_VOID := 102
+const DUNGEON_THEMES := {
+	THEME_LUZ: {
+		"name": "CATACUMBAS CARMESÍ",
+		"floor": "res://assets/mundo/suelos/mazmorra_luz.png", "floor_fallback": "res://assets/mundo/suelos/cap3_forja.png",
+		"decor_dir": "res://assets/mundo/decorados/mazmorra_luz/", "decor_fallback": 3,
+		"tint": Color("2a2016"), "glow": Color("ffd36a"), "decor": 3, "boss": "STANDARD",
+		"pixel_art": true,
+		"boss_art": "res://assets/personajes/enemigos/luz/boss.png",
+		"roster": {
+			"chaser": "luz/chaser.png", "fast": "luz/chaser.png", "tank": "luz/tank.png",
+			"shooter": "luz/shooter.png", "charger": "luz/charger.png", "elite": "luz/elite.png",
+		},
+	},
+	THEME_VOID: {
+		"name": "PROFUNDIDADES DE OBSIDIANA",
+		"floor": "res://assets/mundo/suelos/mazmorra_void.png", "floor_fallback": "res://assets/mundo/suelos/cap1_criptas.png",
+		"decor_dir": "res://assets/mundo/decorados/mazmorra_void/", "decor_fallback": 1,
+		"tint": Color("150e24"), "glow": Color("a05cff"), "decor": 1, "boss": "HEAVY",
+		"pixel_art": true,
+		"boss_art": "res://assets/personajes/enemigos/void/boss.png",
+		"roster": {
+			"chaser": "void/chaser.png", "fast": "void/fast.png", "tank": "void/tank.png",
+			"shooter": "void/shooter.png", "charger": "void/fast.png", "elite": "void/elite.png",
+		},
+	},
+}
+
 static func chapter_of_stage(index: int) -> int:
 	return clampi(1 + (maxi(index, 1) - 1) / SUBCHAPTERS, 1, CHAPTER_COUNT)
 
@@ -96,10 +132,34 @@ static func stage_difficulty(index: int) -> float:
 	return 1.0 + CHAPTER_STEP * (chapter_of_stage(index) - 1) + SUBCHAPTER_STEP * (subchapter_of_stage(index) - 1)
 
 static func info(chapter: int) -> Dictionary:
+	if DUNGEON_THEMES.has(chapter):
+		return DUNGEON_THEMES[chapter]
 	return CHAPTERS.get(clampi(chapter, 1, CHAPTER_COUNT), CHAPTERS[1])
 
+static func is_known(chapter: int) -> bool:
+	return DUNGEON_THEMES.has(chapter) or CHAPTERS.has(chapter)
+
+## The floor tile; a dungeon theme without its own yet borrows its fallback.
 static func floor_path(chapter: int) -> String:
-	return str(info(chapter)["floor"])
+	var own := str(info(chapter)["floor"])
+	if info(chapter).has("floor_fallback") and not ResourceLoader.exists(own):
+		return str(info(chapter)["floor_fallback"])
+	return own
+
+## Folder with the props (res:// path ending in /): a theme's own when it has
+## any art in it, else the campaign chapter it borrows from.
+static func decor_dir(chapter: int) -> String:
+	var data := info(chapter)
+	if data.has("decor_dir"):
+		var own := str(data["decor_dir"])
+		if DirAccess.dir_exists_absolute(own) and not Array(ResourceLoader.list_directory(own)).filter(func(f: String): return f.get_extension().to_lower() == "png").is_empty():
+			return own
+		return "res://assets/mundo/decorados/cap%d/" % int(data.get("decor_fallback", 1))
+	return "res://assets/mundo/decorados/cap%d/" % int(data["decor"])
+
+## A dungeon theme's one-picture boss ("" for the variant's own poses).
+static func boss_art(chapter: int) -> String:
+	return str(info(chapter).get("boss_art", ""))
 
 static func tint(chapter: int) -> Color:
 	return info(chapter)["tint"]
