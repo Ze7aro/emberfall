@@ -12,7 +12,7 @@ const ART := {
 	"hourglass": "acelerador_run.png", "coin": "shop/gold_stack.png", "energy": "icons/energy.png",
 	"essence": "shop/essence_small.png", "gems": "icons/gem.png",
 }
-const UNITS := {"hourglass": "reloj ×2", "coin": "monedas", "energy": "energía", "essence": "esencia", "gems": "gemas"}
+const UNITS := {"hourglass": "runa ×2", "coin": "monedas", "energy": "energía", "essence": "esencia", "gems": "gemas"}
 
 var _box: VBoxContainer
 

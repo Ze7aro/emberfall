@@ -35,9 +35,12 @@ func _rebuild() -> void:
 		add_child(art)
 	var scroll := ScrollContainer.new(); scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); scroll.offset_top = UiTheme.CONTENT_TOP; scroll.offset_bottom = -120; scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; add_child(scroll)
 	var frame := MarginContainer.new(); frame.add_theme_constant_override("margin_left", 12); frame.add_theme_constant_override("margin_right", 12); frame.add_theme_constant_override("margin_top", 6); frame.add_theme_constant_override("margin_bottom", 18); frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.add_child(frame)
-	content = VBoxContainer.new(); content.custom_minimum_size = Vector2(0, 1180); content.size_flags_horizontal = Control.SIZE_EXPAND_FILL; content.add_theme_constant_override("separation", 10); frame.add_child(content)
+	content = VBoxContainer.new(); content.custom_minimum_size = Vector2(0, 1520); content.size_flags_horizontal = Control.SIZE_EXPAND_FILL; content.add_theme_constant_override("separation", 10); frame.add_child(content)
 	var header := HBoxContainer.new(); header.custom_minimum_size = Vector2(0, 72); content.add_child(header)
 	var title := UiTheme.header("TIENDA", "La oscuridad también tiene sus recursos", 34); title.size_flags_horizontal = Control.SIZE_EXPAND_FILL; header.add_child(title)
+	_add_section("GEMAS")
+	var gem_grid := GridContainer.new(); gem_grid.columns = 3; gem_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL; gem_grid.add_theme_constant_override("h_separation", 5); gem_grid.add_theme_constant_override("v_separation", 6); content.add_child(gem_grid)
+	for i in GameState.GEM_OFFERS.size(): gem_grid.add_child(_product_card(GameState.GEM_OFFERS[i], "GEMAS", i))
 	_add_section("MONEDAS")
 	var coins := GridContainer.new(); coins.columns = 3; coins.size_flags_horizontal = Control.SIZE_EXPAND_FILL; coins.add_theme_constant_override("h_separation", 5); coins.add_theme_constant_override("v_separation", 6); content.add_child(coins)
 	for i in GameState.COIN_OFFERS.size(): coins.add_child(_product_card(GameState.COIN_OFFERS[i], "MONEDAS", i))
@@ -47,10 +50,10 @@ func _rebuild() -> void:
 	_add_section("ESENCIA")
 	var essence := HBoxContainer.new(); essence.add_theme_constant_override("separation", 5); content.add_child(essence)
 	for i in GameState.ESSENCE_OFFERS.size(): essence.add_child(_product_card(GameState.ESSENCE_OFFERS[i], "ESENCIA", i))
-	_add_section("RELOJ DE ARENA")
+	_add_section("RUNA DE ACELERACIÓN")
 	var hourglasses := HBoxContainer.new(); hourglasses.add_theme_constant_override("separation", 5); content.add_child(hourglasses)
 	hourglasses.add_child(_hourglass_single_card())
-	for i in GameState.HOURGLASS_OFFERS.size(): hourglasses.add_child(_product_card(GameState.HOURGLASS_OFFERS[i], "RELOJ DE ARENA", i))
+	for i in GameState.HOURGLASS_OFFERS.size(): hourglasses.add_child(_product_card(GameState.HOURGLASS_OFFERS[i], "RUNA DE ACELERACIÓN", i))
 	_add_section("BAÚLES")
 	var chests := HBoxContainer.new(); chests.add_theme_constant_override("separation", 5); content.add_child(chests)
 	for i in GameState.CHEST_TIERS.size(): chests.add_child(_chest_card(GameState.CHEST_TIERS[i], i))
@@ -62,11 +65,10 @@ func _on_store_finished(_offer_id: String, success: bool, message: String) -> vo
 	_rebuild()
 	_show_toast(message, success)
 
-const SECTION_NOTES := {"RELOJ DE ARENA": "Campaña ×2 durante 20 min"}
-const KIND_COLORS := {"MONEDAS": GOLD, "ENERGÍA": TURQ, "ESENCIA": UiTheme.PURPLE, "RELOJ DE ARENA": GOLD}
+const KIND_COLORS := {"GEMAS": UiTheme.PURPLE, "MONEDAS": GOLD, "ENERGÍA": TURQ, "ESENCIA": UiTheme.PURPLE, "RUNA DE ACELERACIÓN": GOLD}
 
 func _add_section(text_value: String) -> void:
-	var row := UiTheme.section_title(text_value, str(SECTION_NOTES.get(text_value, "")), GOLD)
+	var row := UiTheme.section_title(text_value, "", GOLD)
 	row.custom_minimum_size = Vector2(0, 38)
 	content.add_child(row)
 
@@ -74,6 +76,11 @@ const ART_DIR := "res://assets/ui/"
 ## Stable offer ids select art independently from catalogue order.
 ## Exact amounts and prices remain dynamic text from GameState.
 const OFFER_ART := {
+	"recarga_gemas_baja": "icons/gem.png",
+	"recarga_gemas_media": "icons/gem.png",
+	"bolsa_gemas_media": "icons/gem.png",
+	"cofre_gemas_medio": "icons/gem.png",
+	"cofre_gemas_grande": "icons/gem.png",
 	"recarga_oro_gratis": "shop/gold_coins.png",
 	"recarga_oro_baja": "shop/gold_stack.png",
 	"recarga_oro_media": "shop/gold_pile.png",
@@ -99,7 +106,7 @@ func _art_node(offer_id: String, fallback: Label, height: float) -> Control:
 	var path := ART_DIR + str(OFFER_ART.get(offer_id, ""))
 	if path == "" or not ResourceLoader.exists(path):
 		return fallback
-	var glow_color := TURQ if offer_id.contains("energia") else (UiTheme.PURPLE if offer_id.contains("epico") or offer_id.contains("esencia") else GOLD)
+	var glow_color := TURQ if offer_id.contains("energia") else (UiTheme.PURPLE if offer_id.contains("epico") or offer_id.contains("esencia") or offer_id.contains("gemas") else GOLD)
 	var rect := _GlowRect.new()
 	rect.glow = glow_color
 	rect.texture = load(path) as Texture2D
@@ -122,7 +129,7 @@ func _product_card(offer: Dictionary, kind: String, index: int) -> Control:
 		var tag := Label.new(); tag.text = "GRATIS"; tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; tag.add_theme_font_size_override("font_size", 13); tag.add_theme_font_override("font", UiTheme.bold_font()); tag.add_theme_color_override("font_color", UiTheme.ACCENT); box.add_child(tag)
 	var art := Label.new(); art.text = str(offer.art); art.custom_minimum_size = Vector2(0, 62); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_font_size_override("font_size", 14); art.add_theme_color_override("font_color", KIND_COLORS[kind]); box.add_child(_art_node(str(offer.get("id", "")), art, 62))
 	var amount := Label.new(); amount.text = str(offer.amount); amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.clip_text = true; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", KIND_COLORS[kind]); box.add_child(amount)
-	var unit := Label.new(); unit.text = kind.to_lower() if kind != "RELOJ DE ARENA" else ("reloj" if int(offer.amount) == 1 else "relojes"); unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
+	var unit := Label.new(); unit.text = kind.to_lower() if kind != "RUNA DE ACELERACIÓN" else ("runa" if int(offer.amount) == 1 else "runas"); unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
 	box.add_theme_constant_override("separation", 2)
 	var is_usd := offer.has("usd")
 	var is_free := not is_usd and int(offer.cost) == 0
@@ -155,8 +162,8 @@ var _ad_note: Label
 ## Whether that card was built with the free (ad) button.
 var _ad_card_free := false
 
-## The single hourglass: first free for a rewarded ad; once taken, it is sold
-## for Essence until the two-day wait ends and the ad comes back.
+## The single rune: first free for a rewarded ad; once taken, it is sold for
+## gems until the two-day wait ends and the ad comes back.
 func _hourglass_single_card() -> Control:
 	_ad_card_free = GameState.hourglass_ad_seconds_left() <= 0
 	var card := _card_base(Vector2(0, 155)); card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -164,7 +171,7 @@ func _hourglass_single_card() -> Control:
 	_ad_note = Label.new(); _ad_note.name = "FreeNote"; _ad_note.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED; _ad_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _ad_note.clip_text = true; box.add_child(_ad_note)
 	var art := Label.new(); art.text = "x1"; art.custom_minimum_size = Vector2(0, 62); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_color_override("font_color", GOLD); box.add_child(_art_node("reloj_arena_1", art, 62))
 	var amount := Label.new(); amount.text = "1"; amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", GOLD); box.add_child(amount)
-	var unit := Label.new(); unit.text = "reloj"; unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
+	var unit := Label.new(); unit.text = "runa"; unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
 	_ad_button = Button.new(); _ad_button.name = "Buy"; _ad_button.custom_minimum_size = Vector2(0, 36); _ad_button.clip_text = true
 	UiTheme.apply_primary(_ad_button, 6.0)
 	if _ad_card_free:
@@ -172,13 +179,10 @@ func _hourglass_single_card() -> Control:
 		_ad_button.add_theme_font_size_override("font_size", 12)
 		_ad_button.pressed.connect(_watch_hourglass_ad)
 	else:
-		_ad_button.text = str(GameState.HOURGLASS_ESSENCE_COST)
-		_ad_button.icon = load(ART_DIR + "essence.png") as Texture2D
-		_ad_button.expand_icon = true
-		_ad_button.add_theme_constant_override("icon_max_width", 20)
-		_ad_button.add_theme_constant_override("h_separation", 4)
+		_ad_button.text = str(GameState.HOURGLASS_GEM_COST)
+		_gem_icon(_ad_button)
 		_ad_button.add_theme_font_size_override("font_size", 14)
-		_ad_button.pressed.connect(_buy_hourglass_with_essence)
+		_ad_button.pressed.connect(_buy_hourglass_with_gems)
 	box.add_child(_ad_button)
 	_refresh_ad_button()
 	return card
@@ -205,9 +209,9 @@ func _refresh_ad_button() -> void:
 	_ad_note.add_theme_font_size_override("font_size", 11)
 	_ad_note.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
 
-func _buy_hourglass_with_essence() -> void:
-	if not GameState.buy_hourglass_with_essence():
-		_show_toast("No tienes esencia suficiente", false)
+func _buy_hourglass_with_gems() -> void:
+	if not GameState.buy_hourglass_with_gems():
+		_show_toast("No tienes gemas suficientes", false)
 		return
 	_rebuild()
 
@@ -274,7 +278,7 @@ func _show_toast(message: String, success: bool) -> void:
 func _buy_product(kind: String, index: int) -> void:
 	if kind == "MONEDAS":
 		GameState.buy_coin_offer(index)
-	elif kind == "RELOJ DE ARENA":
+	elif kind == "RUNA DE ACELERACIÓN":
 		if not GameState.buy_hourglass_offer(index):
 			_show_toast("No tienes gemas suficientes", false)
 			return

@@ -79,24 +79,19 @@ func _ready() -> void:
 	GameState.progress_changed.connect(_refresh_lock_state)
 	GameState.level_changed.connect(_refresh_lock_state.unbind(1))
 
-## Daily dungeons: their level and whether today's entry is still there.
-func _subtitle(data: Dictionary) -> String:
-	if not GameState.is_daily_dungeon(data):
-		return "Capítulo %s · Nivel %s" % [str(data.get("chapter", 1)), str(data.get("level", 1))]
-	var id := str(data.get("id", ""))
-	var today := "Disponible hoy" if GameState.can_enter_dungeon_today(id) else "Ya jugada hoy"
-	return "Nivel %d / %d · %s" % [GameState.dungeon_level(id), GameState.DUNGEON_MAX_LEVEL, today]
+## Dungeons show no level line: the button already says when one is played today.
+func _subtitle(_data: Dictionary) -> String:
+	return ""
 
-## What the run drops at its current level, then the victory reward.
+## What a daily run drops at its current level.
 func _rewards(data: Dictionary) -> String:
-	var victory := "Victoria: %d oro · %d gemas" % [int(data.get("gold_reward", 0)), int(data.get("gems_reward", 0))]
 	if not GameState.is_daily_dungeon(data):
 		return "Recompensas: %d oro · %d gemas" % [int(data.get("gold_reward", 0)), int(data.get("gems_reward", 0))]
 	var loot_multiplier := GameState.dungeon_loot_multiplier(GameState.dungeon_level(str(data.get("id", ""))))
 	if str(data.get("loot", "")) == "gems":
-		return "Hasta %d gemas en el camino\n%s" % [int(round(float(data.get("gem_cap", 100)) * loot_multiplier)), victory]
+		return "Hasta %d gemas en el camino" % int(round(float(data.get("gem_cap", 100)) * loot_multiplier))
 	var coin := float(data.get("gold_coin_mult", 15)) * loot_multiplier
-	return "Cada moneda vale %s de oro\n%s" % [_number(coin), victory]
+	return "Cada moneda vale %s de oro" % _number(coin)
 
 ## 15 -> "15", 18.75 -> "18,75" (comma in Spanish, point in English).
 static func _number(value: float) -> String:

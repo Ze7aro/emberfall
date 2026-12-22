@@ -773,10 +773,18 @@ const ESSENCE_OFFERS := [
 	{"id": "recarga_esencia_media", "amount": 500, "cost": -1, "usd": "1,99", "art": "ESSENCE"},
 	{"id": "recarga_esencia_grande", "amount": 1500, "cost": -1, "usd": "4,99", "art": "ESSENCE"},
 ]
+const GEM_OFFERS := [
+	{"id": "recarga_gemas_baja", "amount": 80, "cost": -1, "usd": "0,99", "art": "GEMS"},
+	{"id": "recarga_gemas_media", "amount": 170, "cost": -1, "usd": "1,99", "art": "GEMS"},
+	{"id": "bolsa_gemas_media", "amount": 450, "cost": -1, "usd": "4,99", "art": "GEMS"},
+	{"id": "cofre_gemas_medio", "amount": 950, "cost": -1, "usd": "9,99", "art": "GEMS"},
+	{"id": "cofre_gemas_grande", "amount": 2000, "cost": -1, "usd": "19,99", "art": "GEMS"},
+]
 ## Every catalogue that may hold real-money offers, by delivery kind.
-const STORE_OFFERS := {"coin": COIN_OFFERS, "energy": ENERGY_OFFERS, "essence": ESSENCE_OFFERS}
-## Hourglass packs, bought with gems. The single one is not here: it is free
-## for an ad, and sold for Essence while that ad waits (HOURGLASS_ESSENCE_COST).
+const STORE_OFFERS := {"gems": GEM_OFFERS, "coin": COIN_OFFERS, "energy": ENERGY_OFFERS, "essence": ESSENCE_OFFERS}
+## Haste rune packs (still "hourglass" in code), bought with gems. The single
+## one is not here: it is free for an ad, and sold for HOURGLASS_GEM_COST gems
+## while that ad waits.
 const HOURGLASS_OFFERS := [
 	{"id": "reloj_arena_3", "amount": 3, "cost": 80, "art": "x3"},
 	{"id": "reloj_arena_5", "amount": 5, "cost": 125, "art": "x5"},
@@ -1004,16 +1012,16 @@ func hourglass_ad_seconds_left() -> int:
 		return 0
 	return maxi(0, int(ceil(hourglass_ad_at + HOURGLASS_AD_SECONDS - Time.get_unix_time_from_system())))
 
-## The single hourglass costs this much Essence, but only once the free one
-## was taken: while it can be had for an ad, it is not sold.
-const HOURGLASS_ESSENCE_COST := 100
+## The single rune costs this many gems, but only once the free one was
+## taken: while it can be had for an ad, it is not sold.
+const HOURGLASS_GEM_COST := 30
 
-func buy_hourglass_with_essence() -> bool:
-	if hourglass_ad_seconds_left() <= 0 or essence < HOURGLASS_ESSENCE_COST:
+func buy_hourglass_with_gems() -> bool:
+	if hourglass_ad_seconds_left() <= 0 or gems < HOURGLASS_GEM_COST:
 		SfxPlayer.play("economy/purchase_failed.wav", false)
 		return false
-	essence -= HOURGLASS_ESSENCE_COST
-	essence_changed.emit(essence)
+	gems -= HOURGLASS_GEM_COST
+	gems_changed.emit(gems)
 	hourglasses += 1
 	hourglass_changed.emit()
 	SfxPlayer.play("economy/purchase_success.wav", false)

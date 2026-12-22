@@ -229,6 +229,7 @@ func set_map(data: Dictionary) -> void:
 		return
 	_title.text = UiTheme.title_text(str(data.get("name", "MAPA")))
 	_chapter.text = str(subtitle_text.call(data)) if subtitle_text.is_valid() else "Capítulo %s · Nivel %s" % [str(data.get("chapter", 1)), str(data.get("level", 1))]
+	_chapter.visible = _chapter.text != ""
 	_rewards.visible = show_rewards
 	_rewards.text = str(rewards_text.call(data)) if rewards_text.is_valid() else "Recompensas: %d oro · %d gemas" % [int(data.get("gold_reward", 0)), int(data.get("gems_reward", 0))]
 	var modifier_label := str(data.get("modifier_label", ""))

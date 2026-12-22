@@ -20,7 +20,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio"]:
 		_current = test
 		await call("_test_" + test)
 	print("")
@@ -93,6 +93,18 @@ func _test_store_purchases() -> void:
 	_state.grant_store_offer(str(energy_offer.id), "")
 	_expect(_state.energy == _state.ENERGY_OVERFLOW_CAP, "y se detiene en el tope de reserva")
 	_state.energy = _state.MAX_ENERGY
+
+func _test_paquetes_de_gemas() -> void:
+	var gems: int = _state.gems
+	for offer in _state.GEM_OFFERS:
+		_expect(_state.store_offer_ids().has(str(offer.id)), "%s se registra en la tienda" % offer.id)
+		var before: int = _state.gems
+		_expect(_state.grant_store_offer(str(offer.id), "token-" + str(offer.id)), "%s se entrega" % offer.id)
+		_state.grant_store_offer(str(offer.id), "token-" + str(offer.id))
+		_expect(_state.gems == before + int(offer.amount), "%s da sus gemas una sola vez" % offer.id)
+		_state.processed_purchases.erase("token-" + str(offer.id))
+	_expect(_state.GEM_OFFERS.size() == 5, "la tienda vende 5 paquetes de gemas")
+	_state.gems = gems
 
 func _test_esencia() -> void:
 	var essence: int = _state.essence
@@ -464,21 +476,23 @@ func _test_reloj_por_anuncio() -> void:
 	_state.hourglass_ad_at -= 11.0
 	_expect(_state.grant_ad_offer(id) and _state.hourglasses == 2, "a los 2 días se puede de nuevo")
 	# Reloj suelto: mientras el gratis está disponible no se vende; una vez
-	# pedido, se compra con Esencia hasta que vuelve el anuncio.
+	# pedido, se compra con gemas hasta que vuelve el anuncio, y no con Esencia.
+	var gems: int = _state.gems
 	var essence: int = _state.essence
-	var cost: int = _state.HOURGLASS_ESSENCE_COST
+	var cost: int = _state.HOURGLASS_GEM_COST
+	_expect(not _state.has_method("buy_hourglass_with_essence"), "la runa ya no se compra con Esencia")
 	_state.hourglass_ad_at = 0.0
-	_state.essence = cost * 3
-	_expect(not _state.buy_hourglass_with_essence() and _state.hourglasses == 2 and _state.essence == cost * 3, "con el gratis disponible no se vende por Esencia")
+	_state.gems = cost * 3
+	_expect(not _state.buy_hourglass_with_gems() and _state.hourglasses == 2 and _state.gems == cost * 3, "con el gratis disponible no se vende por gemas")
 	_expect(_state.grant_ad_offer(id) and _state.hourglasses == 3, "se pide el gratis")
-	_expect(_state.buy_hourglass_with_essence() and _state.hourglasses == 4 and _state.essence == cost * 2, "después se compra con Esencia")
-	_expect(_state.buy_hourglass_with_essence() and _state.hourglasses == 5 and _state.essence == cost, "y se puede repetir")
-	_state.essence = cost - 1
-	_expect(not _state.buy_hourglass_with_essence() and _state.hourglasses == 5 and _state.essence == cost - 1, "sin Esencia suficiente no se compra")
+	_expect(_state.buy_hourglass_with_gems() and _state.hourglasses == 4 and _state.gems == cost * 2 and _state.essence == essence, "después se compra con gemas, sin tocar la Esencia")
+	_expect(_state.buy_hourglass_with_gems() and _state.hourglasses == 5 and _state.gems == cost, "y se puede repetir")
+	_state.gems = cost - 1
+	_expect(not _state.buy_hourglass_with_gems() and _state.hourglasses == 5 and _state.gems == cost - 1, "sin gemas suficientes no se compra")
 	_state.hourglass_ad_at -= 172801.0
-	_state.essence = cost
-	_expect(not _state.buy_hourglass_with_essence() and _state.essence == cost, "al volver el anuncio deja de venderse")
-	_state.essence = essence
+	_state.gems = cost
+	_expect(not _state.buy_hourglass_with_gems() and _state.gems == cost, "al volver el anuncio deja de venderse")
+	_state.gems = gems
 	_state.hourglasses = 2
 	_state.hourglass_ad_at += 999999.0
 	_state._check_period_resets()
@@ -526,11 +540,17 @@ func _test_reloj_en_partida() -> void:
 	var told: Array = []
 	world.announced.connect(func(text, _color): told.append(text))
 	world._process(0.0)
-	_expect(is_equal_approx(Engine.time_scale, 2.0), "con el reloj la partida va a x2")
+	_expect(is_equal_approx(Engine.time_scale, 1.0) and is_equal_approx(world.clock_speed(), 2.0), "con el reloj corre el tiempo de la partida, no la acción")
+	_state.screen = "playing"
+	var clock_before: float = world.elapsed
+	world._physics_process(1.0)
+	_expect(is_equal_approx(world.elapsed - clock_before, 2.0), "un segundo real son dos de partida")
 	for screen in ["paused", "level_up"]:
 		_state.screen = screen
+		clock_before = world.elapsed
 		world._process(0.0)
-		_expect(is_equal_approx(Engine.time_scale, 1.0), "en %s el tiempo es normal" % screen)
+		world._physics_process(1.0)
+		_expect(is_equal_approx(Engine.time_scale, 1.0) and is_equal_approx(world.elapsed, clock_before), "en %s el reloj se detiene" % screen)
 	_state.screen = "playing"
 	var reduce: bool = _state.reduce_motion
 	_state.reduce_motion = false
@@ -539,7 +559,7 @@ func _test_reloj_en_partida() -> void:
 	world._process(0.0)
 	_expect(Engine.time_scale < 0.1, "el golpe fuerte sigue congelando la imagen")
 	await create_timer(0.1, true, false, true).timeout
-	_expect(is_equal_approx(Engine.time_scale, 2.0), "y después vuelve a x2")
+	_expect(is_equal_approx(Engine.time_scale, 1.0) and is_equal_approx(world.clock_speed(), 2.0), "y después sigue a velocidad normal con el reloj ×2")
 	_state.reduce_motion = reduce
 	_expect(told.is_empty(), "no avisa mientras dura")
 	_drop_world(world)
@@ -549,7 +569,7 @@ func _test_reloj_en_partida() -> void:
 	world = _make_world()
 	world.announced.connect(func(text, _color): told.append(text))
 	world._process(0.0)
-	_expect(is_equal_approx(Engine.time_scale, 1.0) and _state.run_boost_seconds_left() == 0, "una mazmorra no se acelera")
+	_expect(is_equal_approx(world.clock_speed(), 1.0) and _state.run_boost_seconds_left() == 0, "una mazmorra no se acelera")
 	_expect(_state.hourglass_seconds_left() > 0 and told.is_empty(), "y el reloj sigue corriendo sin avisos")
 	_drop_world(world)
 	_reset_run_state()
@@ -557,17 +577,66 @@ func _test_reloj_en_partida() -> void:
 	world = _make_world()
 	world.announced.connect(func(text, _color): told.append(text))
 	world._process(0.0)
-	_expect(is_equal_approx(Engine.time_scale, 2.0), "la campaña después de la mazmorra sí va a x2")
+	_expect(is_equal_approx(world.clock_speed(), 2.0), "la campaña después de la mazmorra sí va a x2")
 	_state.hourglass_ends_at = 0.0
 	world._process(0.0)
 	world._process(0.0)
-	_expect(is_equal_approx(Engine.time_scale, 1.0) and told.size() == 1, "al agotarse vuelve a x1 y avisa una vez")
+	_expect(is_equal_approx(world.clock_speed(), 1.0) and told.size() == 1, "al agotarse vuelve a x1 y avisa una vez")
 	_state.hourglass_ends_at = Time.get_unix_time_from_system() + 60.0
 	world._process(0.0)
 	_drop_world(world)
 	_expect(is_equal_approx(Engine.time_scale, 1.0), "salir de la partida deja los menús a velocidad normal")
 	_state.hourglass_ends_at = 0.0
 	_reset_run_state()
+
+## Same kills with and without the hourglass: double pay for regular kills,
+## same for élites, so a run in half the time is worth the same.
+func _kill_batch(boosted: bool) -> Dictionary:
+	_reset_run_state()
+	_state.hourglass_ends_at = (Time.get_unix_time_from_system() + 600.0) if boosted else 0.0
+	_state.begin_stage(STAGE_ONE)
+	_state.screen = "playing"
+	var world := _make_world()
+	world._process(0.0)
+	for orb in world.orbs.duplicate():
+		world.orbs.erase(orb)
+		orb.free()
+	seed(1234)
+	var normal_kills := 40
+	for i in normal_kills:
+		var enemy: Node = world._spawn_enemy_at(Vector2(300 + i * 3, 0), 0)
+		world._on_enemy_killed(enemy)
+	var elite: Node = world._spawn_enemy_at(Vector2(0, 300), 0, 1)
+	world._on_enemy_killed(elite)
+	var xp := 0
+	var gold := 0
+	for orb in world.orbs:
+		if orb.is_gold:
+			gold += orb.value
+		else:
+			xp += orb.value
+	var out := {"xp": xp, "gold": gold, "reward_kills": world.reward_kills(), "kills": world.kills,
+		"report": world._run_report()["kills"], "pickups": world.pickups.size(), "speed": Engine.time_scale}
+	world.suspend()
+	var saved: Dictionary = _through_json(_state.active_run)
+	_drop_world(world)
+	_state.active_run = saved
+	var resumed := _make_world(_state.prepare_resume())
+	out["resumed_reward_kills"] = resumed.reward_kills()
+	_drop_world(resumed)
+	_state.hourglass_ends_at = 0.0
+	_reset_run_state()
+	return out
+
+func _test_reloj_misma_recompensa() -> void:
+	var normal := _kill_batch(false)
+	var boosted := _kill_batch(true)
+	_expect(normal["kills"] == boosted["kills"] and boosted["kills"] == 41, "las bajas reales se cuentan igual")
+	_expect(boosted["reward_kills"] == 2 * 40 + 1 and normal["reward_kills"] == 41, "con reloj cada baja común cuenta doble para premios (el élite, una)")
+	_expect(boosted["report"] == boosted["reward_kills"], "las misiones y récords reciben las bajas dobles")
+	_expect(boosted["resumed_reward_kills"] == boosted["reward_kills"], "las bajas dobles se guardan con la partida")
+	_expect(int(boosted["xp"]) == 2 * (int(normal["xp"]) - 6) + 6, "experiencia doble por baja común (%d contra %d)" % [boosted["xp"], normal["xp"]])
+	_expect(int(boosted["gold"]) > int(normal["gold"]) and is_equal_approx(boosted["speed"], 1.0), "más oro por baja, a velocidad normal")
 
 # --- Experiencia ----------------------------------------------------------------
 

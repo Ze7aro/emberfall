@@ -453,7 +453,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_rebuild_projectile_enemy_grid()
 	view_rect = (get_viewport().get_canvas_transform().affine_inverse() * get_viewport_rect()).grow(VIEW_MARGIN)
-	elapsed += delta
+	elapsed += delta * clock_speed()
 	_autosave_clock += delta
 	if _autosave_clock >= RUN_AUTOSAVE_INTERVAL:
 		_autosave_clock = 0.0
@@ -472,7 +472,8 @@ func _physics_process(delta: float) -> void:
 		spawn_enemy()
 		if elapsed > 60.0:
 			spawn_enemy()
-		spawn_interval = maxf(0.55, spawn_interval * 0.995)
+		# The ramp follows the run clock (an hourglass ramps it twice as fast).
+		spawn_interval = maxf(0.55, spawn_interval * pow(0.995, clock_speed()))
 	for orb in orbs:
 		if is_instance_valid(orb):
 			orb.tick(player, pickup_radius(), delta)
@@ -1380,16 +1381,31 @@ func hit_stop(duration: float) -> void:
 ## Whether the hourglass was running the last time it was checked.
 var _hourglass_on := false
 
-## The hourglass (GameState.use_hourglass) doubles the speed of a campaign run
-## while it's being played; menus, pause and level-ups keep the normal speed.
+## The hourglass (GameState.use_hourglass) makes a campaign run's clock go
+## ×2 while the action keeps its normal speed. Everything tied to the clock
+## comes twice as soon (difficulty, élites, hordes, boss); to keep the run
+## worth the same, each regular kill pays double (XP, gold, small drops and
+## kills for rewards) and the spawn rate ramps up at the clock's pace.
 func _update_time_scale() -> void:
 	if _hit_stopped:
 		return
 	var on := GameState.run_boost_seconds_left() > 0
 	if _hourglass_on and not on:
-		announced.emit("El reloj de arena se agotó", GOLD)
+		announced.emit("La runa de aceleración se agotó", GOLD)
 	_hourglass_on = on
-	Engine.time_scale = GameState.HOURGLASS_SPEED if on and GameState.screen == "playing" else 1.0
+	Engine.time_scale = 1.0
+
+## How fast the run clock goes: 2 with an hourglass running, else 1.
+func clock_speed() -> float:
+	return GameState.HOURGLASS_SPEED if _hourglass_on else 1.0
+
+## Kills counted for end-of-run rewards, missions and records: a regular
+## kill under the hourglass counts as two (see _update_time_scale).
+var _reward_kills := 0
+
+## Never below the real kills (kills set from elsewhere, older saves).
+func reward_kills() -> int:
+	return maxi(kills, _reward_kills)
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
@@ -1676,8 +1692,8 @@ func spawn_pickup(at: Vector2, kind: int) -> void:
 	add_child(pickup)
 	pickups.append(pickup)
 
-func _roll_small_drop(at: Vector2) -> void:
-	var roll := randf() / luck_multiplier()
+func _roll_small_drop(at: Vector2, chances := 1) -> void:
+	var roll := randf() / (luck_multiplier() * maxi(1, chances))
 	if roll < DROP_POTION:
 		spawn_pickup(at, EmberfallPickup.Kind.POTION)
 	elif roll < DROP_POTION + DROP_MAGNET:
@@ -2286,6 +2302,10 @@ func _apply_hero_guaranteed_status(enemy: EmberfallEnemy, hero_data: CharacterDa
 ## victory once the stage boss falls.
 func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 	kills += 1
+	# Under the hourglass a regular kill pays double; élites and bosses come
+	# with the clock, so they already arrive as often as in a normal run.
+	var pays := int(clock_speed()) if enemy.elite_tier == 0 and not enemy.is_boss else 1
+	_reward_kills += pays
 	_note_corona_kill(enemy)
 	if enemy.poison_timer > 0.0:
 		_poison_kills += 1
@@ -2303,13 +2323,13 @@ func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 		spawn_xp(enemy.global_position + Vector2(24, 0), gem_tier)
 		_drop_coins(enemy.global_position + Vector2(-24, 0), enemy.gold_value)
 	elif randf() < 0.15:
-		_drop_coins(enemy.global_position, enemy.gold_value)
+		_drop_coins(enemy.global_position, enemy.gold_value * pays)
 	elif _elite_kills > 0 and not enemy.is_boss and randf() < ORANGE_GEM_CHANCE:
-		spawn_xp(enemy.global_position, 1)
+		spawn_xp(enemy.global_position, 1, pays)
 	else:
-		spawn_xp(enemy.global_position)
+		spawn_xp(enemy.global_position, 0, pays)
 	if enemy.elite_tier == 0 and not enemy.is_boss:
-		_roll_small_drop(enemy.global_position)
+		_roll_small_drop(enemy.global_position, pays)
 	else:
 		_roll_equipment_loot(enemy)
 	if _effects.has("heart_drop") and randf() < EquipmentCatalog.HEART_DROP_CHANCE:
@@ -2355,8 +2375,9 @@ const GEM_TIER_VALUE := [1, 6, 12]
 ## Once the first élite of the run falls, regular kills may drop orange gems.
 const ORANGE_GEM_CHANCE := 0.08
 
-func spawn_xp(at: Vector2, gem_tier: int = 0) -> void:
-	_spawn_orb(at, GEM_TIER_VALUE[gem_tier], false, gem_tier)
+## `copies`: one orb worth that many gems (the hourglass's double pay).
+func spawn_xp(at: Vector2, gem_tier: int = 0, copies := 1) -> void:
+	_spawn_orb(at, GEM_TIER_VALUE[gem_tier] * maxi(1, copies), false, gem_tier)
 
 func spawn_gold(at: Vector2, amount: int) -> void:
 	_spawn_orb(at, amount, true)
@@ -2815,7 +2836,7 @@ func end_run(victory: bool) -> void:
 			"unlocked": newly,
 			"loot": GameState.grant_run_loot(_loot),
 		}
-	GameState.finish_run(victory, kills)
+	GameState.finish_run(victory, reward_kills())
 	if first_report:
 		GameState.end_save_batch()
 
@@ -2823,7 +2844,7 @@ func end_run(victory: bool) -> void:
 ## the snapshot so abandoning a saved run from the menu reports the same.
 func _run_report() -> Dictionary:
 	return {
-		"kills": kills, "level": level, "time": int(elapsed),
+		"kills": reward_kills(), "level": level, "time": int(elapsed),
 		"chests": _chests_opened, "evolutions": _evolutions_done,
 		"abilities": skills.keys().filter(func(id): return not AbilityCatalog.is_weapon(id)) + passives.keys(), "evolved": evolved.duplicate(),
 		"kills_by_type": _kills_by_type.duplicate(),
@@ -2880,7 +2901,7 @@ func capture_snapshot() -> Dictionary:
 		"report": _run_report(),
 		"loot": _loot.duplicate(true),
 		"world": {
-			"elapsed": elapsed, "xp": xp, "level": level, "kills": kills,
+			"elapsed": elapsed, "xp": xp, "level": level, "kills": kills, "reward_kills": reward_kills(),
 			"spawn_clock": spawn_clock, "spawn_interval": spawn_interval, "next_elite": _next_elite_time,
 			"chests": _chests_opened, "evolutions": _evolutions_done, "kills_by_type": _kills_by_type.duplicate(),
 			"frozen": _frozen_count, "poison_kills": _poison_kills, "elite_kills": _elite_kills,
@@ -2940,6 +2961,7 @@ func _restore(snapshot: Dictionary) -> void:
 		xp = int(XP_PER_LEVEL * float(xp) / maxi(1, RunSnapshot.i(w.get("xp_needed"), 1)))
 	xp = mini(xp, XP_PER_LEVEL - 1)
 	kills = maxi(0, RunSnapshot.i(w.get("kills"), 0))
+	_reward_kills = maxi(kills, RunSnapshot.i(w.get("reward_kills"), kills))
 	spawn_clock = maxf(0.0, RunSnapshot.f(w.get("spawn_clock"), 0.0))
 	spawn_interval = clampf(RunSnapshot.f(w.get("spawn_interval"), spawn_interval), 0.55, 2.2)
 	_next_elite_time = maxf(elapsed, RunSnapshot.f(w.get("next_elite"), elapsed + ELITE_INTERVAL_MIN))

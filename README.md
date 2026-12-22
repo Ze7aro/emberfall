@@ -84,17 +84,22 @@ Los paquetes están en `COIN_OFFERS`, `ENERGY_OFFERS` y `ESSENCE_OFFERS` de `Gam
 | `recarga_esencia_baja` | 200 de Esencia | USD 0,99 |
 | `recarga_esencia_media` | 500 de Esencia | USD 1,99 |
 | `recarga_esencia_grande` | 1.500 de Esencia | USD 4,99 |
+| `recarga_gemas_baja` | 80 gemas | USD 0,99 |
+| `recarga_gemas_media` | 170 gemas | USD 1,99 |
+| `bolsa_gemas_media` | 450 gemas | USD 4,99 |
+| `cofre_gemas_medio` | 950 gemas | USD 9,99 |
+| `cofre_gemas_grande` | 2.000 gemas | USD 19,99 |
 
-Con gemas se compran los baúles y los relojes de arena:
+Las gemas (`GEM_OFFERS`) son la primera sección de la tienda. Con ellas se compran los baúles y las runas de aceleración:
 
 - Baúles (`CHEST_TIERS`): de a uno o de a 10, con un 10 % de descuento (`CHEST_BULK_DISCOUNT`).
-- Reloj de arena (`HOURGLASS_OFFERS`): packs de 3 y 5 por 80 y 125 gemas. El reloj suelto no se vende con gemas: ver abajo. Se usa desde Inicio y la campaña va a ×2 durante 20 minutos de tiempo real; las mazmorras no se aceleran. Usar otro suma sus 20 minutos. La pausa, la subida de nivel y los menús siguen a velocidad normal.
+- Runa de aceleración (`HOURGLASS_OFFERS`; en el código sigue llamándose hourglass): packs de 3 y 5 por 80 y 125 gemas. La runa suelta se vende aparte: ver abajo. Se usa desde Inicio y durante 20 minutos de tiempo real el reloj de la campaña corre ×2 (`clock_speed()` en `game_world.gd`) mientras la acción sigue a velocidad normal: dificultad, élites, hordas y jefe llegan en la mitad de tiempo, y para que la partida rinda lo mismo cada baja común paga doble (experiencia, oro, drops chicos y bajas para premios y misiones; el contador de bajas muestra las reales). Las mazmorras no se aceleran. Usar otro suma sus 20 minutos. La pausa y la subida de nivel detienen el reloj.
 
-El reloj suelto es primero gratis con un anuncio recompensado, uno cada 2 días (`HOURGLASS_AD_SECONDS`). Una vez pedido, la misma carta lo vende por 100 de Esencia (`HOURGLASS_ESSENCE_COST`) hasta que termina la espera y vuelve el anuncio; mientras el gratis está disponible no se vende.
+La runa suelta es primero gratis con un anuncio recompensado, una cada 2 días (`HOURGLASS_AD_SECONDS`). Una vez pedida, la misma carta la vende por 30 gemas (`HOURGLASS_GEM_COST`; ya no se compra con Esencia) hasta que termina la espera y vuelve el anuncio; mientras la gratis está disponible no se vende. La tienda no explica qué hace: eso lo dice la ventana de Inicio donde se activa.
 
 ### Regalo diario
 
-`LOGIN_REWARDS` de `GameState` tiene los 7 regalos de la semana; el día 1 es un reloj de arena. Se reclama uno por día del calendario local, la ventana se abre sola al iniciar el juego y después queda en el botón Regalo de Inicio. Saltarse un día no hace perder el lugar, y tras el séptimo la semana vuelve a empezar.
+`LOGIN_REWARDS` de `GameState` tiene los 7 regalos de la semana; el día 1 es una runa de aceleración. Se reclama uno por día del calendario local, la ventana se abre sola al iniciar el juego y después queda en el botón Regalo de Inicio. Saltarse un día no hace perder el lugar, y tras el séptimo la semana vuelve a empezar.
 
 ### Experiencia en la partida
 

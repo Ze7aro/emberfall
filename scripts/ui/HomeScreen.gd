@@ -81,7 +81,7 @@ func _build_resume_card() -> void:
 	)
 	column.add_child(resume)
 
-## Floating shortcuts just under the HUD: Regalo, Misiones and Reloj in a
+## Floating shortcuts just under the HUD: Regalo, Misiones and Runa in a
 ## column on the left; Avisos and Ajustes in a row on the right. Both start
 ## at the same height.
 const SIDE_TOP := UiTheme.CONTENT_TOP - 34.0
@@ -116,14 +116,14 @@ func _build_missions_side() -> void:
 		if main_layout:
 			main_layout.open_modal(&"login")
 	, GameState.can_claim_login, GameState.login_changed)
-	var side := _side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/ui/acelerador_run.png", "Reloj", _open_hourglass
+	var side := _side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/ui/acelerador_run.png", "Runa", _open_hourglass
 	, func() -> bool: return false, GameState.notifications_changed)
 	var caption: Label = side.get_node("Caption")
 	var ring: StyleBoxFlat = (side.get_node("Ring") as Panel).get_theme_stylebox("panel")
 	# How many are left, or the countdown while one is running.
 	var refresh := func() -> void:
 		var left := GameState.hourglass_seconds_left()
-		caption.text = "%02d:%02d" % [left / 60, left % 60] if left > 0 else "Reloj (%d)" % GameState.hourglasses
+		caption.text = "%02d:%02d" % [left / 60, left % 60] if left > 0 else "Runa (%d)" % GameState.hourglasses
 		caption.add_theme_color_override("font_color", UiTheme.GOLD if left > 0 else UiTheme.TEXT)
 		ring.border_color = Color(UiTheme.GOLD, 1.0) if left > 0 else Color(UiTheme.GOLD, 0.6)
 		ring.bg_color = Color(0.34, 0.22, 0.05, 0.92) if left > 0 else Color(0.06, 0.04, 0.12, 0.85)
@@ -137,8 +137,8 @@ func _open_hourglass() -> void:
 	if main_layout == null:
 		return
 	var payload := {
-		"title": "RELOJ DE ARENA",
-		"lines": ["La campaña va al doble de velocidad", "durante 20 minutos, aunque salgas del juego.", "No afecta a las mazmorras."],
+		"title": "RUNA DE ACELERACIÓN",
+		"lines": ["Con la runa, la campaña corre ×2: cada partida", "dura la mitad y rinde lo mismo, a velocidad normal.", "Dura 20 minutos, aunque salgas del juego.", "No afecta a las mazmorras."],
 		"cancel": "VOLVER",
 		"friendly": true,
 	}

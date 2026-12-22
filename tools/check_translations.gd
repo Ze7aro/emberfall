@@ -60,7 +60,7 @@ func _run() -> void:
 		await _frames(2)
 		main.current_screen._open_hourglass()
 		await _frames(4)
-		_collect(main, "reloj de arena")
+		_collect(main, "runa de aceleración")
 		main.close_active_modal()
 		await _frames(2)
 	_state.gems = 100000
@@ -70,7 +70,7 @@ func _run() -> void:
 		main.current_screen._buy_chests(0, count)
 		await _frames(4)
 		_collect(main, "baúl abierto x%d" % count)
-	_check("El reloj de arena se agotó", "partida")
+	_check("La runa de aceleración se agotó", "partida")
 	_check_catalogues()
 	print("Textos revisados: %d" % _seen)
 	if _missing.is_empty():
