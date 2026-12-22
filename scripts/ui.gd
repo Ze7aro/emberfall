@@ -128,7 +128,7 @@ func setup(owner: Node) -> void:
 		debug_column.offset_top = top + XP_BAR_HEIGHT + 90
 		debug_column.add_theme_constant_override("separation", 4)
 		add_child(debug_column)
-		for entry in [["ACTIVA", "active"], ["PASIVA", "passive"], ["NV PJ", "hero_level"], ["CAMBIAR", "swap"]]:
+		for entry in [["ACTIVA", "active"], ["PASIVA", "passive"], ["NV PJ", "hero_level"], ["CAMBIAR", "swap"], ["MINIJEFE", "miniboss"], ["JEFE", "boss"]]:
 			var debug_button := Button.new()
 			debug_button.text = str(entry[0])
 			debug_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED

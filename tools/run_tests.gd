@@ -409,7 +409,11 @@ func _test_anillo_del_jefe() -> void:
 	_state.begin_stage(STAGE_ONE)
 	var world := _make_world()
 	world.player.position = Vector2(300, -200)
-	world.spawn_boss()
+	world.debug.run("miniboss")
+	_expect(world.enemies.back().elite_tier == 2, "el botón MINIJEFE lo hace aparecer")
+	world.debug.run("boss")
+	world.debug.run("boss")
+	_expect(world.enemies.filter(func(e): return e.is_boss).size() == 1, "el botón JEFE saca uno solo")
 	var ring: Node2D = world.boss_ring()
 	_expect(ring != null and ring.position == Vector2(300, -200), "el anillo se cierra alrededor del héroe")
 	_expect(not world.boss.is_physics_processing() and not ring.is_closed(), "el jefe no ataca mientras se cierra")
@@ -711,6 +715,13 @@ func _test_reloj_en_partida() -> void:
 	var clock_before: float = world.elapsed
 	world._physics_process(1.0)
 	_expect(is_equal_approx(world.elapsed - clock_before, 2.0), "un segundo real son dos de partida")
+	world.elapsed = 895.0
+	for i in 2:
+		world._physics_process(1.0)
+	_expect(not world.boss_spawned and is_equal_approx(world.elapsed, 899.0), "a x2 el jefe todavía no sale a los 14:59")
+	world._physics_process(1.0)
+	_expect(world.boss_spawned and world.elapsed >= 900.0, "a x2 el jefe sale cuando el reloj marca 15:00")
+	told.clear() # the boss and élite announcements
 	for screen in ["paused", "level_up"]:
 		_state.screen = screen
 		clock_before = world.elapsed
