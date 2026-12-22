@@ -22,7 +22,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio"]
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros"]
 	var part := _part()
 	for index in tests.size():
 		if index % part.y != part.x:
@@ -317,13 +317,163 @@ func _test_tema_de_mazmorra() -> void:
 			var art: Dictionary = enemy_script.walk_art(folder, theme)
 			var frames: Array = art["side"]
 			var own := frames.size() == 3 and str((frames[0] as Texture2D).resource_path).contains("/luz/" if theme == 101 else "/void/")
-			_expect(own and int(art["facing"]) == 0 and bool(art["pixel"]), "tema %d: %s usa su dibujo" % [theme, folder])
+			_expect(own and frames[0] != frames[2] and (art["front"] as Array).size() == 3 and int(art["facing"]) == 1 and bool(art["pixel"]), "tema %d: %s usa su dibujo" % [theme, folder])
 	_expect(ChapterCatalog.floor_path(ChapterCatalog.THEME_LUZ).ends_with("mazmorra_luz.png") and ChapterCatalog.floor_path(ChapterCatalog.THEME_VOID).ends_with("mazmorra_void.png"), "las mazmorras usan su propio suelo")
 	_expect(ChapterCatalog.decor_dir(ChapterCatalog.THEME_LUZ).ends_with("/luz/") and ChapterCatalog.decor_dir(ChapterCatalog.THEME_VOID).ends_with("/void/"), "y sus propios decorados")
 	for theme_dir: String in ["luz", "void"]:
 		for prop: String in ["pilar", "lapida", "brasero", "cristal", "calaveras"]:
 			_expect(ResourceLoader.exists("res://assets/mundo/decorados/%s/%s.png" % [theme_dir, prop]), "el menú encuentra %s/%s" % [theme_dir, prop])
 	_expect(ChapterCatalog.info(101)["name"] == "CATACUMBAS CARMESÍ" and ChapterCatalog.info(5)["name"] == "GLACIAR ARCANO", "los temas no pisan la campaña")
+
+## Nobody walks backwards: the art shown always faces the way of the movement.
+func _test_miran_hacia_donde_caminan() -> void:
+	# Heroes: which drawing is used for "right" (looked at one by one).
+	var right_files := {"Vaelor": "LLL", "Azyren": "LLL", "Orven": "LLL", "Zerath": "LLL", "Sylven": "RRR", "Halvek": "LLL", "Mordrak": "LLL", "Kaelgor": "RRR", "Torvak": "LRR", "Theron": "RRR", "Cinder": "RRR", "Eldren": "LLL", "Raiken": "LLL", "Darven": "RRR"}
+	var seen := 0
+	for folder in DirAccess.get_directories_at(CharacterAnimations.BASE_DIR):
+		var hero := folder.get_slice("(", 1).trim_suffix(")")
+		if not right_files.has(hero):
+			continue
+		seen += 1
+		var frames := CharacterAnimations.build_sprite_frames(folder)
+		for i in 3:
+			var file: String = "right" if right_files[hero][i] == "R" else "left"
+			var other: String = "left" if file == "right" else "right"
+			_expect(frames.get_frame_texture("walk_right", i).resource_path.ends_with("walk_%s_%02d.png" % [file, i]), "%s camina a la derecha mirando a la derecha (%d)" % [hero, i])
+			_expect(frames.get_frame_texture("walk_left", i).resource_path.ends_with("walk_%s_%02d.png" % [other, i]), "%s camina a la izquierda mirando a la izquierda (%d)" % [hero, i])
+	_expect(seen == right_files.size(), "se revisan los %d héroes" % right_files.size())
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var player: Node = world.player
+	player._update_animation(Vector2.LEFT, 0.01)
+	player.play_attack()
+	_expect(player._sprite.flip_h, "ataca hacia la izquierda si camina a la izquierda")
+	player._update_animation(Vector2.RIGHT, 0.01)
+	_expect(not player._sprite.flip_h, "si gira durante el ataque, el ataque gira")
+	player._update_animation(Vector2.LEFT, 1.0)
+	player._update_animation(Vector2.LEFT, 0.01)
+	_expect(player._sprite.animation == "walk_left" and not player._sprite.flip_h, "y al terminar camina sin espejar")
+	_drop_world(world)
+	# Enemies: art looking right is mirrored only when walking left.
+	var enemy: Node = load("res://scripts/components/enemy.gd").new()
+	for chapter in [1, 2, 3, 4, 5, ChapterCatalog.THEME_LUZ, ChapterCatalog.THEME_VOID]:
+		_state.current_stage_context = {"chapter": chapter}
+		for archetype in 5:
+			enemy.archetype = archetype
+			var sideways: bool = int(enemy._own_art()["facing"]) == 1
+			_expect(sideways, "cap %d tipo %d: el arte mira a la derecha" % [chapter, archetype])
+			for direction: Vector2 in [Vector2.LEFT, Vector2(-0.3, -1).normalized()]:
+				enemy.velocity = direction * 60.0
+				enemy._update_view()
+				_expect(enemy._view == "side" and enemy.faces_left() == sideways, "cap %d tipo %d mira a la izquierda" % [chapter, archetype])
+				enemy.velocity.x *= -1.0
+				enemy._update_view()
+				_expect(enemy._view == "side" and not enemy.faces_left(), "cap %d tipo %d mira a la derecha" % [chapter, archetype])
+			enemy.velocity = Vector2.DOWN * 60.0
+			enemy._update_view()
+			_expect(enemy._view == "front", "cap %d tipo %d baja de frente" % [chapter, archetype])
+	enemy.free()
+	_reset_run_state()
+	# Bosses: one facing per pose (idle, attack_01, attack_02) and a walk that looks right.
+	var boss_script: GDScript = load("res://scripts/components/boss_enemy.gd")
+	var infos: Dictionary = boss_script.get_script_constant_map()["VARIANT_INFO"]
+	for variant: int in infos:
+		var folder := str(infos[variant]["folder"])
+		var boss: Node = boss_script.new()
+		boss.configure_variant(variant)
+		_expect(boss._poses[0].resource_path.contains(folder) and boss._tint == Color.WHITE, "%s usa sus propias poses" % folder)
+		boss.velocity = Vector2.LEFT * 50.0
+		var walk: Array = boss._current_picture()
+		_expect(walk[0].resource_path.contains(folder + "/walk_") and walk[1] == 1, "%s camina con su caminata" % folder)
+		boss._state = "telegraph"
+		boss._pattern_index = 1
+		_expect(boss._current_picture()[0].resource_path.ends_with(folder + "/attack_02.png"), "%s ataca con su pose" % folder)
+		boss.free()
+	for theme: int in [ChapterCatalog.THEME_LUZ, ChapterCatalog.THEME_VOID]:
+		var boss: Node = boss_script.new()
+		boss.configure_variant(boss_script.Variant.STANDARD)
+		boss.use_art(load(ChapterCatalog.boss_art(theme)), ChapterCatalog.boss_walk(theme))
+		for way: Vector2 in [Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+			boss.velocity = way * 50.0
+			boss._update_view()
+			var view := "front" if way == Vector2.DOWN else "side_right"
+			var shown: Array = boss._current_picture()
+			_expect(shown[0].resource_path.contains("/boss/%s/walk_" % view) and shown[1] == int(view != "front"), "el jefe del tema %d camina con %s" % [theme, view])
+		boss.free()
+	var facings := infos.values().map(func(info): return info["facing"])
+	_expect(facings == [[1, -1, 0], [-1, -1, 1], [0, 1, 0], [1, 1, 1], [1, 1, 0]], "los jefes declaran hacia dónde mira cada pose")
+
+## Open maps: a ring closes around the hero and the boss, and nobody leaves.
+func _test_anillo_del_jefe() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world.player.position = Vector2(300, -200)
+	world.spawn_boss()
+	var ring: Node2D = world.boss_ring()
+	_expect(ring != null and ring.position == Vector2(300, -200), "el anillo se cierra alrededor del héroe")
+	_expect(not world.boss.is_physics_processing() and not ring.is_closed(), "el jefe no ataca mientras se cierra")
+	for i in 80:
+		ring._physics_process(1.0 / 60.0)
+	_expect(ring.is_closed() and world.boss.is_physics_processing() and world.boss.scale.is_equal_approx(Vector2.ONE) and is_equal_approx(world.boss.modulate.a, 1.0), "cerrado, el jefe pelea")
+	world.spawn_pickup(ring.position + Vector2(0, 900), load("res://scripts/components/pickup.gd").Kind.CHEST)
+	for way: Vector2 in [Vector2.LEFT, Vector2.UP, Vector2(1, 1)]:
+		world.player.position = ring.position + way * 2000.0
+		world.boss.position = ring.position - way * 2000.0
+		ring._physics_process(0.016)
+		_expect(world.player.position.distance_to(ring.position) < ring.RADIUS and world.boss.position.distance_to(ring.position) < ring.RADIUS, "ni el héroe ni el jefe salen del anillo")
+	_expect(world.pickups.back().position.is_equal_approx(ring.position + Vector2(0, 900)), "un cofre que quedó afuera sigue afuera")
+	var snapshot: Dictionary = _through_json(world.capture_snapshot())
+	var center: Vector2 = ring.position
+	world.suspend()
+	_drop_world(world)
+	_state.screen = "menu"
+	_state.active_run = snapshot
+	var resumed := _make_world(_state.prepare_resume())
+	_expect(resumed.boss_ring() != null and resumed.boss_ring().position.is_equal_approx(center) and resumed.boss_ring().is_closed(), "al reanudar, el anillo sigue en su lugar")
+	_expect(resumed.boss.is_physics_processing(), "y el jefe pelea")
+	_state.screen = "playing"
+	ring = resumed.boss_ring()
+	resumed.boss.dead = true
+	for i in 40:
+		ring._physics_process(1.0 / 60.0)
+	_expect(ring.is_queued_for_deletion() and resumed.boss_ring() != null, "sin jefe, el anillo se apaga")
+	_drop_world(resumed)
+	# An older save has no ring.
+	snapshot["world"].erase("boss_ring")
+	_state.screen = "menu"
+	_state.active_run = snapshot
+	resumed = _make_world(_state.prepare_resume())
+	_expect(resumed.boss_ring() != null and resumed.boss_ring().position.is_equal_approx(resumed.player.position), "una partida vieja cierra el anillo sobre el héroe")
+	_drop_world(resumed)
+	# The daily dungeons are closed already.
+	_state.current_stage_context = {"chapter": ChapterCatalog.THEME_LUZ}
+	_state.screen = "playing"
+	world = _make_world()
+	world.spawn_boss()
+	_expect(world.boss_ring() == null, "las mazmorras cerradas no llevan anillo")
+	_drop_world(world)
+	_reset_run_state()
+
+## Order of toughness, and attacks one can still walk out of.
+func _test_jefes_mas_duros() -> void:
+	var enemy_script: GDScript = load("res://scripts/components/enemy.gd")
+	var hero := Node2D.new()
+	var life := []
+	for kind in 3: # élite chaser, mini-boss, boss
+		var enemy: Node = enemy_script.new()
+		enemy.setup(hero, 1.0, kind == 2, 2 if kind == 1 else 0) # tank, chaser
+		if kind < 2:
+			enemy.make_elite(kind + 1)
+		life.append(enemy.max_hp)
+		enemy.free()
+	hero.free()
+	_expect(life == [240, 450, 900], "vida de élite, mini-jefe y jefe: %s" % str(life))
+	var boss: Dictionary = load("res://scripts/components/boss_enemy.gd").get_script_constant_map()
+	var walked: float = 220.0 * float(boss["TELEGRAPH_TIME"])
+	for area in ["SLAM_RADIUS", "SWEEP_RADIUS"]:
+		_expect(float(boss[area]) < walked, "se puede salir a pie de %s" % area)
+	_expect(sin(float(boss["CONE_HALF_ANGLE"])) * float(boss["CONE_RADIUS"]) < walked, "se puede salir a pie del cono")
 
 ## Runs the arena (and its rifts) for `seconds` without waiting for frames.
 func _step_arena(arena: Node, seconds: float) -> void:

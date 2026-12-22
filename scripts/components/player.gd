@@ -112,20 +112,24 @@ func _physics_process(delta: float) -> void:
 ## Walk while moving, idle on the last frame faced otherwise; an attack in
 ## progress takes priority over both until its short duration elapses.
 func _update_animation(input: Vector2, delta: float) -> void:
-	if _attack_anim_time > 0.0:
-		_attack_anim_time = maxf(0.0, _attack_anim_time - delta)
-		return
 	if absf(input.x) > 0.05:
 		_facing_right = input.x > 0.0
 		projectile_origin.position.x = absf(projectile_origin.position.x) * (1.0 if _facing_right else -1.0)
+	if _attack_anim_time > 0.0:
+		_sprite.flip_h = not _facing_right
+		_attack_anim_time = maxf(0.0, _attack_anim_time - delta)
+		return
+	_sprite.flip_h = false
 	var moving := input.length_squared() > 0.01
 	var target := ("walk_right" if _facing_right else "walk_left") if moving else ("idle_right" if _facing_right else "idle_left")
 	if _sprite.animation != target:
 		_sprite.play(target)
 
-## Called by game_world when the hero's own weapon fires.
+## Called by game_world when the hero's own weapon fires. The attack art only
+## faces right: it is mirrored while the hero faces left.
 func play_attack() -> void:
 	_attack_anim_time = 2.0 / CharacterAnimations.ATTACK_FPS
+	_sprite.flip_h = not _facing_right
 	_sprite.play("attack")
 
 func _tick_regen(delta: float) -> void:

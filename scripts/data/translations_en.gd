@@ -73,6 +73,7 @@ const TABLE := {
 
 	# --- Partida: avisos y HUD ----------------------------------------------
 	"¡Se acerca un mini-jefe!": "A mini-boss approaches!",
+	"¡El jefe cerró el paso!": "The boss sealed the way out!",
 	"¡Apareció un élite!": "An elite has appeared!",
 	"¡Horda!": "Horde!",
 	"¡Enjambre!": "Swarm!",

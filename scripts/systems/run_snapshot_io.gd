@@ -48,6 +48,7 @@ func capture() -> Dictionary:
 	for key in GameState.current_stage_context:
 		var value = GameState.current_stage_context[key]
 		context[str(key)] = str(value) if value is StringName else value
+	var ring := world.boss_ring()
 	return {
 		"version": GameState.RUN_SNAPSHOT_VERSION,
 		"saved_at": int(Time.get_unix_time_from_system()),
@@ -74,6 +75,7 @@ func capture() -> Dictionary:
 			"weapon_attacks": world._weapon_attack_counts.duplicate(), "autosave_clock": world._autosave_clock,
 			"equip": world._equip.duplicate(), "effects": world._effects.keys(), "upgrades": world._run_upgrades.duplicate(),
 			"bonuses": world.run_bonuses.duplicate(),
+			"boss_ring": [ring.position.x, ring.position.y] if ring else [],
 		},
 		"player": world.player.to_snapshot(),
 		"enemies": saved_enemies,
@@ -188,6 +190,10 @@ func restore(snapshot: Dictionary) -> void:
 	world.boss_spawned = is_instance_valid(world.boss)
 	if world.boss_spawned and world._arena != null:
 		world._arena.attach_boss(world.boss)
+	elif world.boss_spawned:
+		# Older saves have no ring: it closes around the hero.
+		world._close_ring(RunSnapshot.v2(w.get("boss_ring"), world.player.position))
+		world._ring.attach_boss(world.boss, true)
 	for entry in RunSnapshot.list(snapshot.get("orbs")):
 		if entry is Dictionary:
 			_restore_orb(entry, old_xp)

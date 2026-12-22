@@ -347,14 +347,31 @@ const RECYCLE_INTERVAL := 0.25
 var _recycle_clock := 0.0
 
 ## In an arena the boss makes an entrance first (EmberfallDungeonArena),
-## which calls _create_boss() when it lands or comes out of its rift.
+## which calls _create_boss() when it lands or comes out of its rift. On the
+## open maps it rises near the hero while a ring closes around both.
 func spawn_boss() -> void:
 	if _arena != null:
 		if not _arena.boss_arriving():
 			GameState.set_boss_encounter(true)
 			_arena.boss_entrance()
 		return
-	_create_boss(offscreen_spawn_point(BIG_SPAWN_MARGIN_BOSS))
+	var center := player.position
+	_close_ring(center)
+	var spot := center + Vector2.from_angle(randf() * TAU) * BossRing.BOSS_DISTANCE
+	_ring.attach_boss(_create_boss(spot))
+	announced.emit("¡El jefe cerró el paso!", DANGER)
+
+## Open maps: the circle the hero and the boss can't leave.
+const BossRing := preload("res://scripts/components/boss_ring.gd")
+var _ring: BossRing
+
+func boss_ring() -> BossRing:
+	return _ring if is_instance_valid(_ring) else null
+
+func _close_ring(center: Vector2) -> void:
+	_ring = BossRing.new()
+	_ring.setup(self, center, ChapterCatalog.glow(_chapter))
+	add_child(_ring)
 
 func _create_boss(at: Vector2) -> EmberfallBoss:
 	boss_spawned = true
@@ -1425,11 +1442,11 @@ const DAILY_DUNGEON_BOSS_TIME := 300.0
 func _boss_time() -> float:
 	return DAILY_DUNGEON_BOSS_TIME if dungeon_level() > 0 else BOSS_TIME
 
-## A dungeon theme's own boss picture (ChapterCatalog.boss_art).
+## A dungeon theme's own boss (ChapterCatalog.boss_art and boss_walk).
 func _dress_boss(which: EmberfallBoss) -> void:
 	var path := ChapterCatalog.boss_art(int(GameState.current_stage_context.get("chapter", 1)))
 	if path != "" and ResourceLoader.exists(path):
-		which.use_art(load(path) as Texture2D)
+		which.use_art(load(path) as Texture2D, ChapterCatalog.boss_walk(int(GameState.current_stage_context.get("chapter", 1))))
 	var own_name := ChapterCatalog.boss_name(int(GameState.current_stage_context.get("chapter", 1)))
 	if own_name != "":
 		which.display_name = own_name
@@ -1476,10 +1493,9 @@ func _tick_events() -> void:
 		_events_fired.append(i)
 		run_wave_event(str(WAVE_EVENTS[i]["type"]))
 
-## How far past the visible edge (world px) élites and bosses appear: out of
+## How far past the visible edge (world px) élites appear: out of
 ## sight, but close enough to reach the player within a few seconds.
 const BIG_SPAWN_MARGIN := 70.0
-const BIG_SPAWN_MARGIN_BOSS := 110.0
 
 ## A point just outside the camera's view, in a random direction from the
 ## player. Measured against the real visible rect (zoom, aspect ratio), so on
@@ -2084,7 +2100,7 @@ func _spawn_death_fx(enemy: EmberfallEnemy) -> void:
 	var fx := EmberfallDeathFx.new()
 	fx.position = enemy.global_position
 	if enemy.is_boss:
-		fx.size = 150.0
+		fx.size = EmberfallBoss.SPRITE_SIZE
 		fx.ember = Color("2de1d0")
 	else:
 		fx.size = enemy.visual_size()
