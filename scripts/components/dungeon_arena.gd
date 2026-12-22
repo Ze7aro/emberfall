@@ -371,7 +371,7 @@ func _place_props() -> void:
 		var spots := _border_spots(rng)
 		for i in spots.size():
 			var prop_name := str(border[i % border.size()])
-			game.place_decor(spots[i], game._decor_kind(prop_name), _art[prop_name], BORDER_PROP_SIZE * rng.randf_range(0.9, 1.1), rng.randf() < 0.5)
+			game.ground.place_decor(spots[i], EmberfallBiomeGround.decor_kind(prop_name), _art[prop_name], BORDER_PROP_SIZE * rng.randf_range(0.9, 1.1), rng.randf() < 0.5)
 	if field.is_empty():
 		return
 	var placed: Array[Vector2] = []
@@ -390,7 +390,7 @@ func _place_props() -> void:
 			continue
 		placed.append(at)
 		var prop_name := str(field[placed.size() % field.size()])
-		game.place_decor(at, game._decor_kind(prop_name), _art[prop_name], FIELD_PROP_SIZE * rng.randf_range(0.85, 1.15), rng.randf() < 0.5)
+		game.ground.place_decor(at, EmberfallBiomeGround.decor_kind(prop_name), _art[prop_name], FIELD_PROP_SIZE * rng.randf_range(0.85, 1.15), rng.randf() < 0.5)
 
 ## Points along the edge: inside the walls (portals), or right on the edge
 ## to form the rock ring over the void (rifts). Portals stay clear.

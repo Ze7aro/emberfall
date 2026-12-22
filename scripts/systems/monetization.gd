@@ -89,12 +89,6 @@ func _global_class(type_name: String) -> Script:
 
 # --- Public API -------------------------------------------------------------------
 
-func can_buy() -> bool:
-	return billing_backend != Backend.NONE
-
-func can_show_rewarded() -> bool:
-	return ads_backend != Backend.NONE
-
 func is_busy() -> bool:
 	return _buying != "" or _watching != ""
 

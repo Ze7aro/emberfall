@@ -628,7 +628,7 @@ func _reward_chip(icon_file: String, text_value: String, color: Color) -> Contro
 ## The IR button: closes the modal (if any) and opens the screen where the
 ## mission is done.
 func _go_to(route: String) -> void:
-	var main_layout := _find_main_layout()
+	var main_layout := UiTheme.main_layout(self)
 	if main_layout == null:
 		return
 	if modal_mode:
@@ -636,14 +636,6 @@ func _go_to(route: String) -> void:
 		if main_layout.has_method("close_active_modal") and main_layout.has_open_modal():
 			main_layout.close_active_modal()
 	main_layout.navigate_to(StringName(route))
-
-func _find_main_layout() -> Node:
-	var node := get_parent()
-	while node:
-		if node.has_method("navigate_to"):
-			return node
-		node = node.get_parent()
-	return null
 
 # --- Styles ---------------------------------------------------------------------
 

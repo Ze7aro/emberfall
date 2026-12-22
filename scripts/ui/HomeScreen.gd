@@ -75,7 +75,7 @@ func _build_resume_card() -> void:
 	resume.add_theme_font_size_override("font_size", 15)
 	UiTheme.apply_primary(resume)
 	resume.pressed.connect(func():
-		var main_layout := _find_main_layout()
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout and main_layout.has_method("resume_run"):
 			main_layout.resume_run()
 	)
@@ -95,24 +95,24 @@ const SIDE_ROW_STEP := 72.0
 func _build_missions_side() -> void:
 	var top := SIDE_TOP
 	_side_button(Vector2(SIDE_MARGIN + SIDE_STEP, top), "res://assets/ui/icons/mail.png", "Avisos", func():
-		var main_layout := _find_navigator()
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout:
 			main_layout.open_modal(&"notifications")
 			GameState.mark_notifications_read()
 	, func() -> bool: return GameState.unread_notification_count() > 0, GameState.notifications_changed, true)
 	_side_button(Vector2(SIDE_MARGIN, top + SIDE_ROW_STEP), "res://assets/ui/icons/missions.png", "Misiones", func():
-		var main_layout := _find_navigator()
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout:
 			main_layout.open_modal(&"missions")
 	, func() -> bool: return GameState.has_claimable_missions(), GameState.missions_changed)
 	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/engranajes.png", "Ajustes", func():
-		var main_layout := _find_navigator()
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout:
 			main_layout.open_modal(&"settings")
 	, func() -> bool: return false, GameState.notifications_changed, true)
 
 	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/gift.png", "Regalo", func():
-		var main_layout := _find_navigator()
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout:
 			main_layout.open_modal(&"login")
 	, GameState.can_claim_login, GameState.login_changed)
@@ -133,7 +133,7 @@ func _build_missions_side() -> void:
 
 ## Asks before using an hourglass; without any, offers the way to the shop.
 func _open_hourglass() -> void:
-	var main_layout := _find_navigator()
+	var main_layout := UiTheme.main_layout(self)
 	if main_layout == null:
 		return
 	var payload := {
@@ -237,14 +237,6 @@ func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press
 	side.add_child(button)
 	return side
 
-func _find_navigator() -> Node:
-	var node := get_parent()
-	while node:
-		if node.has_method("navigate_to"):
-			return node
-		node = node.get_parent()
-	return null
-
 func _build_stages() -> Array[Dictionary]:
 	var stages: Array[Dictionary] = []
 	for i in GameState.STAGE_COUNT:
@@ -259,21 +251,12 @@ func _build_stages() -> Array[Dictionary]:
 			# Shown as "Capítulo N · Nivel S": the sub-chapter inside the chapter.
 			"level": ChapterCatalog.subchapter_of_stage(index),
 			# Stage card art: the chapter's own floor, so it shows where you'll fight.
-			"preview": ChapterCatalog.floor_path(chapter),
 			"gold_reward": 40 + index * 20,
 			"gems_reward": 1 + index / 2,
 		})
 	return stages
 
 func _on_start_map_requested(data: Dictionary) -> void:
-	var main_layout := _find_main_layout()
+	var main_layout := UiTheme.main_layout(self)
 	if main_layout:
 		main_layout.start_run(data)
-
-func _find_main_layout() -> Node:
-	var node := get_parent()
-	while node:
-		if node.has_method("start_run"):
-			return node
-		node = node.get_parent()
-	return null

@@ -2,6 +2,8 @@
 
 Fecha de auditoría: 9 de septiembre de 2026. Plataforma confirmada por el propietario: **Android primero**.
 
+> **Nota del 22 de diciembre de 2026.** La auditoría de abajo describe el proyecto de septiembre: sus números de línea, conteos y parte de los hallazgos ya no coinciden con el código. El estado actual está en `README.md`; las prioridades y la matriz de verificación siguen vigentes como referencia.
+
 **Diagnóstico: prototipo avanzado con sistemas de metaprogresión; todavía no es una versión candidata a publicación.** Hay una base aprovechable y suficiente para producir el juego. La principal distancia al mercado está en la variedad del combate, la identidad de los personajes, la protección del progreso y la validación del producto en teléfonos reales.
 
 Este documento fija una propuesta de alcance, una secuencia de producción y condiciones verificables de lanzamiento. Las cifras de tiempo y calidad son objetivos de planificación, no resultados medidos ni garantías de ventas. La fecha comercial se decide al superar los controles de salida.

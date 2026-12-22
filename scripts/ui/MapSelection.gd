@@ -26,9 +26,9 @@ var _lock_icon: TextureRect
 var _rewards: Label
 var _modifier: Label
 var _maps: Array[Dictionary] = [
-	{"id": &"void_crypts", "name": "CRIPTAS DEL VACÍO", "chapter": 1, "level": 1, "rewards": "Oro · Gema · Cofre", "preview": "res://assets/ui/escenarios/game_bg.png", "required": 0},
-	{"id": &"verdant_ruins", "name": "RUINAS VERDANTES", "chapter": 1, "level": 2, "rewards": "Oro · Cofre · Reliquia", "preview": "res://assets/ui/escenarios/world_map.png", "required": 1},
-	{"id": &"ember_forge", "name": "FORJA DE EMBER", "chapter": 2, "level": 1, "rewards": "Oro · Gema · Núcleo", "preview": "res://assets/ui/escenarios/game_bg.png", "required": 3}
+	{"id": &"void_crypts", "name": "CRIPTAS DEL VACÍO", "chapter": 1, "level": 1, "rewards": "Oro · Gema · Cofre", "required": 0},
+	{"id": &"verdant_ruins", "name": "RUINAS VERDANTES", "chapter": 1, "level": 2, "rewards": "Oro · Cofre · Reliquia", "required": 1},
+	{"id": &"ember_forge", "name": "FORJA DE EMBER", "chapter": 2, "level": 1, "rewards": "Oro · Gema · Núcleo", "required": 3}
 ]
 var _map_index := 0
 var _start_button: Button

@@ -5,7 +5,6 @@ const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 ## AUD-08: amount/cost/rarities now live only in GameState (COIN_OFFERS/
 ## ENERGY_OFFERS/CHEST_TIERS) — this screen just displays them and buys by
 ## index, instead of being the source of truth GameState blindly trusted.
-const BG := UiTheme.BG_DEEP
 const PANEL := UiTheme.BG_SLOT
 const BORDER := UiTheme.BORDER_SOFT
 const TURQ := UiTheme.ACCENT
@@ -374,7 +373,7 @@ func _show_chest_reward(chest_title: String, items: Array) -> void:
 	UiTheme.apply_secondary(to_backpack, 8.0)
 	to_backpack.pressed.connect(func():
 		overlay.queue_free()
-		var main_layout := _find_main_layout()
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout:
 			main_layout.navigate_to(&"inventory"))
 	buttons.add_child(to_backpack)
@@ -420,14 +419,6 @@ func _reward_label(text_value: String, size: int, color: Color) -> Label:
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_color_override("font_color", color)
 	return label
-
-func _find_main_layout() -> Node:
-	var node := get_parent()
-	while node:
-		if node.has_method("navigate_to"):
-			return node
-		node = node.get_parent()
-	return null
 
 ## Product art with a soft halo behind it so it pops off the dark card.
 class _GlowRect extends TextureRect:

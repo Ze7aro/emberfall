@@ -4,6 +4,8 @@ extends SceneTree
 ##
 ##   godot --headless --path . --script tools/run_tests.gd
 ##
+## Para repartirlas en varios procesos a la vez: `-- --part=1/4` … `4/4`.
+##
 ## Sale con código 0 si pasan todas. No altera el progreso: lo primero que hace
 ## es apagar la escritura a disco de GameState (persistence_enabled).
 
@@ -18,9 +20,14 @@ func _initialize() -> void:
 func _run() -> void:
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
-	for test in ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
+	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio"]:
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio"]
+	var part := _part()
+	for index in tests.size():
+		if index % part.y != part.x:
+			continue
+		var test := tests[index]
 		_current = test
 		await call("_test_" + test)
 	print("")
@@ -28,6 +35,15 @@ func _run() -> void:
 	for line in _failed:
 		print("  FALLA  " + line)
 	quit(0 if _failed.is_empty() else 1)
+
+## "--part=2/4" -> (1, 4): run only every 4th test, starting at the second.
+func _part() -> Vector2i:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--part="):
+			var pieces := arg.trim_prefix("--part=").split("/")
+			var count := maxi(1, int(pieces[1]) if pieces.size() > 1 else 1)
+			return Vector2i(clampi(int(pieces[0]) - 1, 0, count - 1), count)
+	return Vector2i(0, 1)
 
 func _expect(condition: bool, what: String) -> void:
 	if condition:
@@ -601,10 +617,11 @@ func _kill_batch(boosted: bool) -> Dictionary:
 	for orb in world.orbs.duplicate():
 		world.orbs.erase(orb)
 		orb.free()
-	seed(1234)
 	var normal_kills := 40
 	for i in normal_kills:
 		var enemy: Node = world._spawn_enemy_at(Vector2(300 + i * 3, 0), 0)
+		# Per kill: a doubled drop rolls more dice, which would shift the rest.
+		seed(1234 + i)
 		world._on_enemy_killed(enemy)
 	var elite: Node = world._spawn_enemy_at(Vector2(0, 300), 0, 1)
 	world._on_enemy_killed(elite)
@@ -1612,16 +1629,16 @@ func _test_debug_swap() -> void:
 	world._refresh_powers()
 	var weapon: String = world.own_weapon_id()
 	var max_hp: int = world.player.max_hp
-	_expect(world.debug_swappable(true) == ["daggers", "orbital", "chain"], "se pueden cambiar las activas, no el arma")
-	_expect("chain" not in world.debug_swap_candidates("orbital") and "might" not in world.debug_swap_candidates("orbital"), "entran solo activas que no tenés")
-	_expect(world.debug_swap("orbital", "meteor"), "cambia Lunas por Meteoros")
+	_expect(world.debug.swappable(true) == ["daggers", "orbital", "chain"], "se pueden cambiar las activas, no el arma")
+	_expect("chain" not in world.debug.swap_candidates("orbital") and "might" not in world.debug.swap_candidates("orbital"), "entran solo activas que no tenés")
+	_expect(world.debug.swap("orbital", "meteor"), "cambia Lunas por Meteoros")
 	_expect(world.skills.keys() == [weapon, "daggers", "meteor", "chain"] and world.skills["meteor"] == 1, "la nueva ocupa el mismo casillero a nivel 1")
 	_expect(not is_instance_valid(world._orbital_wave), "las lunas desaparecen")
-	_expect(not world.debug_swap("orbital", "slash"), "no cambia una que no tenés")
-	_expect(not world.debug_swap("daggers", "chain"), "no entra una que ya tenés")
-	_expect(not world.debug_swap("daggers", "might"), "no entra una pasiva por una activa")
-	_expect(not world.debug_swap(weapon, "slash"), "el arma no se cambia")
-	_expect(world.debug_swap("vitality", "might"), "cambia Vitalidad por Fuerza")
+	_expect(not world.debug.swap("orbital", "slash"), "no cambia una que no tenés")
+	_expect(not world.debug.swap("daggers", "chain"), "no entra una que ya tenés")
+	_expect(not world.debug.swap("daggers", "might"), "no entra una pasiva por una activa")
+	_expect(not world.debug.swap(weapon, "slash"), "el arma no se cambia")
+	_expect(world.debug.swap("vitality", "might"), "cambia Vitalidad por Fuerza")
 	_expect(world.player.max_hp == max_hp - 2 * world.VITALITY_HP, "se va la vida que daba Vitalidad")
 	_drop_world(world)
 	_reset_run_state()

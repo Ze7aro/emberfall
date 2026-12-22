@@ -187,13 +187,6 @@ func select_by_id(id: StringName) -> void:
 			for j in _buttons.size(): _apply_button_styles(_buttons[j], j == i)
 			return
 
-func set_destination_enabled(id: StringName, enabled: bool) -> void:
-	for i in entries.size():
-		if StringName(entries[i].get("id", &"")) == id and i < _buttons.size():
-			_buttons[i].disabled = not enabled
-			_apply_button_styles(_buttons[i], i == selected_index)
-			return
-
 func _apply_button_styles(button: Button, selected: bool) -> void:
 	button.add_theme_stylebox_override("normal", _slot_style(selected))
 	button.add_theme_stylebox_override("hover", _slot_style(selected))

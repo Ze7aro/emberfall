@@ -9,10 +9,8 @@ const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 signal change_hero_mode_requested
 signal hero_focused(hero_id: StringName)
 signal hero_selection_requested(hero_id: StringName)
-signal locked_hero_pressed(hero_id: StringName)
 signal equipment_slot_pressed(slot_type: String)
 signal inventory_item_pressed(item_id: String)
-signal equip_item_requested(item_id: String)
 signal selection_cancelled
 
 @export_enum("inventory", "character") var initial_section: String = "inventory"
@@ -701,15 +699,6 @@ func _cost_text(hero: Dictionary) -> String:
 		return ""
 	var currency := str(hero.get("currency", "gold"))
 	return "%d %s" % [cost, "ORO" if currency == "gold" else "ESMERALDAS"]
-
-## What a locked card shows as its real unlock condition — progress gate
-## takes priority over price, since paying doesn't help until it's met.
-func _card_condition_text(hero: Dictionary) -> String:
-	if GameState.owns_character(StringName(str(hero.get("id", "")))):
-		return ""
-	if not _requirement_met(hero):
-		return _requirement_text(hero)
-	return _cost_text(hero)
 
 func _layout_carousel(animate: bool) -> void:
 	if not is_instance_valid(_hero_portrait) or _carousel_area.size.x <= 0.0:

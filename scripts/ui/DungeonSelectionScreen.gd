@@ -9,9 +9,9 @@ const DUNGEONS: Array[Dictionary] = [
 	# Daily (GameState.is_daily_dungeon): once a day, level 1-6, own theme.
 	# "gold_coin_mult": what a coin is worth at level 1; "gem_cap": the most
 	# gems a level 1 run drops. Both grow with the level.
-	{"id": &"crimson_catacombs", "type": "dungeon", "index": 1, "name": "CATACUMBAS CARMESÍ", "chapter": ChapterCatalog.THEME_LUZ, "daily": true, "loot": "gold", "gold_coin_mult": 15, "preview": "res://assets/ui/escenarios/game_bg.png", "gold_reward": 150, "gems_reward": 5, "modifier": "swarm", "modifier_label": "Enjambre: oleadas 30% más frecuentes"},
-	{"id": &"obsidian_depths", "type": "dungeon", "index": 2, "name": "PROFUNDIDADES DE OBSIDIANA", "chapter": ChapterCatalog.THEME_VOID, "daily": true, "loot": "gems", "gem_cap": 100, "preview": "res://assets/ui/escenarios/world_map.png", "gold_reward": 220, "gems_reward": 7, "modifier": "hardened", "modifier_label": "Endurecidos: +30% de vida enemiga"},
-	{"id": &"withered_sanctum", "type": "dungeon", "index": 3, "name": "SANTUARIO MARCHITO", "chapter": 3, "level": 1, "preview": "res://assets/ui/escenarios/game_bg.png", "gold_reward": 300, "gems_reward": 9, "modifier": "reckoning", "modifier_label": "Ajuste de cuentas: enemigos 20% más frecuentes en los últimos 5 minutos"},
+	{"id": &"crimson_catacombs", "type": "dungeon", "index": 1, "name": "CATACUMBAS CARMESÍ", "chapter": ChapterCatalog.THEME_LUZ, "daily": true, "loot": "gold", "gold_coin_mult": 15, "gold_reward": 150, "gems_reward": 5, "modifier": "swarm", "modifier_label": "Enjambre: oleadas 30% más frecuentes"},
+	{"id": &"obsidian_depths", "type": "dungeon", "index": 2, "name": "PROFUNDIDADES DE OBSIDIANA", "chapter": ChapterCatalog.THEME_VOID, "daily": true, "loot": "gems", "gem_cap": 100, "gold_reward": 220, "gems_reward": 7, "modifier": "hardened", "modifier_label": "Endurecidos: +30% de vida enemiga"},
+	{"id": &"withered_sanctum", "type": "dungeon", "index": 3, "name": "SANTUARIO MARCHITO", "chapter": 3, "level": 1, "gold_reward": 300, "gems_reward": 9, "modifier": "reckoning", "modifier_label": "Ajuste de cuentas: enemigos 20% más frecuentes en los últimos 5 minutos"},
 ]
 
 var _locked_box: VBoxContainer
@@ -105,14 +105,6 @@ func _refresh_lock_state() -> void:
 	_level_label.text = tr("Tu nivel: %d / %d") % [GameState.level, GameState.DUNGEON_UNLOCK_LEVEL]
 
 func _on_start_map_requested(data: Dictionary) -> void:
-	var main_layout := _find_main_layout()
+	var main_layout := UiTheme.main_layout(self)
 	if main_layout:
 		main_layout.start_run(data)
-
-func _find_main_layout() -> Node:
-	var node := get_parent()
-	while node:
-		if node.has_method("start_run"):
-			return node
-		node = node.get_parent()
-	return null

@@ -12,15 +12,19 @@ En escritorio la tienda funciona en modo simulado: las compras y los anuncios se
 
 ## Pruebas
 
-Las dos se ejecutan sin abrir el editor y devuelven código 0 si todo está bien. Ninguna altera el progreso guardado.
+Se ejecutan sin abrir el editor y devuelven código 0 si todo está bien. Ninguna altera el progreso guardado.
 
 ```
 godot --headless --path . --script tools/run_tests.gd
 godot --headless --path . --script tools/check_translations.gd
+godot --headless --path . --script tools/verify_tophud.gd
 ```
+
+Para terminar antes, `run_tests.gd` se puede repartir en varios procesos a la vez con `-- --part=1/4` … `-- --part=4/4`; entre todas las partes corren las mismas pruebas.
 
 - `run_tests.gd`: energía, catálogo y entregas de la tienda, anuncios de un solo uso, misiones y puntos de actividad, mejoras permanentes, idioma y partidas guardadas (guardar, salir, reanudar, subida de nivel y jefe pendientes, derrota y abandono sin premio doble, instantáneas dañadas).
 - `check_translations.gd`: recorre todas las pantallas en inglés y lista los textos que quedaron sin traducir.
+- `verify_tophud.gd`: barra superior en cuatro anchos, con valores vacíos, llenos y muy grandes.
 
 ### Medición de habilidades
 
@@ -52,11 +56,14 @@ Requiere la plantilla de compilación de Android (`Proyecto > Instalar plantilla
   - `Monetization`: compras (Google Play Billing) y anuncios recompensados (AdMob) con el formulario de consentimiento de Google. Las pantallas solo llaman a `buy()` y `show_rewarded()`.
   - `Localization`: idioma del juego.
   - `MusicDirector` y `SfxPlayer`: música por contexto y efectos.
-- `scripts/game_world.gd`: el bucle de una partida (enemigos, experiencia, habilidades, jefe). `scripts/ui.gd` dibuja su HUD, la subida de nivel y la pausa.
+- `scripts/game_world.gd`: el bucle de una partida (enemigos, experiencia, habilidades, jefe). `scripts/ui.gd` dibuja su HUD, la subida de nivel y la pausa. Delega en:
+  - `scripts/components/biome_ground.gd` (`world.ground`): suelo infinito y decorado del capítulo.
+  - `scripts/systems/run_snapshot_io.gd`: convierte la partida en datos y la reconstruye.
+  - `scripts/systems/run_debug.gd` (`world.debug`): botones de prueba; solo en compilaciones de depuración.
 - Partidas guardadas: `game_world.capture_snapshot()` describe la partida con datos simples (sin nodos) y `GameState` la escribe junto con el perfil en cada guardado: al pausar, al perder el foco, al subir de nivel, al aparecer el jefe y cada 20 s de juego. Reanudar no cobra energía ni repite el arma inicial; la partida vuelve en pausa (o en la misma elección de nivel). Los disparos y avisos que estaban en el aire no se guardan. Al ganar, perder o abandonar, la partida se borra en la misma escritura que entrega las recompensas. `scripts/systems/run_snapshot.gd` lee los valores con tolerancia a datos dañados.
 - `scripts/components/`: jugador, enemigos, proyectiles y efectos visuales.
 - `scripts/data/`: catálogos de habilidades, equipo, mejoras, bestiario y héroes. Los héroes se definen en `resources/characters/*.tres`.
-- `scripts/ui/`: pantallas y modales, construidos por código con el tema de `UiTheme.gd`.
+- `scripts/ui/`: pantallas y modales, construidos por código con el tema de `UiTheme.gd`. Una pantalla llega al controlador raíz con `UiTheme.main_layout(self)`.
 - `assets/`: ordenados por tema; el detalle está en `assets/README.md`.
 
 ### Idiomas
@@ -131,7 +138,7 @@ La gema naranja vale 6 celestes y la dorada, 12 (`GEM_TIER_VALUE`). Los bonos de
 
 - 14 héroes con animaciones y arma propias. Cada arma se desbloquea para todos con un desafío y tiene su evolución.
 - 12 habilidades activas y 11 pasivas, 4 espacios de cada una, nivel máximo 5 y una evolución por activa.
-- Campaña de 10 etapas y 3 mazmorras con modificadores, 3 jefes, élites, hordas y un mini-jefe. Las mazmorras se abren al nivel 15 de la cuenta (`DUNGEON_UNLOCK_LEVEL`), con un aviso al llegar; antes, la pantalla muestra el nivel actual.
+- Campaña de 15 etapas (5 capítulos de 3: Criptas, Cavernas, Forja, Glaciar y Glaciar Arcano) y 3 mazmorras con modificadores, 5 variantes de jefe, élites, hordas y un mini-jefe. Los dos jefes del glaciar todavía no tienen arte propio (irá en `personajes/jefes/04_glaciar/` y `05_glaciar_arcano/`). Las mazmorras se abren al nivel 15 de la cuenta (`DUNGEON_UNLOCK_LEVEL`), con un aviso al llegar; antes, la pantalla muestra el nivel actual.
 - Mazmorras diarias (`GameState.is_daily_dungeon`, `odd/tasks/mazmorras-diarias.md`): Catacumbas Carmesí y Profundidades de Obsidiana se juegan una vez por día cada una (la entrada se gasta al empezar) y duran 5 minutos (jefe a los 5:00). Cada victoria sube su nivel, de 1 a 6 (`DUNGEON_MAX_LEVEL`); por nivel, +25 % de botín y +20 % de vida y daño enemigo (el daño a corazones suma medio corazón por probabilidad). Catacumbas: cada moneda vale 15 de oro en el nivel 1. Obsidiana: suelta gemas en vez de oro, 3 por caída y hasta 100 por partida en el nivel 1. Usan los temas 101 (luz) y 102 (void) de `ChapterCatalog.DUNGEON_THEMES`, con enemigos y jefe de `enemigos/luz` y `enemigos/void`; mientras falte su suelo y decoración (`mundo/suelos/mazmorra_*.png`, `mundo/decorados/luz/` y `void/`) toman los de la Forja y las Criptas. Se juegan en una arena chica y cerrada (`scripts/components/dungeon_arena.gd`, `arena` del tema): en Catacumbas los enemigos salen de 4 portales, uno por muro, y el jefe cae del cielo dejando un cráter; en Obsidiana salen de grietas (`grieta_vacio`) que se abren al azar y se cierran, y el jefe abre una grieta grande que queda abierta mientras vive. Muros, esquinas, portales y cráter se dibujan en código hasta que estén `muro_horizontal`, `muro_vertical`, `esquina`, `portal`, `portal_activo` y `crater_luz` en `decorados/luz/`. El Santuario Marchito sigue como antes.
 - Equipo: 6 espacios, 24 objetos, 6 rarezas, 3 sets con bonus, forja y fusión.
 - Árbol de 21 mejoras permanentes (cada fila se abre al tener todas las de arriba), misiones diarias y semanales con cofres de actividad, Códex y bestiario.
@@ -141,7 +148,13 @@ La gema naranja vale 6 celestes y la dorada, 12 (`GEM_TIER_VALUE`). Los bonos de
 
 - `docs/tienda/ficha_google_play.md`: textos de la ficha, formularios de Play Console y lista de pendientes para publicar.
 - `docs/legal/`: política de privacidad (publicada en https://ze7aro.github.io/emberfall-privacy/).
-- `docs/PLAN_FINALIZACION.md`: plan de arte y contenido.
+- `BUILD.md`: comandos para generar el APK de prueba y el AAB de Play.
+- `ROADMAP_LANZAMIENTO.md`: prioridades y condiciones para Android 1.0.
+- `docs/PLAN_FINALIZACION.md` y `docs/PLAN_EQUIPAMIENTO_Y_ARMAS.md`: planes de arte, contenido y equipo.
+- `docs/PROMPTS_*.md`: textos para generar íconos, armas, equipo y mazmorras.
+- `docs/ODD_EMBERFALL.md` y `odd/tasks/`: forma de trabajo y seguimiento de tareas largas.
+- `assets/README.md`: qué hay en cada carpeta de arte y quién la carga.
+- `docs/historico/`: especificaciones ya superadas.
 
 ## Pendiente antes de publicar
 

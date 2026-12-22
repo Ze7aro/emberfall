@@ -10,7 +10,6 @@ const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 signal finished
 
 var _paths: Array[String] = []
-var _progress := {}
 var _bar: ProgressBar
 var _percent: Label
 var _done := false

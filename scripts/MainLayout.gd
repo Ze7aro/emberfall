@@ -140,8 +140,6 @@ func navigate_to(route_id: StringName) -> void:
 	if navigation_footer.has_method("select_by_id"): navigation_footer.select_by_id(route_id)
 	route_changed.emit(route_id)
 
-func get_current_route() -> StringName: return current_route
-
 func _screen_for(route_id: StringName) -> Node:
 	match route_id:
 		&"home": return preload("res://scenes/screens/HomeScreen.tscn").instantiate()
@@ -432,7 +430,7 @@ func _show_toast(text: String) -> void:
 func _run_resource_paths() -> Array[String]:
 	var paths: Array[String] = [
 		"res://scripts/game_world.gd", "res://scripts/ui.gd", "res://scripts/components/player.gd",
-		"res://assets/personajes/enemigos/generico.png", "res://assets/ui/escenarios/game_bg.png",
+		"res://assets/personajes/enemigos/generico.png",
 	]
 	var folder := str(GameState.selected_character_sprite_folder)
 	if folder != "":

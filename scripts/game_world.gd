@@ -32,6 +32,8 @@ const DROP_GOLD_MAGNET := 0.004
 const POTION_HEAL := 1 # half a heart
 const MAX_ABILITY_LEVEL := AbilityCatalog.MAX_LEVEL
 const SkillProjectileScript := preload("res://scripts/components/skill_projectile.gd")
+const RunDebug := preload("res://scripts/systems/run_debug.gd")
+const RunSnapshotIO := preload("res://scripts/systems/run_snapshot_io.gd")
 
 ## STAGE-01: each of the 15 campaign stages (1-based index, in
 ## ChapterCatalog.STAGE_NAMES order: chapter N holds stages 3N-2..3N) gets
@@ -135,172 +137,27 @@ var _cataclysm_clock := 0.0
 ## Set by _apply_damage so callers (Guadaña del Vacío) know if the hit crit.
 var _last_hit_crit := false
 
-## Infinite map: the floor is one repeating sprite that follows the player,
-## snapped to the tile so the pattern never slides. Decor is generated per
-## chunk around the player (same chunk, same decor) and dropped behind.
-## Each chapter's tile, flat color under it and decor folder come from
-## ChapterCatalog. Every tile tiles on its own edges (no mirroring).
-const FLOOR_TILE_WORLD := 420.0 # on-screen height of one tile
-const FLOOR_VIEW_HALF := Vector2(700.0, 900.0) # covers a 390x844 screen plus shake and margin
-const FLOOR_SHADE := Color(0.82, 0.82, 0.86)
-## Decor is every PNG in assets/mundo/decorados/capN/, so variants like
-## roca_2 or roca_llameante just work. Solid props block the player and
-## enemies (matched by the start of the file name, so roca_llameante counts
-## as roca); the radius is a share of the drawn size, at the base of the
-## prop. Flat or open ones (huesos, circulo_runico, fragmentos_hielo,
-## arbusto_congelado, arco_ruinas) are walked over.
-const DECOR_SOLID := {
-	"pilar": 0.26, "calaveras": 0.3, "cristal": 0.3, "lapida": 0.28, "brasero": 0.28, "roca": 0.36,
-	"obelisco": 0.26, "tronco": 0.22,
-}
-## A chapter without its own props borrows these neutral ones from chapter 1.
-const DECOR_FALLBACK := {2: ["roca", "cristal", "huesos", "circulo_runico"], 3: ["roca", "huesos", "calaveras", "circulo_runico"]}
-const DECOR_DIR := "res://assets/mundo/decorados/cap%d/"
-const DECOR_CHUNK := 700.0
-const DECOR_PER_CHUNK := 5
-const DECOR_SIZE := 54.0
 ## Regular enemies left this far behind are moved back in front of the player.
 const ENEMY_RECYCLE_DISTANCE := 950.0
 
-var _floor_bg: ColorRect
-var _floor_sprite: Sprite2D
-var _floor_period := Vector2.ZERO
-var _decor_textures: Array = [] # [name, Texture2D]
-var _decor_chunks := {} # Vector2i -> Array[Sprite2D]
+## Floor and scenery of the current chapter.
+var ground: EmberfallBiomeGround
 var _chapter := 1
 ## Daily dungeons: a small closed map (null on the endless campaign field).
 var _arena: EmberfallDungeonArena
 
-func _build_biome_background() -> void:
+func arena() -> EmberfallDungeonArena:
+	return _arena
+
+func _build_ground() -> void:
 	_chapter = int(GameState.current_stage_context.get("chapter", 1))
-	_floor_bg = ColorRect.new()
-	_floor_bg.color = ChapterCatalog.tint(_chapter)
-	_floor_bg.size = FLOOR_VIEW_HALF * 2.0
-	_floor_bg.z_index = -100
-	_floor_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_floor_bg)
-	var floor_path := ChapterCatalog.floor_path(_chapter)
-	if ResourceLoader.exists(floor_path):
-		var tile := load(floor_path) as Texture2D
-		_floor_sprite = Sprite2D.new()
-		_floor_sprite.texture = tile
-		_floor_sprite.centered = false
-		_floor_sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		_floor_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		var k := FLOOR_TILE_WORLD / float(tile.get_height())
-		_floor_sprite.scale = Vector2(k, k)
-		# One full period of the pattern, in world units.
-		_floor_period = tile.get_size() * k
-		var cells := (FLOOR_VIEW_HALF * 2.0 / _floor_period).ceil() + Vector2.ONE
-		_floor_sprite.region_enabled = true
-		_floor_sprite.region_rect = Rect2(Vector2.ZERO, cells * _floor_period / k)
-		_floor_sprite.modulate = FLOOR_SHADE
-		_floor_sprite.z_index = -99
-		add_child(_floor_sprite)
+	ground = EmberfallBiomeGround.new()
+	add_child(ground)
+	ground.setup(_chapter)
 	if ChapterCatalog.arena_style(_chapter) != "":
 		_arena = EmberfallDungeonArena.new()
 		_arena.setup(self, _chapter)
 		add_child(_arena)
-	else:
-		_decor_textures = _load_decor_textures(_chapter)
-	_follow_floor(Vector2.ZERO)
-
-func arena() -> EmberfallDungeonArena:
-	return _arena
-
-## Called every frame: keeps the floor under the camera and decor around it.
-func _follow_floor(center: Vector2) -> void:
-	if _floor_bg:
-		_floor_bg.position = center - FLOOR_VIEW_HALF
-	if _floor_sprite and _floor_period != Vector2.ZERO:
-		var corner := center - FLOOR_VIEW_HALF
-		_floor_sprite.position = (corner / _floor_period).floor() * _floor_period
-	_update_decor_chunks(center)
-
-func _load_decor_textures(chapter: int) -> Array:
-	var found: Array = []
-	var folder := ChapterCatalog.decor_dir(chapter)
-	if DirAccess.dir_exists_absolute(folder):
-		for file in ResourceLoader.list_directory(folder):
-			if file.get_extension().to_lower() == "png":
-				found.append([_decor_kind(file.get_basename()), load(folder + file)])
-	if found.is_empty():
-		for decor_name: String in DECOR_FALLBACK.get(chapter, []):
-			var path := (DECOR_DIR % 1) + decor_name + ".png"
-			if ResourceLoader.exists(path):
-				found.append([decor_name, load(path)])
-	return found
-
-## "roca_llameante" -> "roca": the solid kind a decor file belongs to, or
-## its own name when it isn't solid.
-func _decor_kind(file_stem: String) -> String:
-	for kind: String in DECOR_SOLID.keys():
-		if file_stem.begins_with(kind):
-			return kind
-	return file_stem
-
-func _update_decor_chunks(center: Vector2) -> void:
-	if _decor_textures.is_empty():
-		return
-	var here := Vector2i((center / DECOR_CHUNK).floor())
-	var wanted := {}
-	for dx in range(-1, 2):
-		for dy in range(-2, 3):
-			wanted[here + Vector2i(dx, dy)] = true
-	for chunk: Vector2i in _decor_chunks.keys():
-		if not wanted.has(chunk):
-			for prop: Node2D in _decor_chunks[chunk]:
-				if is_instance_valid(prop):
-					prop.queue_free()
-			_decor_chunks.erase(chunk)
-	for chunk: Vector2i in wanted.keys():
-		if not _decor_chunks.has(chunk):
-			_decor_chunks[chunk] = _spawn_decor_chunk(chunk)
-
-## Same chunk always gets the same decor (seeded by chunk and chapter).
-func _spawn_decor_chunk(chunk: Vector2i) -> Array[Node2D]:
-	var made: Array[Node2D] = []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(Vector3i(chunk.x, chunk.y, _chapter))
-	for i in DECOR_PER_CHUNK:
-		var at := (Vector2(chunk) + Vector2(rng.randf(), rng.randf())) * DECOR_CHUNK
-		var pick: Array = _decor_textures[rng.randi() % _decor_textures.size()]
-		var size := DECOR_SIZE * rng.randf_range(0.8, 1.15)
-		var flip := rng.randf() < 0.5
-		if at.length() < 160.0:
-			continue # keep the starting spot clear
-		made.append_array(place_decor(at, str(pick[0]), pick[1], size, flip))
-	return made
-
-## One prop: its picture (longest side `size`) and, for a solid kind, a
-## circle at its base that the hero and enemies bump into.
-func place_decor(at: Vector2, decor_name: String, tex: Texture2D, size: float, flip: bool) -> Array[Node2D]:
-	var made: Array[Node2D] = []
-	var decor := Sprite2D.new()
-	decor.texture = tex
-	decor.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var k := size / float(maxi(tex.get_width(), tex.get_height()))
-	decor.scale = Vector2(k * (-1.0 if flip else 1.0), k)
-	decor.position = at
-	decor.modulate = Color(0.78, 0.78, 0.84)
-	decor.z_index = -98
-	add_child(decor)
-	made.append(decor)
-	if DECOR_SOLID.has(decor_name):
-		var drawn := tex.get_size() * absf(k)
-		var body := StaticBody2D.new()
-		body.collision_layer = 1
-		body.collision_mask = 0
-		var shape := CollisionShape2D.new()
-		var circle := CircleShape2D.new()
-		circle.radius = maxf(drawn.x, drawn.y) * float(DECOR_SOLID[decor_name])
-		shape.shape = circle
-		body.add_child(shape)
-		# At the base of the prop, where it meets the floor.
-		body.position = at + Vector2(0, drawn.y * 0.5 - circle.radius * 0.8)
-		add_child(body)
-		made.append(body)
-	return made
 
 ## Infinite map: regular enemies the player outran reappear ahead of them
 ## instead of trailing forever off-screen. Bosses, élites and the mini-boss
@@ -353,7 +210,7 @@ func _ready() -> void:
 		_capture_upgrades()
 		GameState.change_screen("playing")
 	GameState.set_boss_encounter(false)
-	_build_biome_background()
+	_build_ground()
 	add_child(EmberfallAreaLayer.new())
 	player = EmberfallPlayer.new()
 	player.position = Vector2.ZERO
@@ -379,7 +236,7 @@ func _ready() -> void:
 		weather.add_child(preload("res://scripts/components/snowfall.gd").new())
 		add_child(weather)
 	if restoring:
-		_restore(restore_snapshot)
+		_snapshot_io.restore(restore_snapshot)
 	else:
 		rerolls = 2 + _up("reroll")
 		banishes = 2 + _up("banish")
@@ -479,7 +336,7 @@ func _physics_process(delta: float) -> void:
 			orb.tick(player, pickup_radius(), delta)
 	update_powers(delta)
 	_tick_empower(delta)
-	_follow_floor(player.global_position)
+	ground.follow(player.global_position)
 	_recycle_clock -= delta
 	if _recycle_clock <= 0.0:
 		_recycle_clock = RECYCLE_INTERVAL
@@ -1801,134 +1658,7 @@ func _detonate_bomb(at: Vector2) -> void:
 			_apply_damage(enemy, enemy.hp, false, false, "bomb")
 
 ## Debug-build testing aid, used by the HUD's debug buttons.
-func debug_action(action: String) -> void:
-	if not OS.is_debug_build():
-		return
-	match action:
-		"boss":
-			if not boss_spawned:
-				spawn_boss()
-		"elite":
-			spawn_elite(1)
-		"miniboss":
-			spawn_elite(2)
-		"horde":
-			run_wave_event("ring" if randf() < 0.5 else "swarm")
-		"drops":
-			for i in 4:
-				spawn_pickup(player.position + Vector2.from_angle(TAU * i / 4.0) * 90.0, [EmberfallPickup.Kind.POTION, EmberfallPickup.Kind.MAGNET, EmberfallPickup.Kind.BOMB, EmberfallPickup.Kind.GOLD_MAGNET][i])
-		"active":
-			_debug_grow("active")
-		"passive":
-			_debug_grow("passive")
-		"hero_level":
-			add_xp(maxi(1, XP_PER_LEVEL - xp))
-
-## Debug ACTIVA / PASIVA: add the next unowned ability of that kind at level 1;
-## with every slot full, level the first one below max, and once all are
-## maxed evolve the first active that can.
-func _debug_grow(kind: String) -> void:
-	var is_active_kind := kind == "active"
-	var owned: Dictionary = skills if is_active_kind else passives
-	var slots := AbilityCatalog.ACTIVE_SLOTS if is_active_kind else AbilityCatalog.PASSIVE_SLOTS
-	var catalog: Array = AbilityCatalog.ACTIVES.keys() if is_active_kind else AbilityCatalog.PASSIVES.keys()
-	var target := ""
-	if owned.size() < slots:
-		for id: String in catalog:
-			if not owned.has(id):
-				target = id
-				break
-	if target.is_empty():
-		for id: String in owned:
-			var max_level := AbilityCatalog.MAX_LEVEL if is_active_kind else AbilityCatalog.passive_max_level(id)
-			if ability_level(id) < max_level:
-				target = id
-				break
-	if target.is_empty():
-		if is_active_kind:
-			for id: String in skills:
-				if can_evolve(id):
-					_apply_evolution(id)
-					_refresh_powers()
-					return
-		announced.emit("PRUEBA: todo al máximo", GOLD)
-		return
-	_apply_upgrade(target)
-	_refresh_powers()
-	announced.emit("PRUEBA: %s NV. %d" % [AbilityCatalog.display_name(target), ability_level(target)], GOLD)
-
-## Debug CAMBIAR: owned abilities of a kind that can be swapped out. Heroes'
-## weapons are left out: they are the basic attack.
-func debug_swappable(active_kind: bool) -> Array:
-	var owned: Dictionary = skills if active_kind else passives
-	return owned.keys().filter(func(id: String) -> bool: return not AbilityCatalog.is_weapon(id))
-
-## Debug CAMBIAR: abilities that can take `old_id`'s place (same kind, unowned).
-func debug_swap_candidates(old_id: String) -> Array:
-	var is_active_kind := AbilityCatalog.is_active(old_id)
-	var catalog: Array = AbilityCatalog.ACTIVES.keys() if is_active_kind else AbilityCatalog.PASSIVES.keys()
-	var owned: Dictionary = skills if is_active_kind else passives
-	return catalog.filter(func(id: String) -> bool: return not owned.has(id))
-
-## Debug CAMBIAR: replace `old_id` with `new_id` at level 1, in the same slot.
-func debug_swap(old_id: String, new_id: String) -> bool:
-	if not OS.is_debug_build():
-		return false
-	var is_active_kind := AbilityCatalog.is_active(old_id)
-	if old_id not in debug_swappable(is_active_kind) or new_id not in debug_swap_candidates(old_id):
-		return false
-	var owned: Dictionary = skills if is_active_kind else passives
-	_debug_remove_ability(old_id)
-	# Rebuild the dict so the new ability keeps the old one's slot.
-	var rebuilt := {}
-	for id: String in owned:
-		rebuilt[new_id if id == old_id else id] = 1 if id == old_id else owned[id]
-	if is_active_kind:
-		skills = rebuilt
-	else:
-		passives = rebuilt
-		if new_id == "vitality":
-			player.max_hp += VITALITY_HP
-			player.heal(VITALITY_HP)
-	_refresh_powers()
-	announced.emit("PRUEBA: %s → %s NV. 1" % [AbilityCatalog.display_name(old_id), AbilityCatalog.display_name(new_id)], GOLD)
-	return true
-
-## Undoes what owning `id` set up: its evolution, its persistent nodes and,
-## for Vitalidad, the max HP it granted. Leaves the dict entry to the caller.
-func _debug_remove_ability(id: String) -> void:
-	skill_timers.erase(id)
-	evolved.erase(id)
-	if id == "vitality":
-		player.max_hp = maxi(1, player.max_hp - VITALITY_HP * passive_level(id))
-		player.hp = mini(player.hp, player.max_hp)
-	# queue_free is deferred: drop the references now so _refresh_powers
-	# builds fresh nodes this same frame.
-	match id:
-		"chain":
-			_storm_queue.clear()
-		"orbital":
-			if is_instance_valid(_orbital_wave):
-				_orbital_wave.queue_free()
-			_orbital_wave = null
-		"fire":
-			if is_instance_valid(_fire_aura):
-				_fire_aura.queue_free()
-			_fire_aura = null
-		"blizzard":
-			if is_instance_valid(_perpetual_winter):
-				_perpetual_winter.queue_free()
-			_perpetual_winter = null
-		"aegis":
-			aegis_charges = 0
-			if is_instance_valid(_aegis_bubble):
-				_aegis_bubble.queue_free()
-			_aegis_bubble = null
-		"familiar":
-			for familiar in _familiars:
-				if is_instance_valid(familiar):
-					familiar.queue_free()
-			_familiars.clear()
+var debug := RunDebug.new(self)
 
 # --- Hero basic attack --------------------------------------------------------
 
@@ -1939,11 +1669,7 @@ const PROJECTILE_SPEED := 520.0
 const PROJECTILE_BASE_LIFETIME := 1.0
 const BASIC_ATTACK_BASE_DAMAGE := 20
 
-## Effective reach of the hero's own weapon — same speed/lifetime math
-## _fire_weapon uses, exposed for the temporary debug range overlay.
-func player_attack_range() -> float:
-	return weapon_range(own_weapon_id())
-
+## Effective reach of a weapon: same speed/lifetime math as _fire_weapon.
 func weapon_range(id: String) -> float:
 	var hero_data := AbilityCatalog.weapon_hero(id)
 	var range_scale := hero_data.attack_range_scale if hero_data != null else 1.0
@@ -2853,78 +2579,13 @@ func _run_report() -> Dictionary:
 	}
 
 # --- Run snapshot (RUN-RESUME) ---------------------------------------------------
-#
-# What is saved: the hero, every field that decides the next pick or the
-# result (XP, build, timers, events, counters, loot), enemies (élites, mini-
-# boss and boss included), XP/gold orbs, pickups and lingering pools/zones.
-# What is not: shots and telegraphs already in the air (weapon/skill
-# projectiles, meteors, flasks, boss runes and zones), decor and effects.
-# Dropping them can only cost a few hits, never repeat a kill, a drop or an
-# event. Persistent ability nodes (orbit, aura, familiars…) are rebuilt
-# from the build by _refresh_powers().
+
+## Saves and rebuilds the run (what is stored and why: run_snapshot_io.gd).
+var _snapshot_io := RunSnapshotIO.new(self)
 
 ## Provider for GameState.save(): {} once the run ended or was handed back.
 func capture_snapshot() -> Dictionary:
-	if _run_reported or _suspended or not is_instance_valid(player) or player.hp <= 0:
-		return {}
-	if GameState.screen not in ["playing", "level_up", "paused"]:
-		return {}
-	var phase := "level_up" if GameState.screen == "level_up" and not current_level_up_options.is_empty() else "playing"
-	var saved_enemies: Array = []
-	for enemy in enemies:
-		if is_instance_valid(enemy) and not enemy.dead and not enemy.is_queued_for_deletion():
-			saved_enemies.append(enemy.to_snapshot())
-	# Orbs leave the list only once their value is credited (_on_orb_removed),
-	# so every orb still listed is one the profile has not been paid for.
-	var saved_orbs: Array = []
-	for orb in orbs:
-		if is_instance_valid(orb):
-			saved_orbs.append(orb.to_snapshot())
-	var saved_pickups: Array = []
-	for pickup in pickups:
-		if is_instance_valid(pickup) and not pickup.collected and not pickup.is_queued_for_deletion():
-			saved_pickups.append(pickup.to_snapshot())
-	var saved_zones: Array = []
-	for child in get_children():
-		if (child is EmberfallPoisonPool or child is EmberfallFrostZone) and not child.is_queued_for_deletion():
-			saved_zones.append(child.to_snapshot())
-	var context := {}
-	for key in GameState.current_stage_context:
-		var value = GameState.current_stage_context[key]
-		context[str(key)] = str(value) if value is StringName else value
-	return {
-		"version": GameState.RUN_SNAPSHOT_VERSION,
-		"saved_at": int(Time.get_unix_time_from_system()),
-		"phase": phase,
-		"context": context,
-		"hero": {"id": str(GameState.selected_character_id), "texture": GameState.selected_character_texture, "sprite_folder": GameState.selected_character_sprite_folder},
-		"report": _run_report(),
-		"loot": _loot.duplicate(true),
-		"world": {
-			"elapsed": elapsed, "xp": xp, "level": level, "kills": kills, "reward_kills": reward_kills(),
-			"spawn_clock": spawn_clock, "spawn_interval": spawn_interval, "next_elite": _next_elite_time,
-			"chests": _chests_opened, "evolutions": _evolutions_done, "kills_by_type": _kills_by_type.duplicate(),
-			"frozen": _frozen_count, "poison_kills": _poison_kills, "elite_kills": _elite_kills,
-			"damage_taken": _damage_taken, "clean_time": _clean_time, "revives_left": _revives_left,
-			"events_fired": Array(_events_fired), "skills": skills.duplicate(), "passives": passives.duplicate(),
-			"evolved": Array(evolved), "banished": Array(banished), "pending_levels": pending_levels,
-			"rerolls": rerolls, "banishes": banishes, "skill_timers": skill_timers.duplicate(),
-			"level_options": Array(current_level_up_options), "boss_spawned": boss_spawned,
-			"aegis_charges": aegis_charges, "aegis_clock": _aegis_clock,
-			"cataclysm_clock": _cataclysm_clock, "empower_clock": _empower_clock, "empowered": _empowered,
-			"damage_by_source": damage_by_source.duplicate(), "gold_collected": gold_this_run(),
-			"gold_fraction": _gold_fraction, "hero_shield": hero_shield,
-			"dungeon_gems": _dungeon_gems, "dungeon_gems_dropped": _dungeon_gems_dropped, "gem_drop_fraction": _gem_drop_fraction,
-			"weapon_attacks": _weapon_attack_counts.duplicate(), "autosave_clock": _autosave_clock,
-			"equip": _equip.duplicate(), "effects": _effects.keys(), "upgrades": _run_upgrades.duplicate(),
-			"bonuses": run_bonuses.duplicate(),
-		},
-		"player": player.to_snapshot(),
-		"enemies": saved_enemies,
-		"orbs": saved_orbs,
-		"pickups": saved_pickups,
-		"zones": saved_zones,
-	}
+	return _snapshot_io.capture()
 
 ## "Salir" from the pause menu: stores the run and stops capturing so the
 ## world can be freed. False when there was nothing left to keep.
@@ -2935,199 +2596,6 @@ func suspend() -> bool:
 	_suspended = true
 	GameState.clear_run_snapshot_provider(capture_snapshot)
 	return GameState.has_resumable_run()
-
-func _valid_skill_id(id: String) -> bool:
-	return AbilityCatalog.is_active(id) or (AbilityCatalog.is_weapon(id) and AbilityCatalog.weapon_hero(id) != null)
-
-func _valid_level_option(id: String) -> bool:
-	if AbilityCatalog.is_evolution(id):
-		return can_evolve(AbilityCatalog.evolution_source(id))
-	if AbilityCatalog.is_passive(id):
-		return passive_level(id) < AbilityCatalog.passive_max_level(id)
-	return _valid_skill_id(id) and skill_level(id) < MAX_ABILITY_LEVEL
-
-## Rebuilds the run from GameState.active_run: base fields first, then the
-## build's persistent nodes, then the entities, and only at the end the
-## screen (paused, or the same level-up choice) so nothing ticks halfway.
-func _restore(snapshot: Dictionary) -> void:
-	var w := RunSnapshot.dict(snapshot.get("world"))
-	player.apply_snapshot(RunSnapshot.dict(snapshot.get("player")))
-	elapsed = maxf(0.0, RunSnapshot.f(w.get("elapsed"), 0.0))
-	xp = maxi(0, RunSnapshot.i(w.get("xp"), 0))
-	level = maxi(1, RunSnapshot.i(w.get("level"), 1))
-	# Runs saved before XP became a percentage carry their own level length.
-	var old_xp := w.has("xp_needed")
-	if old_xp:
-		xp = int(XP_PER_LEVEL * float(xp) / maxi(1, RunSnapshot.i(w.get("xp_needed"), 1)))
-	xp = mini(xp, XP_PER_LEVEL - 1)
-	kills = maxi(0, RunSnapshot.i(w.get("kills"), 0))
-	_reward_kills = maxi(kills, RunSnapshot.i(w.get("reward_kills"), kills))
-	spawn_clock = maxf(0.0, RunSnapshot.f(w.get("spawn_clock"), 0.0))
-	spawn_interval = clampf(RunSnapshot.f(w.get("spawn_interval"), spawn_interval), 0.55, 2.2)
-	_next_elite_time = maxf(elapsed, RunSnapshot.f(w.get("next_elite"), elapsed + ELITE_INTERVAL_MIN))
-	_chests_opened = maxi(0, RunSnapshot.i(w.get("chests"), 0))
-	_evolutions_done = maxi(0, RunSnapshot.i(w.get("evolutions"), 0))
-	_kills_by_type = RunSnapshot.int_map(w.get("kills_by_type"))
-	_frozen_count = maxi(0, RunSnapshot.i(w.get("frozen"), 0))
-	_poison_kills = maxi(0, RunSnapshot.i(w.get("poison_kills"), 0))
-	_elite_kills = maxi(0, RunSnapshot.i(w.get("elite_kills"), 0))
-	_damage_taken = maxi(0, RunSnapshot.i(w.get("damage_taken"), 0))
-	_clean_time = clampf(RunSnapshot.f(w.get("clean_time"), 0.0), 0.0, elapsed)
-	_revives_left = maxi(0, RunSnapshot.i(w.get("revives_left"), 0))
-	_events_fired.clear()
-	for entry in RunSnapshot.list(w.get("events_fired")):
-		var index := RunSnapshot.i(entry, -1)
-		if index >= 0 and index < WAVE_EVENTS.size() and index not in _events_fired:
-			_events_fired.append(index)
-	_loot = []
-	for drop in RunSnapshot.list(snapshot.get("loot")):
-		if drop is Dictionary and not EquipmentCatalog.recipe(str(drop.get("id", ""))).is_empty():
-			_loot.append({"id": str(drop["id"]), "rarity": RunSnapshot.s(drop.get("rarity"), "common")})
-	run_bonuses = {}
-	var saved_bonuses := RunSnapshot.float_map(w.get("bonuses"))
-	for id: String in saved_bonuses:
-		if CHEST_BONUSES.has(id):
-			run_bonuses[id] = maxf(0.0, float(saved_bonuses[id]))
-	skills = {}
-	var saved_skills := RunSnapshot.int_map(w.get("skills"))
-	var initial_weapon := own_weapon_id()
-	if _valid_skill_id(initial_weapon):
-		skills[initial_weapon] = clampi(int(saved_skills.get(initial_weapon, 1)), 1, MAX_ABILITY_LEVEL)
-	for id: String in saved_skills:
-		if id != initial_weapon and _valid_skill_id(id) and skills.size() < AbilityCatalog.ACTIVE_SLOTS:
-			skills[id] = clampi(int(saved_skills[id]), 1, MAX_ABILITY_LEVEL)
-	passives = {}
-	var saved_passives := RunSnapshot.int_map(w.get("passives"))
-	for saved_id: String in saved_passives:
-		# Celeridad became part of Enfriamiento: an older run keeps its levels.
-		var id := "cooldown" if saved_id == "haste" else saved_id
-		if AbilityCatalog.is_passive(id) and (passives.has(id) or passives.size() < AbilityCatalog.PASSIVE_SLOTS):
-			passives[id] = clampi(passive_level(id) + int(saved_passives[saved_id]), 1, AbilityCatalog.passive_max_level(id))
-	evolved.clear()
-	for id in RunSnapshot.strings(w.get("evolved")):
-		if skills.has(id):
-			evolved.append(id)
-	banished.clear()
-	banished.append_array(RunSnapshot.strings(w.get("banished")))
-	pending_levels = maxi(0, RunSnapshot.i(w.get("pending_levels"), 0))
-	rerolls = maxi(0, RunSnapshot.i(w.get("rerolls"), 0))
-	banishes = maxi(0, RunSnapshot.i(w.get("banishes"), 0))
-	skill_timers = {}
-	var saved_timers := RunSnapshot.float_map(w.get("skill_timers"))
-	for id: String in saved_timers:
-		if skills.has(id):
-			skill_timers[id] = maxf(0.0, float(saved_timers[id]))
-	aegis_charges = clampi(RunSnapshot.i(w.get("aegis_charges"), 0), 0, BASTION_MAX_CHARGES)
-	_aegis_clock = maxf(0.0, RunSnapshot.f(w.get("aegis_clock"), 0.0))
-	_cataclysm_clock = maxf(0.0, RunSnapshot.f(w.get("cataclysm_clock"), 0.0))
-	_empower_clock = maxf(0.0, RunSnapshot.f(w.get("empower_clock"), 0.0))
-	_empowered = RunSnapshot.b(w.get("empowered"), false)
-	damage_by_source = RunSnapshot.int_map(w.get("damage_by_source"))
-	_weapon_attack_counts = RunSnapshot.int_map(w.get("weapon_attacks"))
-	_autosave_clock = clampf(RunSnapshot.f(w.get("autosave_clock"), 0.0), 0.0, RUN_AUTOSAVE_INTERVAL)
-	# The gold picked up so far is already in the profile; keep "+N ORO"
-	# right even if the player spent gold in the menu meanwhile.
-	_gold_at_start = GameState.gold - maxi(0, RunSnapshot.i(w.get("gold_collected"), 0))
-	_dungeon_gems = maxi(0, RunSnapshot.i(w.get("dungeon_gems"), 0))
-	_dungeon_gems_dropped = clampi(RunSnapshot.i(w.get("dungeon_gems_dropped"), 0), _dungeon_gems, maxi(_dungeon_gems, dungeon_gem_cap()))
-	_gem_drop_fraction = clampf(RunSnapshot.f(w.get("gem_drop_fraction"), 0.0), 0.0, 1.0)
-	_gold_fraction = clampf(RunSnapshot.f(w.get("gold_fraction"), 0.0), 0.0, 1.0)
-	hero_shield = clampi(RunSnapshot.i(w.get("hero_shield"), 0), 0, HERO_SHIELD_MAX)
-	_refresh_powers()
-	for entry in RunSnapshot.list(snapshot.get("enemies")):
-		if entry is Dictionary:
-			_restore_enemy(entry)
-	# A boss that was up but is missing from the save comes back instead of
-	# leaving a run that can never be won.
-	boss_spawned = is_instance_valid(boss)
-	if boss_spawned and _arena != null:
-		_arena.attach_boss(boss)
-	for entry in RunSnapshot.list(snapshot.get("orbs")):
-		if entry is Dictionary:
-			_restore_orb(entry, old_xp)
-	for entry in RunSnapshot.list(snapshot.get("pickups")):
-		if entry is Dictionary:
-			var kind := RunSnapshot.i(entry.get("kind"), -1)
-			if kind >= 0 and kind < EmberfallPickup.Kind.size():
-				spawn_pickup(RunSnapshot.v2(entry.get("pos"), player.position), kind)
-				pickups.back().apply_snapshot(entry)
-	for entry in RunSnapshot.list(snapshot.get("zones")):
-		if entry is Dictionary:
-			_restore_zone(entry)
-	_follow_floor(player.global_position)
-	var options: Array[String] = []
-	for id in RunSnapshot.strings(w.get("level_options")):
-		if _valid_level_option(id) and id not in banished and options.size() < 3:
-			options.append(id)
-	if str(snapshot.get("phase", "")) == "level_up" or pending_levels > 0:
-		pending_levels = maxi(1, pending_levels)
-		if options.is_empty():
-			_present_level_up()
-		else:
-			current_level_up_options = options
-			GameState.change_screen("level_up")
-	else:
-		# Back in the run, but paused: the player resumes with a tap once
-		# they have their bearings, same as after a focus loss.
-		GameState.change_screen("paused")
-
-func _restore_enemy(data: Dictionary) -> void:
-	var as_boss := RunSnapshot.b(data.get("boss"), false)
-	if as_boss and is_instance_valid(boss):
-		return # only one boss per run
-	var enemy: EmberfallEnemy
-	if as_boss:
-		var boss_node := EmberfallBoss.new()
-		boss_node.setup(player, 1.0, true)
-		boss_node.configure_variant(clampi(RunSnapshot.i(data.get("variant"), _boss_variant_for_chapter()), 0, EmberfallBoss.Variant.size() - 1))
-		_dress_boss(boss_node)
-		enemy = boss_node
-	else:
-		enemy = EmberfallEnemy.new()
-		enemy.setup(player, 1.0, false, clampi(RunSnapshot.i(data.get("arch"), 0), 0, EmberfallEnemy.Archetype.size() - 1))
-		# Stats come from the snapshot; make_elite() would scale them again.
-		enemy.elite_tier = clampi(RunSnapshot.i(data.get("elite"), 0), 0, 2)
-	enemy.position = RunSnapshot.v2(data.get("pos"), player.position + Vector2(540, 0))
-	enemy.apply_snapshot(data)
-	enemy.game_ref = self
-	if LIGHTING_ENABLED:
-		if as_boss:
-			enemy.add_child(make_light(220.0, Color(0.55, 0.95, 0.95), 0.7))
-		elif enemy.elite_tier > 0:
-			enemy.add_child(make_light(150.0, Color("e8b84a") if enemy.elite_tier == 1 else Color("b07cff"), 0.6))
-	enemy.tree_exiting.connect(_on_enemy_removed.bind(enemy))
-	add_child(enemy)
-	enemies.append(enemy)
-	if as_boss:
-		boss = enemy
-		GameState.set_boss_encounter(true)
-
-func _restore_orb(data: Dictionary, old_xp := false) -> void:
-	var amount := RunSnapshot.i(data.get("value"), 0)
-	if amount <= 0:
-		return
-	if old_xp and not RunSnapshot.b(data.get("gold"), false):
-		# Old gems stored XP points, 10 for a blue one.
-		var tier := clampi(RunSnapshot.i(data.get("tier"), 0), 0, 2)
-		amount = GEM_TIER_VALUE[tier] if tier > 0 else maxi(1, amount / 10)
-	var orb := EmberfallXPOrb.new()
-	orb.position = RunSnapshot.v2(data.get("pos"), player.position)
-	orb.setup(amount, RunSnapshot.b(data.get("gold"), false), RunSnapshot.i(data.get("tier"), 0), RunSnapshot.b(data.get("gems"), false))
-	orb.magnetized = RunSnapshot.b(data.get("mag"), false)
-	orb.tree_exiting.connect(_on_orb_removed.bind(orb))
-	add_child(orb)
-	orbs.append(orb)
-
-func _restore_zone(data: Dictionary) -> void:
-	var zone: Node2D
-	match str(data.get("kind", "")):
-		"pool": zone = preload("res://scripts/components/poison_pool.gd").new()
-		"frost": zone = preload("res://scripts/components/frost_zone.gd").new()
-		_: return
-	zone.position = RunSnapshot.v2(data.get("pos"), player.position)
-	zone.game_ref = self
-	zone.apply_snapshot(data)
-	add_child(zone)
 
 func _on_enemy_removed(enemy: EmberfallEnemy) -> void:
 	enemies.erase(enemy)

@@ -70,21 +70,21 @@ func _ready() -> void:
 		if GameState.is_weapon_unlocked(AbilityCatalog.weapon_id(StringName(hero_id))):
 			unlocked_weapons += 1
 	column.add_child(UiTheme.section_title("ARMAS", "%d/%d" % [unlocked_weapons, heroes.size()]))
-	var weapon_grid := _make_grid()
+	var weapon_grid := UiTheme.icon_grid(COLUMNS)
 	for hero_id in heroes:
 		weapon_grid.add_child(_weapon_tile(str(hero_id)))
 	column.add_child(weapon_grid)
 
 	var actives := AbilityCatalog.ACTIVES.keys()
 	column.add_child(UiTheme.section_title("ACTIVAS", "%d/%d" % [_count_seen(actives), actives.size()]))
-	var active_grid := _make_grid()
+	var active_grid := UiTheme.icon_grid(COLUMNS)
 	for id in actives:
 		active_grid.add_child(_ability_tile(str(id)))
 	column.add_child(active_grid)
 
 	var passives := AbilityCatalog.PASSIVES.keys()
 	column.add_child(UiTheme.section_title("PASIVAS", "%d/%d" % [_count_seen(passives), passives.size()]))
-	var passive_grid := _make_grid()
+	var passive_grid := UiTheme.icon_grid(COLUMNS)
 	for id in passives:
 		passive_grid.add_child(_ability_tile(str(id)))
 	column.add_child(passive_grid)
@@ -96,7 +96,7 @@ func _ready() -> void:
 		if int(GameState.bestiary.get(entry["key"], 0)) > 0:
 			seen_enemies += 1
 	column.add_child(UiTheme.section_title("BESTIARIO", "%d/%d" % [seen_enemies, BestiaryCatalog.ENTRIES.size()]))
-	var enemy_grid := _make_grid()
+	var enemy_grid := UiTheme.icon_grid(COLUMNS)
 	for entry in BestiaryCatalog.ENTRIES:
 		enemy_grid.add_child(_enemy_tile(entry))
 	column.add_child(enemy_grid)
@@ -110,14 +110,6 @@ func _count_seen(ids: Array) -> int:
 		if str(id) in GameState.discovered_abilities:
 			seen += 1
 	return seen
-
-func _make_grid() -> GridContainer:
-	var grid := GridContainer.new()
-	grid.columns = COLUMNS
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	return grid
 
 func _tile(border: Color, picture: Control, caption: String, caption_color: Color, on_press: Callable) -> Control:
 	var tile := Button.new()

@@ -139,7 +139,7 @@ func setup(owner: Node) -> void:
 			if action == "swap":
 				debug_button.pressed.connect(_open_swap_panel)
 			else:
-				debug_button.pressed.connect(func(): world.debug_action(action))
+				debug_button.pressed.connect(func(): world.debug.run(action))
 			debug_column.add_child(debug_button)
 
 	_announce_label = Label.new()
@@ -661,15 +661,15 @@ func _build_swap_content() -> void:
 	box.add_theme_constant_override("separation", 8)
 	_swap_panel.add_child(box)
 	box.add_child(_card_label("CAMBIAR", 20, UiTheme.PURPLE))
-	var actives: Array = world.debug_swappable(true)
-	var passives: Array = world.debug_swappable(false)
+	var actives: Array = world.debug.swappable(true)
+	var passives: Array = world.debug.swappable(false)
 	box.add_child(_card_label("1. Tocá la que sale" if not (actives + passives).is_empty() else "Todavía no tenés habilidades para cambiar", 12, UiTheme.ACCENT))
 	for group: Array in [actives, passives]:
 		if not group.is_empty():
 			box.add_child(_swap_grid(group, true))
 	if _swap_out != "":
 		box.add_child(_card_label("2. Tocá la que entra por %s" % AbilityCatalog.display_name(_swap_out), 12, UiTheme.ACCENT))
-		box.add_child(_swap_grid(world.debug_swap_candidates(_swap_out), false))
+		box.add_child(_swap_grid(world.debug.swap_candidates(_swap_out), false))
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(spacer)
@@ -717,7 +717,7 @@ func _on_swap_cell(id: String, is_owned: bool) -> void:
 	if is_owned:
 		_swap_out = id
 		_build_swap_content()
-	elif world.debug_swap(_swap_out, id):
+	elif world.debug.swap(_swap_out, id):
 		GameState.change_screen("playing")
 
 func show_pause_panel() -> void:
