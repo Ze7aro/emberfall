@@ -7,7 +7,8 @@ extends SceneTree
 ## Para repartirlas en varios procesos a la vez: `-- --part=1/4` … `4/4`.
 ##
 ## Sale con código 0 si pasan todas. No altera el progreso: lo primero que hace
-## es apagar la escritura a disco de GameState (persistence_enabled).
+## es apagar la escritura a disco de GameState (persistence_enabled) y vaciar el
+## perfil en memoria.
 
 var _state: Node
 var _passed := 0
@@ -20,9 +21,10 @@ func _initialize() -> void:
 func _run() -> void:
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
+	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
 	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "ofertas_gratis_diarias", "toque_en_casillero", "cantidad_visible", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "guardado_fallido", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras"]
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras"]
 	var part := _part()
 	for index in tests.size():
 		if index % part.y != part.x:
@@ -1800,6 +1802,36 @@ func _test_guardado_fallido() -> void:
 	_expect(not _state._save_dirty and int(_state._read_save().get("gold", -1)) == 20, "se reintenta solo")
 	_restore_real_save()
 	_state.gold = gold
+
+## Un guardado editado a mano cuenta como dañado: se usa el respaldo.
+func _test_guardado_firmado() -> void:
+	_reset_run_state()
+	var gems: int = _state.gems
+	_use_test_save()
+	_state._require_signature = true
+	_state.gems = 10
+	_state.save()
+	_state.gems = 20
+	_state.save()
+	var good := FileAccess.get_file_as_string(TEST_SAVE[0])
+	_expect(int(_state._read_save().get("gems", -1)) == 20 and not _state._read_save().has("sig"), "un guardado propio se lee")
+	_expect(good.contains('"gems":20'), "las gemas están en el archivo")
+	_write_text(TEST_SAVE[0], good.replace('"gems":20', '"gems":99999'))
+	_expect(int(_state._read_save().get("gems", -1)) == 10, "con las gemas cambiadas se usa el respaldo")
+	_state.gems = 30
+	_expect(_state.save() and int(_state._read_save_file(TEST_SAVE[1]).get("gems", -1)) == 10, "y el editado no reemplaza al respaldo")
+	_expect(int(_state._read_save().get("gems", -1)) == 30, "después se guarda normal")
+	var parsed: Dictionary = JSON.parse_string(good)
+	parsed.erase("sig")
+	for text in [JSON.stringify(parsed), '{"sig":"%s",%s' % ["0".repeat(64), good.substr(75)], '{"sig":"', '{"sig":"x"}']:
+		_write_text(TEST_SAVE[0], text)
+		_expect(_state._read_save_file(TEST_SAVE[0]).is_empty(), "sin firma o con otra no se acepta")
+	_state._require_signature = false
+	_write_text(TEST_SAVE[0], JSON.stringify(parsed))
+	_expect(int(_state._read_save().get("gems", -1)) == 20, "en depuración sí, para probar y no perder los anteriores")
+	_state._require_signature = not OS.is_debug_build()
+	_restore_real_save()
+	_state.gems = gems
 
 func _write_text(path: String, text: String) -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)

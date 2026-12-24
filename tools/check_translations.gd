@@ -38,6 +38,7 @@ func _run() -> void:
 	_characters = load("res://scripts/data/character_catalog.gd")
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
+	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
 	for hero in _characters.load_all():
 		_hero_names.append(str(hero.display_name).to_upper())
 	var main: Node = load("res://scenes/MainLayout.tscn").instantiate()

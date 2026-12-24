@@ -1958,7 +1958,7 @@ func _store_payload(payload: Dictionary) -> bool:
 		for key in data:
 			if not payload.has(key):
 				_stored_extra[key] = data[key]
-	var text := JSON.stringify(_stored_extra.merged(payload, true))
+	var text := _signed(JSON.stringify(_stored_extra.merged(payload, true)))
 	var ok := _write_save(text, main_ok)
 	_stored_md5 = text.md5_text() if ok else ""
 	return ok
@@ -2097,7 +2097,7 @@ func adopt_cloud_profile(profile: Dictionary, state: Dictionary) -> bool:
 	var before := save_payload().duplicate(true)
 	if persistence_enabled:
 		var file := FileAccess.open(_save_path.get_basename() + ".antes_de_nube.json", FileAccess.WRITE)
-		if file == null or not file.store_string(JSON.stringify(before)):
+		if file == null or not file.store_string(_signed(JSON.stringify(before))):
 			return false
 		file.close()
 	var data := profile.duplicate(true)
@@ -2366,8 +2366,41 @@ func _read_save_file(path: String) -> Dictionary:
 	if file == null:
 		push_error("Emberfall: no se pudo abrir %s (error %d)" % [path, FileAccess.get_open_error()])
 		return {}
-	var parsed = JSON.parse_string(file.get_as_text())
-	return parsed if parsed is Dictionary else {}
+	var text := file.get_as_text()
+	var parsed = JSON.parse_string(text)
+	if not parsed is Dictionary:
+		return {}
+	if not _signature_ok(text):
+		push_warning("Emberfall: %s no tiene una firma válida" % path)
+		if _require_signature:
+			return {}
+	parsed.erase("sig")
+	return parsed
+
+## The save starts with {"sig":"<64 hex>", an HMAC of everything after it: an
+## edited file counts as damaged and the backup is used instead. It only makes
+## cheating harder: the key travels inside the game.
+const SIGNATURE_KEY := "emberfall/guardado/1/%s"
+const SIGNATURE_START := "{\"sig\":\""
+const SIGNATURE_SIZE := 64
+## Debug builds accept unsigned or edited saves, to test with them and to keep
+## the ones from before the signature.
+var _require_signature := not OS.is_debug_build()
+
+func _signature_of(body: String) -> String:
+	var key := (SIGNATURE_KEY % "ceniza-y-brasa").sha256_buffer()
+	return Crypto.new().hmac_digest(HashingContext.HASH_SHA256, key, body.to_utf8_buffer()).hex_encode()
+
+## `text` is a JSON object with at least one key.
+func _signed(text: String) -> String:
+	var body := text.substr(1)
+	return SIGNATURE_START + _signature_of(body) + "\"," + body
+
+func _signature_ok(text: String) -> bool:
+	if not text.begins_with(SIGNATURE_START):
+		return false
+	var body_at := SIGNATURE_START.length() + SIGNATURE_SIZE + 2
+	return text.substr(SIGNATURE_START.length(), SIGNATURE_SIZE) == _signature_of(text.substr(body_at))
 
 ## Write-temp-verify-replace: never touches the main save or its backup
 ## until the new data is confirmed to round-trip through the JSON parser,

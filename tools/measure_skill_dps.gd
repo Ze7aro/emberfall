@@ -58,6 +58,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
+	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
 	_state.reduce_motion = true # sin hit-stop: no toca Engine.time_scale
 	root.size = Vector2i(390, 844) # pantalla de referencia del juego (headless arranca cuadrado)
 	print("Medición de habilidades: %d s simulados por corrida, viewport %s" % [int(_seconds), str(root.get_visible_rect().size)])
