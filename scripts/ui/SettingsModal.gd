@@ -5,6 +5,8 @@ const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 signal closed
 ## Opens the "Créditos y licencias" modal (MainLayout closes this one first).
 signal credits_requested
+## Opens the choice between this phone's progress and the cloud's.
+signal cloud_choice_requested
 
 const WIDTH := 340.0
 ## TODO antes de publicar: poner la URL pública de la política de privacidad.
@@ -62,6 +64,10 @@ func _build() -> void:
 	body.add_child(_joystick_row())
 	body.add_child(_language_row())
 
+	if CloudSave.is_available():
+		body.add_child(UiTheme.section_title("PARTIDA EN LA NUBE", "", UiTheme.GOLD))
+		body.add_child(_cloud_row())
+
 	body.add_child(UiTheme.section_title("INFORMACIÓN", "", UiTheme.GOLD))
 	var credits := Button.new()
 	credits.text = "CRÉDITOS Y LICENCIAS"
@@ -94,6 +100,59 @@ func _build() -> void:
 	version.add_theme_color_override("font_color", Color(UiTheme.TEXT_MUTED, 0.6))
 	version.visible = version.text.strip_edges() != "Emberfall"
 	body.add_child(version)
+
+var _cloud_label: Label
+var _cloud_button: Button
+
+## State of the cloud copy, and the one thing to do about it.
+func _cloud_row() -> Control:
+	var panel := PanelContainer.new()
+	panel.name = "Cloud"
+	panel.add_theme_stylebox_override("panel", _row_style())
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+	_cloud_label = Label.new()
+	_cloud_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cloud_label.custom_minimum_size = Vector2(240, 0)
+	_cloud_label.add_theme_font_size_override("font_size", 14)
+	_cloud_label.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
+	box.add_child(_cloud_label)
+	_cloud_button = Button.new()
+	_cloud_button.custom_minimum_size = Vector2(0, 44)
+	UiTheme.apply_secondary(_cloud_button)
+	_cloud_button.pressed.connect(_on_cloud_pressed)
+	box.add_child(_cloud_button)
+	CloudSave.status_changed.connect(_refresh_cloud)
+	_refresh_cloud()
+	return panel
+
+func _refresh_cloud() -> void:
+	var copied := CloudSave.last_copy_at()
+	var text := "Última copia: %s" % CloudSave.local_date(copied) if copied > 0.0 else "Tu progreso se copia solo al volver al menú."
+	var action := "SINCRONIZAR AHORA"
+	match CloudSave.status:
+		CloudSave.Status.SIGNED_OUT:
+			text = "Conecta tu cuenta para no perder el progreso si cambias de teléfono."
+			action = "CONECTAR CON GOOGLE PLAY"
+		CloudSave.Status.SYNCING:
+			text = "Sincronizando..."
+		CloudSave.Status.CHOICE:
+			text = "Hay otra partida en la nube: elige cuál usar."
+			action = "ELEGIR PARTIDA"
+		CloudSave.Status.ERROR:
+			text = "No se pudo sincronizar. Se reintentará solo."
+		CloudSave.Status.OUTDATED:
+			text = "La copia es de una versión más nueva: actualiza el juego."
+	_cloud_label.text = text
+	_cloud_button.text = action
+	_cloud_button.disabled = CloudSave.status == CloudSave.Status.SYNCING
+
+func _on_cloud_pressed() -> void:
+	match CloudSave.status:
+		CloudSave.Status.SIGNED_OUT: CloudSave.sign_in()
+		CloudSave.Status.CHOICE: cloud_choice_requested.emit()
+		_: CloudSave.sync()
 
 ## Card row: title + hint on the left, pill switch on the right. The whole
 ## row is the CheckButton, so any tap on it toggles.

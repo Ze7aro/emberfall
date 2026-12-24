@@ -250,4 +250,4 @@ La versión 1.0 se publica únicamente cuando todas estas condiciones tienen evi
 
 Las primeras 72 horas se revisan incidencias y señales de estabilidad a diario, con un responsable asignado. Ante corrupción o cierre sistemático se limita nueva distribución donde la tienda lo permita y se prepara un hotfix; no se asume que se puede instalar una versión anterior encima de una nueva. Toda corrección conserva compatibilidad de guardados.
 
-La versión 1.1 puede recuperar los héroes y mazmorras diferidos según uso y demanda. Multijugador, PvP, clanes, temporadas, cuentas propias, sincronización en nube e iOS quedan fuera de esta 1.0. La expansión empieza después de demostrar estabilidad y una razón observable para volver a jugar.
+La versión 1.1 puede recuperar los héroes y mazmorras diferidos según uso y demanda. Multijugador, PvP, clanes, temporadas, cuentas propias e iOS quedan fuera de esta 1.0. El guardado en la nube con Google Play Games se adelantó por pedido del usuario el 2026-12-24 (`odd/tasks/guardado-en-la-nube.md`). La expansión empieza después de demostrar estabilidad y una razón observable para volver a jugar.

@@ -9,6 +9,9 @@ const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 
 signal finished
 
+## What was loaded. Whoever needs it to stay in memory keeps this array.
+var resources: Array[Resource] = []
+
 var _paths: Array[String] = []
 var _bar: ProgressBar
 var _percent: Label
@@ -49,6 +52,9 @@ func _poll() -> void:
 	_percent.text = "%d%%" % int(round(value * 100.0))
 	if all_loaded:
 		_done = true
+		for path in _paths:
+			if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+				resources.append(ResourceLoader.load_threaded_get(path))
 		finished.emit()
 	else:
 		visible = true

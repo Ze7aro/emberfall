@@ -35,6 +35,8 @@ MusicDirector="*res://scripts/systems/music_director.gd"
 SfxPlayer="*res://scripts/systems/sfx_player.gd"
 Monetization="*res://scripts/systems/monetization.gd"
 Localization="*res://scripts/systems/localization.gd"
+CloudSave="*res://scripts/systems/cloud_save.gd"
+GodotPlayGameServices="*res://addons/GodotPlayGameServices/scripts/autoloads/godot_play_game_services.gd"
 
 [display]
 
@@ -48,7 +50,7 @@ window/handheld/orientation=1
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/admob/plugin.cfg")
+enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/admob/plugin.cfg", "res://addons/GodotPlayGameServices/plugin.cfg")
 
 [gui]
 

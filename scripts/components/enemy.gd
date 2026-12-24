@@ -484,6 +484,34 @@ static func walk_art(folder: String, chapter: int) -> Dictionary:
 	_art_cache[key] = art
 	return art
 
+## Every art folder of a chapter, as walk_art() and the mini-boss use them.
+const ART_FOLDERS: Array[String] = ["chaser", "fast", "tank", "shooter", "charger", "elite"]
+
+## Files a run in `chapter` will draw its enemies with, for the loading screen.
+static func chapter_art_paths(chapter: int) -> Array[String]:
+	var bases: Array[String] = [MINIBOSS_WALKS[clampi(chapter, 1, MINIBOSS_WALKS.size()) - 1]]
+	for folder in ART_FOLDERS:
+		var roster := ChapterCatalog.roster_folder(chapter, folder)
+		if roster != "" and ResourceLoader.exists(roster + "side_right/walk_00.png"):
+			bases.append(roster + "side_right/")
+			bases.append(roster + "front/")
+			continue
+		for cap in [chapter, 1, 2, 3]:
+			var base := "%s%s/cap%d/" % [ENEMY_ART_DIR, folder, cap]
+			if ResourceLoader.exists(base + "walk_00.png"):
+				bases.append(base)
+				break
+	var paths: Array[String] = []
+	for base in bases:
+		for i in 3:
+			var path := base + "walk_%02d.png" % i
+			if path not in paths and ResourceLoader.exists(path):
+				paths.append(path)
+	return paths
+
+static func has_walk_art(folder: String, chapter: int) -> bool:
+	return _art_cache.has("%s/%d" % [folder, chapter])
+
 static func _biggest_side(frames: Array) -> float:
 	var biggest := 1.0
 	for f: Texture2D in frames:

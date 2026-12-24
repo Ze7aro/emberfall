@@ -53,6 +53,22 @@ func _run() -> void:
 		_collect(main, "modal " + str(modal))
 		main.close_active_modal()
 		await _frames(2)
+	var cloud: Node = root.get_node("CloudSave")
+	for status in cloud.Status.values():
+		cloud.status = status
+		if not cloud.is_available():
+			continue
+		main.open_modal(&"settings")
+		await _frames(4)
+		_collect(main, "nube, estado %d" % status)
+		main.close_active_modal()
+		await _frames(2)
+	cloud._choice = {"saved_at": 1.0, "summary": {"level": 5, "stage": 4, "gold": 10, "gems": 2}}
+	main.open_modal(&"cloud_choice")
+	await _frames(4)
+	_collect(main, "nube, elegir")
+	main.close_active_modal()
+	await _frames(2)
 	# Ventanas que solo aparecen al tocar algo.
 	main.navigate_to(&"home")
 	for owned in [0, 2]:

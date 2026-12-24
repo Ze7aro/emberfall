@@ -42,6 +42,23 @@ func _load(rel_path: String) -> AudioStream:
 		_stream_cache[rel_path] = load("%s/%s" % [SFX_DIR, rel_path])
 	return _stream_cache[rel_path]
 
+## Folders with the sounds a run can play.
+const RUN_FOLDERS: Array[String] = ["abilities", "boss", "combat", "economy", "progression", "status"]
+
+## Their paths, for the loading screen.
+func run_paths() -> Array[String]:
+	var paths: Array[String] = []
+	for folder in RUN_FOLDERS:
+		for file in ResourceLoader.list_directory("%s/%s" % [SFX_DIR, folder]):
+			if file.get_extension().to_lower() in ["wav", "ogg"]:
+				paths.append("%s/%s/%s" % [SFX_DIR, folder, file])
+	return paths
+
+## Keeps those sounds ready, so the first play of each doesn't read the disk.
+func warm_run_sounds() -> void:
+	for path in run_paths():
+		_load(path.trim_prefix(SFX_DIR + "/"))
+
 ## `pitch_variation` follows the pack's own guidance: vary common impacts,
 ## but not one-off cues like fanfares or UI taps (pass false for those).
 func play(rel_path: String, pitch_variation: bool = true, bus: String = "SFX") -> void:

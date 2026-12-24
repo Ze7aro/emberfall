@@ -15,6 +15,7 @@ const THIRD_PARTY_LINES := [
 	"Alegreya Sans (The Alegreya Sans Project Authors) — SIL Open Font License 1.1",
 	"Godot Google Play Billing — licencia MIT",
 	"Godot AdMob Plugin (Poing Studios) — licencia MIT",
+	"Godot Play Game Services (Jacob Ibáñez) — licencia MIT",
 	"Google Mobile Ads SDK y Google Play Billing Library — © Google",
 ]
 

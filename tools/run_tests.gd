@@ -22,7 +22,7 @@ func _run() -> void:
 	_state.persistence_enabled = false
 	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros"]
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "guardado_fallido", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras"]
 	var part := _part()
 	for index in tests.size():
 		if index % part.y != part.x:
@@ -478,6 +478,32 @@ func _test_jefes_mas_duros() -> void:
 	for area in ["SLAM_RADIUS", "SWEEP_RADIUS"]:
 		_expect(float(boss[area]) < walked, "se puede salir a pie de %s" % area)
 	_expect(sin(float(boss["CONE_HALF_ANGLE"])) * float(boss["CONE_RADIUS"]) < walked, "se puede salir a pie del cono")
+
+## Vida, velocidad y ritmo propios de cada jefe, una sola vez, con el arte del
+## capítulo o con el de una mazmorra.
+func _test_jefes_con_sus_ajustes() -> void:
+	_reset_run_state()
+	var boss_script: GDScript = load("res://scripts/components/boss_enemy.gd")
+	var expected := { # capítulo: [vida, velocidad, ritmo]
+		1: [900, 1.0, 1.0], 2: [1125, 0.85, 1.1], 3: [990, 1.1, 0.8], 4: [1125, 0.85, 1.1], 5: [990, 1.1, 0.8],
+		101: [900, 1.0, 1.0], 102: [1125, 0.85, 1.1],
+	}
+	var hero := Node2D.new()
+	for chapter in expected:
+		_state.current_stage_context = {"chapter": chapter}
+		var world: Node = load("res://scripts/game_world.gd").new()
+		var boss: Node = boss_script.new()
+		boss.setup(hero, 1.0, true)
+		boss.configure_variant(world._boss_variant_for_chapter())
+		world._dress_boss(boss)
+		var want: Array = expected[chapter]
+		_expect(boss.hp == want[0] and boss.max_hp == want[0], "capítulo %d: vida %d" % [chapter, boss.max_hp])
+		_expect(is_equal_approx(boss.move_speed, 52.0 * want[1]) and is_equal_approx(boss.pattern_cooldown, boss.PATTERN_COOLDOWN * want[2]), "capítulo %d: velocidad y ritmo" % chapter)
+		boss.free()
+		world.free()
+	hero.free()
+	_state.current_stage_context = {}
+	_reset_run_state()
 
 ## Runs the arena (and its rifts) for `seconds` without waiting for frames.
 func _step_arena(arena: Node, seconds: float) -> void:
@@ -1649,6 +1675,462 @@ func _test_autoguardado() -> void:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
 	_reset_run_state()
+
+const TEST_SAVE := ["user://prueba_guardado.json", "user://prueba_guardado.bak.json", "user://prueba_guardado.tmp.json"]
+
+## Escritura real, pero en archivos propios: nunca toca la partida del jugador.
+func _use_test_save() -> void:
+	_state._wait_for_background_save()
+	_remove_test_save()
+	_state._save_path = TEST_SAVE[0]
+	_state._backup_path = TEST_SAVE[1]
+	_state._temp_path = TEST_SAVE[2]
+	_state.persistence_enabled = true
+
+func _restore_real_save() -> void:
+	_state._wait_for_background_save()
+	_state.persistence_enabled = false
+	_state._save_path = _state.SAVE_PATH
+	_state._backup_path = _state.BACKUP_PATH
+	_state._temp_path = _state.TEMP_PATH
+	_state._save_dirty = false
+	_state._background_save_queued = false
+	_remove_test_save()
+
+func _remove_test_save() -> void:
+	for path in TEST_SAVE:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+
+## Una carpeta que no existe: escribir ahí falla, como un disco lleno.
+const BAD_TEMP := "user://carpeta_inexistente/x.json"
+
+func _test_guardado_fallido() -> void:
+	_reset_run_state()
+	var gold: int = _state.gold
+	_use_test_save()
+	_state.gold = 10
+	_expect(_state.save(), "save() avisa que guardó")
+	_state._temp_path = BAD_TEMP
+	_state.gold = 20
+	_expect(not _state.save() and _state._save_dirty, "save() avisa que falló y queda pendiente")
+	_expect(int(_state._read_save().get("gold", -1)) == 10, "el guardado anterior sigue intacto")
+	_state.save_in_background()
+	_state._wait_for_background_save()
+	_expect(_state._save_dirty, "un guardado en segundo plano que falla también queda pendiente")
+	_state._temp_path = TEST_SAVE[2]
+	_state._last_dirty_save_at = 0.0
+	_state._on_energy_tick()
+	_state._wait_for_background_save()
+	_expect(not _state._save_dirty and int(_state._read_save().get("gold", -1)) == 20, "se reintenta solo")
+	_restore_real_save()
+	_state.gold = gold
+
+func _write_text(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+## Guardar ya no relee el archivo cada vez: aun así conserva los datos que no
+## conoce, nota si el archivo cambió por fuera y no respalda uno dañado.
+func _test_guardado_sin_perder_datos() -> void:
+	_reset_run_state()
+	var gold: int = _state.gold
+	_use_test_save()
+	_write_text(TEST_SAVE[0], JSON.stringify({"gold": 1, "dato_futuro": "a"}))
+	_state.gold = 2
+	_state.save()
+	_expect(str(_state._read_save_file(TEST_SAVE[1]).get("dato_futuro")) == "a", "el guardado anterior pasa a ser el respaldo")
+	_state.gold = 3
+	_state.save()
+	var stored: Dictionary = _state._read_save_file(TEST_SAVE[0])
+	_expect(int(stored.get("gold", -1)) == 3 and str(stored.get("dato_futuro")) == "a", "conserva los datos que no conoce")
+	_expect(int(_state._read_save_file(TEST_SAVE[1]).get("gold", -1)) == 2, "el respaldo es el guardado anterior")
+	stored["dato_futuro"] = "b"
+	_write_text(TEST_SAVE[0], JSON.stringify(stored))
+	_state.save()
+	_expect(str(_state._read_save_file(TEST_SAVE[0]).get("dato_futuro")) == "b", "nota que el archivo cambió por fuera")
+	_write_text(TEST_SAVE[0], "{dañado")
+	_state.gold = 4
+	_expect(_state.save(), "guarda aunque el principal esté dañado")
+	_expect(int(_state._read_save_file(TEST_SAVE[0]).get("gold", -1)) == 4, "y lo reemplaza por uno sano")
+	_expect(int(_state._read_save_file(TEST_SAVE[1]).get("gold", -1)) == 3, "el dañado no pisa el respaldo")
+	# La app se cierra entre los dos cambios de nombre: queda solo el respaldo.
+	DirAccess.remove_absolute(TEST_SAVE[0])
+	_expect(int(_state._read_save().get("gold", -1)) == 3, "sin principal se carga el respaldo")
+	_restore_real_save()
+	_state.gold = gold
+
+## Oro, subida de nivel, pausa y jefe guardan en otro hilo, y ninguno espera
+## al que todavía está escribiendo.
+func _test_guardado_en_combate() -> void:
+	_reset_run_state()
+	var gold: int = _state.gold
+	_use_test_save()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	_state.screen = "playing"
+	_state.gold = 500
+	_state.add_gold(1)
+	_state._last_dirty_save_at = 0.0
+	_state._on_energy_tick()
+	_expect(_state._background_save != -1, "el oro recogido se guarda en segundo plano")
+	_state._wait_for_background_save()
+	_expect(int(_state._read_save().get("gold", -1)) == 501, "y llega al disco")
+	_state.change_screen("paused")
+	_expect(_state._background_save != -1, "la pausa guarda en segundo plano")
+	_state._wait_for_background_save()
+	_expect(_state.is_valid_run_snapshot(_state._read_save().get("active_run")), "con la partida incluida")
+	_state.change_screen("playing")
+	world._create_boss(Vector2(200, 0))
+	_expect(_state._background_save != -1, "el jefe aparece sin frenar el juego")
+	_state._wait_for_background_save()
+	# Uno todavía escribiendo (tarea lenta a propósito) y otro pedido.
+	_state._background_save = WorkerThreadPool.add_task(func(): OS.delay_msec(400))
+	_state.gold = 777
+	var start := Time.get_ticks_msec()
+	_state.save_in_background()
+	_expect(Time.get_ticks_msec() - start < 200 and _state._background_save_queued, "pedir otro no espera al anterior")
+	_state._wait_for_background_save()
+	_state._last_dirty_save_at = Time.get_unix_time_from_system()
+	_state._on_energy_tick()
+	_state._wait_for_background_save()
+	_expect(int(_state._read_save().get("gold", -1)) == 777 and not _state._background_save_queued, "el pedido en espera se escribe en el segundo siguiente")
+	_drop_world(world)
+	_restore_real_save()
+	_state.gold = gold
+	_reset_run_state()
+
+## Tienda de mentira con lo que Monetization usa del plugin.
+class FakeBilling extends RefCounted:
+	var ready := true
+	var consumed: Array[String] = []
+	var queries := 0
+	var connections := 0
+	var purchase_code := 0
+	func is_ready() -> bool: return ready
+	func start_connection() -> void: connections += 1
+	func query_purchases(_type) -> void: queries += 1
+	func purchase(_id: String) -> Dictionary: return {"response_code": purchase_code}
+	func consume_purchase(token: String) -> void: consumed.append(token)
+
+func _paid(offer_id: String, token: String) -> Dictionary:
+	return {"response_code": 0, "purchases": [{"purchase_state": 1, "purchase_token": token, "product_ids": [offer_id]}]}
+
+func _fake_store() -> FakeBilling:
+	var store := root.get_node("Monetization")
+	var fake := FakeBilling.new()
+	store._billing = fake
+	store.billing_backend = store.Backend.PLAY
+	store._recheck_scheduled = true # sin temporizadores reales
+	return fake
+
+func _drop_fake_store() -> void:
+	var store := root.get_node("Monetization")
+	store._billing = null
+	store.billing_backend = store.Backend.SIMULATED
+	store._recheck_scheduled = false
+	store._consuming.clear()
+	store._buying = ""
+
+## Lo pagado no se consume en la tienda hasta que la entrega está en el disco.
+func _test_compra_solo_con_guardado() -> void:
+	_reset_run_state()
+	var store := root.get_node("Monetization")
+	var gems: int = _state.gems
+	var offer: Dictionary = _state.GEM_OFFERS[0]
+	var id := str(offer.id)
+	var results: Array = []
+	var listen := func(_id: String, ok: bool, _message: String): results.append(ok)
+	store.purchase_finished.connect(listen)
+	_use_test_save()
+	var fake := _fake_store()
+	_state._temp_path = BAD_TEMP
+	store.buy(id)
+	store._on_purchases(_paid(id, "tok-falla"))
+	_expect(fake.consumed.is_empty(), "si no se pudo guardar, no se consume")
+	_expect(results == [false] and not store.is_busy(), "avisa y la tienda no queda bloqueada")
+	_expect(_state.gems == gems + int(offer.amount), "las gemas ya están en la partida")
+	store._on_purchases_queried(_paid(id, "tok-falla"))
+	_expect(fake.consumed.is_empty(), "mientras siga fallando, no se consume")
+	_state._temp_path = TEST_SAVE[2]
+	store._on_purchases_queried(_paid(id, "tok-falla"))
+	_expect(fake.consumed == ["tok-falla"], "cuando se puede guardar, se consume")
+	_expect(_state.gems == gems + int(offer.amount), "sin entregarla dos veces")
+	_expect("tok-falla" in _state._read_save().get("processed_purchases", []), "y queda registrada en el disco")
+	store._on_purchases(_paid("producto_inexistente", "tok-raro"))
+	_expect(fake.consumed == ["tok-falla"], "un producto desconocido no se consume")
+	_restore_real_save()
+	_drop_fake_store()
+	store.purchase_finished.disconnect(listen)
+	_state.processed_purchases.erase("tok-falla")
+	_state.gems = gems
+
+func _test_compras_trabadas() -> void:
+	_reset_run_state()
+	var store := root.get_node("Monetization")
+	var gems: int = _state.gems
+	var id := str(_state.GEM_OFFERS[0].id)
+	var results: Array = []
+	var listen := func(_id: String, ok: bool, _message: String): results.append(ok)
+	store.purchase_finished.connect(listen)
+	var fake := _fake_store()
+	store.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_expect(fake.queries == 1, "al volver a la app se revisan las compras")
+	fake.ready = false
+	store.recheck_purchases()
+	_expect(fake.connections == 1 and fake.queries == 1, "sin conexión, primero reconecta")
+	fake.ready = true
+	fake.purchase_code = 7
+	store.buy(id)
+	_expect(fake.queries == 2 and results == [false] and not store.is_busy(), "«ya lo tienes» al abrir la compra la busca para entregarla")
+	fake.purchase_code = 0
+	store.buy(id)
+	store._on_purchases({"response_code": 7})
+	_expect(fake.queries == 3 and not store.is_busy(), "«ya lo tienes» al terminar también")
+	store.buy(id)
+	store._on_purchases_queried({"response_code": 12})
+	_expect(store.is_busy(), "una consulta fallida no corta la compra abierta")
+	store._on_purchases(_paid(id, "tok-1"))
+	store._on_purchases_queried(_paid(id, "tok-1"))
+	_expect(fake.consumed == ["tok-1"], "la misma compra no se consume dos veces a la vez")
+	store._on_consumed({"response_code": 12, "token": "tok-1"})
+	_expect(results.back() == true and not store.is_busy(), "si falla el consumo, la compra ya entregada cuenta como hecha")
+	store._on_purchases_queried(_paid(id, "tok-1"))
+	_expect(fake.consumed == ["tok-1", "tok-1"], "y el consumo se reintenta")
+	store._on_billing_disconnected()
+	store._on_purchases_queried(_paid(id, "tok-1"))
+	_expect(fake.consumed.size() == 3, "también si se cortó la conexión en el medio")
+	_expect(_state.gems == gems + int(_state.GEM_OFFERS[0].amount), "todo eso entrega una sola vez")
+	_drop_fake_store()
+	store.purchase_finished.disconnect(listen)
+	_state.processed_purchases.erase("tok-1")
+	_state.gems = gems
+
+## La pantalla de carga pide todo lo que los enemigos y el jefe van a dibujar.
+func _test_precarga_del_capitulo() -> void:
+	_reset_run_state()
+	var enemy_script: Script = load("res://scripts/components/enemy.gd")
+	var boss_script: Script = load("res://scripts/components/boss_enemy.gd")
+	for chapter in [1, 2, 3, 4, 5, 101, 102]:
+		var paths: Array = enemy_script.chapter_art_paths(chapter)
+		var missing: Array[String] = []
+		for folder in enemy_script.ART_FOLDERS:
+			var art: Dictionary = enemy_script.walk_art(folder, chapter)
+			for frame: Texture2D in art["side"] + art["front"]:
+				if frame.resource_path not in paths:
+					missing.append(frame.resource_path)
+		_expect(missing.is_empty(), "capítulo %d: enemigos precargados (faltan %s)" % [chapter, missing])
+		_state.current_stage_context = {"chapter": chapter}
+		var world: Node = load("res://scripts/game_world.gd").new()
+		var boss: Node = boss_script.new()
+		boss.configure_variant(world._boss_variant_for_chapter())
+		world._dress_boss(boss)
+		var boss_paths: Array = boss_script.chapter_art_paths(chapter)
+		missing.clear()
+		for frame: Texture2D in boss._poses + boss._walk["side"] + boss._walk["front"]:
+			if frame.resource_path not in boss_paths:
+				missing.append(frame.resource_path)
+		_expect(missing.is_empty(), "capítulo %d: jefe precargado (faltan %s)" % [chapter, missing])
+		boss.free()
+		world.free()
+	var sounds: Array = root.get_node("SfxPlayer").run_paths()
+	_expect("res://assets/audio/sfx/boss/boss_spawn.wav" in sounds and "res://assets/audio/sfx/combat/enemy_death.wav" in sounds, "los sonidos de la partida se precargan")
+	_state.current_stage_context = {}
+	_reset_run_state()
+
+# --- Guardado en la nube ---------------------------------------------------------
+
+func _cloud_script() -> GDScript:
+	return load("res://scripts/systems/cloud_save.gd")
+
+## Un teléfono de mentira: CloudSave propio sobre la nube compartida `cloud`.
+func _make_phone(cloud: Object) -> Node:
+	var phone: Node = _cloud_script().new()
+	phone._use_timers = false
+	phone.can_sync = func(): return true
+	phone.use_backend(cloud)
+	return phone
+
+## El progreso guardado en cada teléfono (GameState hace de los dos).
+func _swap_profile(data: Dictionary) -> Dictionary:
+	var before: Dictionary = _through_json(_state.save_payload())
+	_state.load_data(data)
+	return before
+
+func _synced(phone: Node) -> void:
+	phone.sync()
+	await process_frame
+	await process_frame
+
+func _test_nube_perfil() -> void:
+	_reset_run_state()
+	var real: Dictionary = _swap_profile({"level": 7, "gold": 50, "music_volume": 0.3, "language": "en"})
+	var profile: Dictionary = _through_json(_state.cloud_profile())
+	_expect(not profile.has("active_run") and not profile.has("music_volume") and not profile.has("cloud"), "no viajan la partida a medias ni los ajustes")
+	var print_before: String = _state.progress_fingerprint()
+	_state.energy_timestamp += 500.0
+	_expect(_state.progress_fingerprint() == print_before, "el paso del tiempo no cuenta como progreso")
+	_state.load_data(_through_json(_state.save_payload()))
+	_expect(_state.progress_fingerprint() == print_before, "cerrar y abrir tampoco")
+	_state.gold += 1
+	_expect(_state.progress_fingerprint() != print_before, "una moneda sí")
+	_expect(not _state.is_fresh_profile(), "un progreso de nivel 7 no es nuevo")
+	_state.load_data({"level": 2, "music_volume": 0.8})
+	_use_test_save()
+	_expect(_state.adopt_cloud_profile(profile, {"ids": ["a"]}), "toma la copia")
+	_expect(_state.level == 7 and is_equal_approx(_state.music_volume, 0.8), "cambia el progreso y conserva los ajustes del teléfono")
+	_expect(int(_state._read_save().get("level", 0)) == 7, "queda guardado")
+	var backup := "user://prueba_guardado.antes_de_nube.json"
+	_expect(int(_state._read_save_file(backup).get("level", 0)) == 2, "y el progreso anterior queda en un respaldo")
+	_state.load_data({"level": 3})
+	_state._temp_path = BAD_TEMP
+	_expect(not _state.adopt_cloud_profile(profile, {"ids": ["a"]}) and _state.level == 3, "si no se puede guardar, no cambia nada")
+	_restore_real_save()
+	DirAccess.remove_absolute(backup)
+	_state.load_data({})
+	_expect(_state.is_fresh_profile(), "una instalación nueva se reconoce")
+	_state.load_data(real)
+
+func _test_nube_compras() -> void:
+	_reset_run_state()
+	var offer: Dictionary = _state.GEM_OFFERS[0]
+	var id := str(offer.id)
+	var real: Dictionary = _swap_profile({"level": 4, "gems": 10})
+	_state.grant_store_offer(id, "tok-comun")
+	var cloud: Dictionary = _through_json(_state.cloud_profile())
+	_state.grant_store_offer(id, "tok-telefono")
+	_state.adopt_cloud_profile(cloud, {"ids": ["a"]})
+	_expect(_state.gems == 10 + 2 * int(offer.amount), "la compra que solo tenía el teléfono se vuelve a entregar, la común no")
+	_expect("tok-telefono" in _state.processed_purchases and _state.purchase_log.size() == 2, "y queda registrada")
+	_expect(_state.progress_fingerprint() != str(_state.cloud_state["fingerprint"]), "así que falta subirla")
+	var gems: int = _state.gems
+	_state.absorb_purchases({"tok-telefono": id, "tok-raro": "producto_inexistente", "": id})
+	_state.absorb_purchases("dañado")
+	_expect(_state.gems == gems and _state.processed_purchases.size() == 2, "ni repetidas, ni desconocidas, ni dañadas")
+	_state.load_data(real)
+
+func _test_nube_sincroniza() -> void:
+	_reset_run_state()
+	var cloud: Object = _cloud_script().SimulatedCloud.new("")
+	cloud.signed_in = true
+	var real: Dictionary = _swap_profile({})
+	var phone_a := _make_phone(cloud)
+	await process_frame
+	await _synced(phone_a)
+	_expect(cloud.content.is_empty(), "un juego sin empezar no se copia")
+	_state.level = 5
+	_state.run_stats["lifetime_kills"] = 10
+	await _synced(phone_a)
+	_expect(not cloud.content.is_empty(), "con progreso, sí")
+	_expect(phone_a.last_copy_at() == 0.0, "pero no se da por hecha hasta volver a leerla")
+	cloud.pending = true
+	await _synced(phone_a)
+	_expect(phone_a.last_copy_at() == 0.0, "ni mientras Google no la subió")
+	cloud.pending = false
+	var first: PackedByteArray = cloud.content
+	await _synced(phone_a)
+	_expect(phone_a.last_copy_at() > 0.0 and cloud.content == first, "confirmada, y sin cambios no se sube otra vez")
+	# Reinstalación: teléfono vacío, misma cuenta.
+	var saved_a := _swap_profile({})
+	phone_a.can_sync = func(): return false # apagado: comparten la misma nube de mentira
+	var phone_b := _make_phone(cloud)
+	var replaced := [0]
+	phone_b.profile_replaced.connect(func(): replaced[0] += 1)
+	await process_frame
+	await _synced(phone_b)
+	_expect(_state.level == 5 and replaced[0] == 1, "una instalación nueva recupera el progreso sola")
+	_state.level = 6
+	await _synced(phone_b)
+	# El primer teléfono no jugó desde su copia: toma la nueva sin preguntar.
+	_swap_profile(saved_a)
+	phone_a.can_sync = func(): return true
+	await _synced(phone_a)
+	_expect(_state.level == 6 and phone_a.status == phone_a.Status.READY, "un teléfono sin cambios propios se pone al día solo")
+	# Una subida que Google perdió se repite.
+	var before: PackedByteArray = cloud.content
+	_state.level = 7
+	await _synced(phone_a)
+	cloud.content = before
+	await _synced(phone_a)
+	_expect(int(phone_a.decode(_cloud_json(cloud))["profile"]["level"]) == 7, "una subida perdida se repite")
+	# En plena partida no se toca nada.
+	phone_a.can_sync = func(): return false
+	_state.level = 8
+	before = cloud.content
+	await _synced(phone_a)
+	_expect(cloud.content == before, "durante una partida no sincroniza")
+	phone_a.free()
+	phone_b.free()
+	_state.load_data(real)
+
+func _cloud_json(cloud: Object) -> String:
+	return JSON.stringify({"content": Array(cloud.content), "metadata": {"hasChangePending": cloud.pending}})
+
+func _test_nube_elige() -> void:
+	_reset_run_state()
+	var real: Dictionary = _swap_profile({})
+	for pick in ["cloud", "phone"]:
+		var cloud: Object = _cloud_script().SimulatedCloud.new("")
+		cloud.signed_in = true
+		_state.load_data({"level": 9, "gems": 0})
+		_state.grant_store_offer(str(_state.GEM_OFFERS[0].id), "tok-otro")
+		var other := _make_phone(cloud)
+		await process_frame
+		await _synced(other)
+		other.can_sync = func(): return false
+		_state.load_data({"level": 3, "gems": 1})
+		var phone := _make_phone(cloud)
+		var asked := [0]
+		phone.choice_needed.connect(func(): asked[0] += 1)
+		await process_frame
+		await _synced(phone)
+		var before: PackedByteArray = cloud.content
+		await _synced(phone)
+		_expect(phone.status == phone.Status.CHOICE and asked[0] == 1, "dos progresos distintos: pregunta, una sola vez")
+		_expect(_state.level == 3 and cloud.content == before, "y no toca nada hasta que elija")
+		_expect(int(phone.choice_summary().get("level", 0)) == 9, "muestra el de la nube")
+		if pick == "cloud":
+			phone.choose_cloud()
+			_expect(_state.level == 9, "elige la nube: queda ese progreso")
+		else:
+			phone.choose_phone()
+			_expect(_state.level == 3 and _state.gems == 1 + int(_state.GEM_OFFERS[0].amount), "elige el teléfono: sigue el suyo, más la compra del otro")
+			_expect(int(phone.decode(_cloud_json(cloud))["profile"]["level"]) == 3, "y la nube guarda ese")
+		await _synced(phone)
+		_expect(phone.status == phone.Status.READY, "no vuelve a preguntar (%s)" % pick)
+		phone.free()
+		other.free()
+	_state.load_data(real)
+
+## Nada ilegible pisa el progreso ni se pisa en la nube.
+func _test_nube_copias_raras() -> void:
+	_reset_run_state()
+	var real: Dictionary = _swap_profile({"level": 4})
+	var cloud: Object = _cloud_script().SimulatedCloud.new("")
+	cloud.signed_in = true
+	var phone := _make_phone(cloud)
+	await process_frame
+	await process_frame
+	_expect(phone.decode("null")["kind"] == "none" and phone.decode('{"content":[]}')["kind"] == "none", "sin copia")
+	for json in ["", "{", "[]", "{}", '{"content":[-3,400]}', '{"content":["a"]}', '{"content":[72,111,108,97]}']:
+		_expect(phone.decode(json)["kind"] == "broken", "ilegible: %s" % json)
+	var good: PackedByteArray = phone.encode("x")
+	_expect(good.size() < 100000 and Array(good).all(func(b): return b >= 32 and b < 127), "la copia es texto simple")
+	cloud.content = good.slice(0, good.size() / 2)
+	var cut: PackedByteArray = cloud.content
+	await _synced(phone)
+	_expect(phone.status == phone.Status.ERROR and cloud.content == cut and _state.level == 4, "una copia cortada no se usa ni se pisa")
+	var envelope := {"format": 1, "id": "nueva", "saved_at": 1, "profile": {"save_version": 99, "level": 50}}
+	cloud.content = Marshalls.raw_to_base64(JSON.stringify(envelope).to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP)).to_ascii_buffer()
+	await _synced(phone)
+	_expect(phone.status == phone.Status.OUTDATED and _state.level == 4, "una copia de una versión más nueva se respeta")
+	phone._busy = true
+	phone._fail()
+	phone._on_loaded("null")
+	_expect(phone.status == phone.Status.ERROR, "una respuesta fuera de tiempo se ignora")
+	phone.free()
+	_state.load_data(real)
 
 ## La búsqueda por zonas no puede perderse a ningún enemigo que la búsqueda
 ## completa encontraría, tampoco si se movió un poco desde que se armó.

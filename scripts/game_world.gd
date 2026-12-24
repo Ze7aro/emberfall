@@ -388,7 +388,7 @@ func _create_boss(at: Vector2) -> EmberfallBoss:
 		boss.add_child(make_light(220.0, Color(0.55, 0.95, 0.95), 0.7))
 	add_child(boss)
 	enemies.append(boss)
-	GameState.save()
+	GameState.save_in_background()
 	return boss
 
 # --- Active abilities --------------------------------------------------------
@@ -2495,7 +2495,7 @@ func _finish_level_choice() -> void:
 	pending_levels = maxi(0, pending_levels - 1)
 	if pending_levels == 0:
 		GameState.change_screen("playing")
-		GameState.save() # the pick is part of the run from now on
+		GameState.save_in_background() # the pick is part of the run from now on
 	else:
 		_present_level_up()
 

@@ -127,18 +127,6 @@ func configure_variant(new_variant: int) -> void:
 	_walk = {"side": _load_walk(folder), "front": []}
 	_themed = false
 	_drop = float(info.get("drop", 0.0)) * SPRITE_SIZE
-
-## A dungeon theme's boss: the side and front walks in `walk_folder` for
-## everything, or `texture` if they are missing. The variant keeps its attacks.
-func use_art(texture: Texture2D, walk_folder: String = "") -> void:
-	if texture == null:
-		return
-	_poses = [texture, texture, texture]
-	_facing = [0, 0, 0] # both pictures look at the camera
-	_walk = {"side": _load_walk(walk_folder + "side_right/"), "front": _load_walk(walk_folder + "front/")}
-	_themed = true
-	_drop = 0.0
-	_tint = Color.WHITE
 	match variant:
 		Variant.HEAVY, Variant.GLACIAL: # tankier and slower, but hits a wide area
 			hp = int(hp * 1.25)
@@ -153,6 +141,19 @@ func use_art(texture: Texture2D, walk_folder: String = "") -> void:
 		_:
 			pass
 
+## A dungeon theme's boss: the side and front walks in `walk_folder` for
+## everything, or `texture` if they are missing. The variant keeps its attacks
+## and stats (configure_variant).
+func use_art(texture: Texture2D, walk_folder: String = "") -> void:
+	if texture == null:
+		return
+	_poses = [texture, texture, texture]
+	_facing = [0, 0, 0] # both pictures look at the camera
+	_walk = {"side": _load_walk(walk_folder + "side_right/"), "front": _load_walk(walk_folder + "front/")}
+	_themed = true
+	_drop = 0.0
+	_tint = Color.WHITE
+
 ## res:// folder with the variant's idle/attack poses: its own, or the
 ## borrowed one while its art is missing.
 static func art_folder(which: int) -> String:
@@ -161,6 +162,19 @@ static func art_folder(which: int) -> String:
 	if info.has("fallback") and not ResourceLoader.exists(folder + "idle.png"):
 		folder = ART_DIR + str(info["fallback"]) + "/"
 	return folder
+
+## Files the boss of `chapter` is drawn with, for the loading screen.
+static func chapter_art_paths(chapter: int) -> Array[String]:
+	var folder := art_folder(int(Variant.get(ChapterCatalog.boss_variant_name(chapter), Variant.STANDARD)))
+	var wanted: Array[String] = []
+	for file in ["idle", "attack_01", "attack_02", "walk_00", "walk_01", "walk_02"]:
+		wanted.append("%s%s.png" % [folder, file])
+	if ChapterCatalog.boss_art(chapter) != "":
+		wanted.append(ChapterCatalog.boss_art(chapter))
+		for view in ["side_right", "front"]:
+			for i in 3:
+				wanted.append("%s%s/walk_%02d.png" % [ChapterCatalog.boss_walk(chapter), view, i])
+	return wanted.filter(func(path: String): return ResourceLoader.exists(path))
 
 ## Color multiplied over the poses: ice blue on borrowed art, else white.
 static func art_tint(which: int) -> Color:

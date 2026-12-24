@@ -53,14 +53,15 @@ Requiere la plantilla de compilación de Android (`Proyecto > Instalar plantilla
 - `scripts/MainLayout.gd`: controlador raíz. Mantiene la barra superior y el pie de navegación, y cambia de pantalla con `navigate_to(route_id)` y de modal con `open_modal(id)`.
 - Autoloads (`scripts/systems/`):
   - `GameState`: todo el estado persistente (energía, oro, gemas, héroes, equipo, misiones, campaña, ajustes). Guarda en `user://emberfall_save.json` con escritura atómica y respaldo. Ahí vive también la partida en curso (`active_run`), para poder cerrar el juego y reanudarla desde Inicio.
-  - `Monetization`: compras (Google Play Billing) y anuncios recompensados (AdMob) con el formulario de consentimiento de Google. Las pantallas solo llaman a `buy()` y `show_rewarded()`.
+  - `Monetization`: compras (Google Play Billing) y anuncios recompensados (AdMob) con el formulario de consentimiento de Google. Las pantallas solo llaman a `buy()` y `show_rewarded()`. Una compra se consume en Google Play solo cuando su entrega ya quedó guardada; las que quedan a medias se vuelven a revisar al conectar, al volver a la app y cada tanto si algo falló.
+  - `CloudSave`: copia del progreso en la cuenta de Google del jugador (Play Games), con elección cuando hay dos partidas distintas. No viajan la partida a medias ni los ajustes del teléfono. En escritorio es simulada (`user://nube_simulada.txt`). Solo entra en el APK si el preset tiene `godot_play_game_services/game_id`. Ver `odd/tasks/guardado-en-la-nube.md`.
   - `Localization`: idioma del juego.
   - `MusicDirector` y `SfxPlayer`: música por contexto y efectos.
 - `scripts/game_world.gd`: el bucle de una partida (enemigos, experiencia, habilidades, jefe). `scripts/ui.gd` dibuja su HUD, la subida de nivel y la pausa. Delega en:
   - `scripts/components/biome_ground.gd` (`world.ground`): suelo infinito y decorado del capítulo.
   - `scripts/systems/run_snapshot_io.gd`: convierte la partida en datos y la reconstruye.
   - `scripts/systems/run_debug.gd` (`world.debug`): botones de prueba; solo en compilaciones de depuración.
-- Partidas guardadas: `game_world.capture_snapshot()` describe la partida con datos simples (sin nodos) y `GameState` la escribe junto con el perfil en cada guardado: al pausar, al perder el foco, al subir de nivel, al aparecer el jefe y cada 20 s de juego. Reanudar no cobra energía ni repite el arma inicial; la partida vuelve en pausa (o en la misma elección de nivel). Los disparos y avisos que estaban en el aire no se guardan. Al ganar, perder o abandonar, la partida se borra en la misma escritura que entrega las recompensas. `scripts/systems/run_snapshot.gd` lee los valores con tolerancia a datos dañados.
+- Partidas guardadas: `game_world.capture_snapshot()` describe la partida con datos simples (sin nodos) y `GameState` la escribe junto con el perfil en cada guardado: al pausar, al perder el foco, al subir de nivel, al aparecer el jefe y cada 20 s de juego. Durante la partida se escribe en otro hilo (`save_in_background()`) para que no haya tirones; `save()` espera a que el archivo esté escrito y devuelve si salió bien: es el que usan las compras y el cierre de la app. Reanudar no cobra energía ni repite el arma inicial; la partida vuelve en pausa (o en la misma elección de nivel). Los disparos y avisos que estaban en el aire no se guardan. Al ganar, perder o abandonar, la partida se borra en la misma escritura que entrega las recompensas. `scripts/systems/run_snapshot.gd` lee los valores con tolerancia a datos dañados.
 - `scripts/components/`: jugador, enemigos, proyectiles y efectos visuales.
 - `scripts/data/`: catálogos de habilidades, equipo, mejoras, bestiario y héroes. Los héroes se definen en `resources/characters/*.tres`.
 - `scripts/ui/`: pantallas y modales, construidos por código con el tema de `UiTheme.gd`. Una pantalla llega al controlador raíz con `UiTheme.main_layout(self)`.
@@ -161,4 +162,5 @@ La gema naranja vale 6 celestes y la dorada, 12 (`GEM_TIER_VALUE`). Los bonos de
 - Probar en un teléfono real: rendimiento, controles, compras y anuncios.
 - Unidad de anuncio recompensado real en `Monetization.REWARDED_UNIT` (hoy usa la de prueba de Google).
 - Crear los productos de la tabla en Play Console.
+- Guardado en la nube: alta de Play Games en Play Console, ID del juego en los dos presets, prueba en un teléfono, y mención en la política de privacidad y en el formulario de seguridad de datos.
 - Gráfico destacado y capturas para la ficha.
