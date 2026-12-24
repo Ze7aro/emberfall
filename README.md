@@ -52,6 +52,7 @@ Requiere la plantilla de compilación de Android (`Proyecto > Instalar plantilla
 
 - `scripts/MainLayout.gd`: controlador raíz. Mantiene la barra superior y el pie de navegación, y cambia de pantalla con `navigate_to(route_id)` y de modal con `open_modal(id)`.
 - Autoloads (`scripts/systems/`):
+  - `GameClock`: la hora para energía, premios diarios, misiones, mazmorras y runas (`now()` y `today()`; no usar la fecha del teléfono para premios). Con internet la toma de la página de privacidad por HTTPS; sin internet sigue con el contador de Android desde el encendido y, si el teléfono se reinició, cree en su fecha hasta un día por delante. Ver `odd/tasks/reloj-confiable.md`.
   - `GameState`: todo el estado persistente (energía, oro, gemas, héroes, equipo, misiones, campaña, ajustes). Guarda en `user://emberfall_save.json` con escritura atómica, respaldo y firma: en la versión final, un archivo editado o sin firma se descarta y se usa el respaldo (las compilaciones de depuración lo aceptan). La firma dificulta hacer trampa, no la impide. Ahí vive también la partida en curso (`active_run`), para poder cerrar el juego y reanudarla desde Inicio.
   - `Monetization`: compras (Google Play Billing) y anuncios recompensados (AdMob) con el formulario de consentimiento de Google. Las pantallas solo llaman a `buy()` y `show_rewarded()`. Una compra se consume en Google Play solo cuando su entrega ya quedó guardada; las que quedan a medias se vuelven a revisar al conectar, al volver a la app y cada tanto si algo falló.
   - `CloudSave`: copia del progreso en la cuenta de Google del jugador (Play Games), con elección cuando hay dos partidas distintas. No viajan la partida a medias ni los ajustes del teléfono. En escritorio es simulada (`user://nube_simulada.txt`). Solo entra en el APK si el preset tiene `godot_play_game_services/game_id`. Ver `odd/tasks/guardado-en-la-nube.md`.
@@ -98,7 +99,7 @@ Los paquetes están en `COIN_OFFERS`, `ENERGY_OFFERS` y `ESSENCE_OFFERS` de `Gam
 | `cofre_gemas_medio` | 950 gemas | USD 9,99 |
 | `cofre_gemas_grande` | 2.000 gemas | USD 19,99 |
 
-Las ofertas gratis (100 monedas y 20 de energía) y las que se piden con un anuncio vuelven a estar disponibles al cambiar el día local del teléfono (`free_offers_day`).
+Las ofertas gratis (100 monedas y 20 de energía) y las que se piden con un anuncio vuelven a estar disponibles al cambiar el día (`free_offers_day`), a las 06:00 UTC para todos.
 
 Las gemas (`GEM_OFFERS`) son la primera sección de la tienda. Con ellas se compran los baúles y las runas de aceleración:
 

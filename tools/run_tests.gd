@@ -11,6 +11,7 @@ extends SceneTree
 ## perfil en memoria.
 
 var _state: Node
+var _clock: Node
 var _passed := 0
 var _failed: Array[String] = []
 var _current := ""
@@ -20,11 +21,12 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_state = root.get_node("GameState")
+	_clock = root.get_node("GameClock")
 	_state.persistence_enabled = false
 	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
 	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "ofertas_gratis_diarias", "toque_en_casillero", "cantidad_visible", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras"]
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "reloj_confiable", "reloj_adelantado", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras"]
 	var part := _part()
 	for index in tests.size():
 		if index % part.y != part.x:
@@ -61,7 +63,7 @@ func _test_energy() -> void:
 	_expect(_state.start_run(), "start_run arranca la partida")
 	_expect(_state.energy == _state.MAX_ENERGY - _state.ENERGY_COST, "una partida descuenta ENERGY_COST")
 	_state.energy = _state.ENERGY_COST - 1
-	_state.energy_timestamp = Time.get_unix_time_from_system()
+	_state.energy_timestamp = _clock.now()
 	_expect(not _state.can_start(), "sin energía suficiente no se puede jugar")
 	_expect(not _state.start_run(), "start_run falla sin energía")
 	_expect(_state.energy == _state.ENERGY_COST - 1, "un intento fallido no descuenta energía")
@@ -196,7 +198,7 @@ func _test_reloj_de_arena() -> void:
 	_state._hourglass_seen_at += 3600.0
 	_state._tick_hourglass()
 	_expect(absi(_state.hourglass_seconds_left() - 2400) <= 2, "atrasar el reloj del dispositivo no da más tiempo")
-	_state.hourglass_ends_at = Time.get_unix_time_from_system() - 1.0
+	_state.hourglass_ends_at = _clock.now() - 1.0
 	_state._tick_hourglass()
 	_expect(_state.hourglass_seconds_left() == 0 and _state.hourglass_ends_at == 0.0, "al terminar se apaga")
 	for key in ["hourglasses", "hourglass_ends_at", "hourglass_seen_at"]:
@@ -235,11 +237,12 @@ func _test_mazmorras_diarias() -> void:
 	_expect(is_equal_approx(_state.dungeon_loot_multiplier(1), 1.0) and is_equal_approx(_state.dungeon_loot_multiplier(6), 2.25), "botín: x1 en nivel 1, x2,25 en nivel 6")
 	_expect(is_equal_approx(_state.dungeon_difficulty_multiplier(1), 1.0) and is_equal_approx(_state.dungeon_difficulty_multiplier(6), 2.0), "enemigos: x1 en nivel 1, x2 en nivel 6")
 	# Al día siguiente se puede entrar otra vez; atrasar el reloj no la traba.
-	_state.dungeon_entry_day[id] = _state._local_day() - 1
+	_state.dungeon_entry_day[id] = _clock.today() - 1
 	_expect(_state.can_enter_dungeon_today(id), "al día siguiente vuelve la entrada")
-	_state.dungeon_entry_day[id] = _state._local_day() + 3
-	_expect(_state.can_enter_dungeon_today(id), "un día guardado en el futuro no la deja trabada")
-	_state.dungeon_entry_day[id] = _state._local_day()
+	_state.dungeon_entry_day[id] = _clock.today() + 3
+	_state._check_period_resets()
+	_expect(not _state.can_enter_dungeon_today(id) and _state.dungeon_entry_day[id] == _clock.today() + 1, "un día guardado en el futuro la frena un día como mucho")
+	_state.dungeon_entry_day[id] = _clock.today()
 	# Guardar y cargar, y datos dañados.
 	_state.load_data(_through_json(_state.save_payload()))
 	_expect(_state.dungeon_level(id) == 6 and not _state.can_enter_dungeon_today(id), "nivel y entrada se guardan")
@@ -694,7 +697,7 @@ func _test_reloj_por_anuncio() -> void:
 	_state.hourglasses = 2
 	_state.hourglass_ad_at += 999999.0
 	_state._check_period_resets()
-	_expect(_state.hourglass_ad_seconds_left() <= 172800, "atrasar el reloj del dispositivo no deja la espera trabada")
+	_expect(_state.hourglass_ad_seconds_left() <= 259200, "una espera de otra fecha se alarga un día como mucho")
 	_state.hourglass_ad_at = 0.0
 	_state.hourglasses = 0
 
@@ -721,13 +724,148 @@ func _test_regalo_diario() -> void:
 	_expect(_state.login_claims == 8 and not _state.can_claim_login(), "reclamar se guarda")
 	_state.login_last_day += 400
 	_state._check_period_resets()
-	_expect(not _state.can_claim_login() and _state.login_last_day == _state._local_day(), "con el reloj atrasado se puede reclamar al día siguiente")
+	_expect(not _state.can_claim_login() and _state.login_last_day == _clock.today() + 1, "un regalo con fecha futura espera un día como mucho")
 	_expect(load("res://scripts/ui/LoginModal.gd").can_instantiate(), "la ventana del regalo compila")
 	_state.gold = before["gold"]
 	_state.gems = before["gems"]
 	_state.essence = before["essence"]
 	_state.energy = _state.MAX_ENERGY
 	_state.hourglasses = 0
+
+## Un GameClock propio sobre un teléfono de mentira: `phone` tiene su fecha y
+## los segundos desde que se encendió.
+func _make_clock(phone: Dictionary, outlives := true) -> Node:
+	var clock: Node = load("res://scripts/systems/game_clock.gd").new()
+	clock.wall = func() -> float: return phone.date
+	clock.ticks = func() -> float: return phone.on
+	clock.ticks_outlive_app = outlives
+	clock.restore(null)
+	return clock
+
+func _test_reloj_confiable() -> void:
+	var hour := 3600.0
+	var day := 24.0 * hour
+	var start := 1800000000.0
+	var phone := {"date": start, "on": 1000.0}
+	var clock := _make_clock(phone)
+	_expect(clock.now() == start, "la primera vez usa la fecha del teléfono")
+	clock.confirm(start + 5.0)
+	_expect(clock.now() == start + 5.0, "la hora de internet manda")
+	phone.date += 10.0 * day
+	phone.on += hour
+	_expect(clock.now() == start + 5.0 + hour, "adelantar la fecha con el juego abierto no hace nada")
+	var saved: Dictionary = _through_json(clock.snapshot())
+	phone.on += 2.0 * day
+	clock.restore(saved)
+	_expect(is_equal_approx(clock.now(), start + 5.0 + hour + 2.0 * day), "cerrado y sin internet cuenta el tiempo real, no la fecha")
+	# Reinicio del teléfono: solo queda la fecha, con un día de crédito.
+	saved = _through_json(clock.snapshot())
+	var before: float = clock.now()
+	phone.on = 20.0
+	phone.date = before + 5.0 * hour
+	clock.restore(saved)
+	_expect(is_equal_approx(clock.now(), before + 5.0 * hour), "tras reiniciar se cree en la fecha")
+	saved = _through_json(clock.snapshot())
+	phone.on = 10.0
+	phone.date = before + 30.0 * day
+	clock.restore(saved)
+	_expect(is_equal_approx(clock.now(), before + day), "pero en total hasta un día por delante")
+	_expect(clock.needs_connection(), "y avisa que falta conexión")
+	saved = _through_json(clock.snapshot())
+	phone.on = 5.0
+	clock.restore(saved)
+	_expect(is_equal_approx(clock.now(), before + day), "reiniciar otra vez no da más")
+	phone.date = before - 90.0 * day
+	clock.restore(saved)
+	_expect(is_equal_approx(clock.now(), before + day), "atrasar la fecha no la hace retroceder")
+	phone.on += hour
+	_expect(is_equal_approx(clock.now(), before + day + hour), "y el tiempo sigue corriendo")
+	clock.confirm(before + 2.0 * hour)
+	_expect(clock.now() == before + 2.0 * hour and not clock.needs_connection(), "al conectarse vuelve a la hora real")
+	for broken in ["x", {}, {"time": "x", "ticks": 1, "credit": 1}, {"time": -5, "ticks": 1, "credit": 1}]:
+		clock.restore(broken)
+		_expect(clock.now() == phone.date, "un dato dañado se ignora")
+	clock.free()
+	# Sin el contador de Android, al volver a abrir solo queda la fecha.
+	phone = {"date": start, "on": 50.0}
+	clock = _make_clock(phone, false)
+	saved = _through_json(clock.snapshot())
+	phone.on = 90.0
+	phone.date += 3.0 * day
+	clock.restore(saved)
+	_expect(is_equal_approx(clock.now(), start + day), "sin contador también hay un día como mucho")
+	_expect(clock.parse_http_date(" Thu, 24 Dec 2026 17:00:52 GMT") == 1798131652.0, "lee la fecha de internet")
+	for text in ["", "ayer", "Thu, 24 Foo 2026 17:00:52 GMT", "Thu, 24 Dec 2026 17:00 GMT", "Thu, 01 Jan 1970 00:00:00 GMT", "Thu, 24 Dec 2026 a:b:c GMT"]:
+		_expect(clock.parse_http_date(text) == 0.0, "fecha inválida: '%s'" % text)
+	var phone_day := {"date": 1798092000.0 - 1.0, "on": 0.0} # 24-12-2026 05:59:59 UTC
+	clock.free()
+	clock = _make_clock(phone_day)
+	var first: int = clock.today()
+	phone_day.on += 1.0
+	_expect(clock.today() == first + 1, "el día cambia a las 06:00 UTC")
+	clock.free()
+
+## Un día cobrado por adelantado se descuenta al volver la hora real.
+func _test_reloj_adelantado() -> void:
+	_reset_run_state()
+	var before: Dictionary = _through_json(_state.save_payload())
+	var real: float = _clock.now()
+	var day := 86400.0
+	var id := str(CATACOMBS.id)
+	var ready := func() -> Array:
+		_state._check_period_resets()
+		return [_state.can_claim_login(), _state._is_free_offer_available("coin_0"), _state.can_enter_dungeon_today(id), _state.hourglass_ad_seconds_left() <= 0, _state.claimed_daily_missions.is_empty()]
+	var claim := func() -> void:
+		_state.claim_login()
+		_state.buy_coin_offer(0)
+		_state.dungeon_entry_day[id] = _clock.today()
+		_state.hourglass_ad_at = _clock.now()
+		_state.claimed_daily_missions = ["x"]
+	_state.load_data({"daily_reset_at": real, "weekly_reset_at": real})
+	_state._check_period_resets()
+	claim.call()
+	_expect(ready.call() == [false, false, false, false, false], "hoy ya está todo cobrado")
+	_clock.confirm(real + day + 1.0)
+	_expect(ready.call() == [true, true, true, false, true], "un día adelante se cobra otra vez")
+	claim.call()
+	_clock.confirm(real)
+	_expect(ready.call() == [false, false, false, false, false], "al volver la hora real no se repite")
+	_clock.confirm(real + day + 0.5)
+	_expect(ready.call() == [false, false, false, false, false], "el día adelantado llega ya cobrado")
+	_clock.confirm(real + 2.0 * day + 2.0)
+	_expect(ready.call() == [true, true, true, false, true], "y al siguiente todo sigue normal")
+	# Energía: lo recuperado por adelantado se espera después.
+	_clock.confirm(real)
+	_state.energy = 0
+	_state.energy_timestamp = real
+	_clock.confirm(real + day)
+	_state.refresh_energy()
+	_expect(_state.energy == _state.MAX_ENERGY, "un día adelante llena la energía")
+	_clock.confirm(real)
+	_state.current_stage_context = {}
+	_state.start_run()
+	var spent: int = _state.energy
+	var refill: float = _state.MAX_ENERGY * _state.ENERGY_INTERVAL
+	_expect(_state.seconds_until_next_energy() >= int(refill), "gastarla no borra la espera")
+	_clock.confirm(real + refill - 1.0)
+	_state.refresh_energy()
+	_expect(_state.energy == spent, "no se recupera mientras tanto")
+	_clock.confirm(real + refill + _state.ENERGY_INTERVAL + 1.0)
+	_state.refresh_energy()
+	_expect(_state.energy == spent + 1, "la espera es como mucho una recarga completa")
+	# La hora viaja en el guardado: reabrir con la fecha adelantada da un día.
+	_use_test_save()
+	_clock.confirm(real - 10.0 * day)
+	_state.save()
+	_state.load_save()
+	_expect(absf(_clock.now() - (real - 9.0 * day)) < 60.0, "al reabrir se avanza un día como mucho")
+	_state.save()
+	_state.load_save()
+	_expect(absf(_clock.now() - (real - 9.0 * day)) < 60.0, "y reabrir otra vez no da otro")
+	_restore_real_save()
+	_clock.confirm(real)
+	_state.load_data(before)
+	_reset_run_state()
 
 func _test_reloj_en_partida() -> void:
 	_reset_run_state()
@@ -787,7 +925,7 @@ func _test_reloj_en_partida() -> void:
 	world._process(0.0)
 	world._process(0.0)
 	_expect(is_equal_approx(world.clock_speed(), 1.0) and told.size() == 1, "al agotarse vuelve a x1 y avisa una vez")
-	_state.hourglass_ends_at = Time.get_unix_time_from_system() + 60.0
+	_state.hourglass_ends_at = _clock.now() + 60.0
 	world._process(0.0)
 	_drop_world(world)
 	_expect(is_equal_approx(Engine.time_scale, 1.0), "salir de la partida deja los menús a velocidad normal")
@@ -798,7 +936,7 @@ func _test_reloj_en_partida() -> void:
 ## same for élites, so a run in half the time is worth the same.
 func _kill_batch(boosted: bool) -> Dictionary:
 	_reset_run_state()
-	_state.hourglass_ends_at = (Time.get_unix_time_from_system() + 600.0) if boosted else 0.0
+	_state.hourglass_ends_at = (_clock.now() + 600.0) if boosted else 0.0
 	_state.begin_stage(STAGE_ONE)
 	_state.screen = "playing"
 	var world := _make_world()
@@ -933,14 +1071,14 @@ func _test_ad_offers() -> void:
 	if not had:
 		_state.claimed_free_offers.erase(key)
 
-## Las ofertas gratis y las de anuncio vuelven al cambiar el día local.
+## Las ofertas gratis y las de anuncio vuelven al cambiar el día.
 func _test_ofertas_gratis_diarias() -> void:
 	var claimed: Array = _state.claimed_free_offers
 	var before := {"gold": _state.gold, "energy": _state.energy, "day": _state.free_offers_day}
 	var ads := [str(_state.COIN_OFFERS[1].id), str(_state.ENERGY_OFFERS[1].id)]
 	_state.claimed_free_offers = []
 	_state._check_period_resets()
-	var today: int = _state._local_day()
+	var today: int = _clock.today()
 	_expect(_state.free_offers_day == today, "las ofertas quedan anotadas en el día de hoy")
 	for day in 2:
 		_state.energy = 0
@@ -960,7 +1098,7 @@ func _test_ofertas_gratis_diarias() -> void:
 	_state.claimed_free_offers = ["coin_0"]
 	_state.free_offers_day = today + 5
 	_state._check_period_resets()
-	_expect(_state.claimed_free_offers == ["coin_0"] and _state.free_offers_day == today, "atrasar el reloj no las reinicia ni las deja trabadas")
+	_expect(_state.claimed_free_offers == ["coin_0"] and _state.free_offers_day == today + 1, "atrasar el reloj no las reinicia ni las traba más de un día")
 	# Un guardado de antes, sin el día anotado, las recupera al abrir.
 	var old: Dictionary = _through_json(_state.save_payload())
 	old.erase("free_offers_day")

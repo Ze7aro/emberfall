@@ -57,6 +57,9 @@ func _ready() -> void:
 	if _notice_after_reload != "":
 		_show_toast(_notice_after_reload)
 		_notice_after_reload = ""
+	GameClock.connection_needed.connect(func():
+		if not is_instance_valid(_active_game):
+			_show_toast("Conéctate a internet para recibir los premios de hoy."))
 	CloudSave.can_sync = func(): return not (is_instance_valid(_active_game) or _starting_run or _cloud_choice_open)
 	CloudSave.notice.connect(_show_toast)
 	CloudSave.profile_replaced.connect(_on_profile_replaced)

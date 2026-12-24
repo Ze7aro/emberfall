@@ -223,19 +223,21 @@ func _on_energy_tick() -> void:
 			_last_dirty_save_at = now
 
 ## Resets daily/weekly mission counters (and un-claims their missions) once
-## their period has fully elapsed since the last reset. If the system clock
-## has moved backward since the reset point was stored (DST, timezone,
-## manual change, a bad clock getting corrected), `now - reset_at` goes
-## negative and would otherwise never reach the threshold — re-baseline to
-## `now` instead of leaving the period stuck waiting for a "now" that might
-## not arrive for a very long time.
+## their period has fully elapsed since the last reset.
+## GameClock goes back when it had run ahead and the real time arrives. What
+## was claimed ahead stays claimed until that day really comes; more than a
+## day ahead can't come from GameClock (an old save made with a wrong date),
+## so that is the longest wait.
 func _check_period_resets() -> void:
-	var now := Time.get_unix_time_from_system()
-	hourglass_ad_at = minf(hourglass_ad_at, now)
-	login_last_day = mini(login_last_day, _local_day())
-	free_offers_day = mini(free_offers_day, _local_day())
-	if free_offers_day < _local_day():
-		free_offers_day = _local_day()
+	var now := GameClock.now()
+	var today := GameClock.today()
+	hourglass_ad_at = minf(hourglass_ad_at, now + DAY_SECONDS)
+	login_last_day = mini(login_last_day, today + 1)
+	for id in dungeon_entry_day:
+		dungeon_entry_day[id] = mini(int(dungeon_entry_day[id]), today + 1)
+	free_offers_day = mini(free_offers_day, today + 1)
+	if free_offers_day < today:
+		free_offers_day = today
 		if not claimed_free_offers.is_empty():
 			claimed_free_offers = []
 			free_offers_changed.emit()
@@ -243,9 +245,8 @@ func _check_period_resets() -> void:
 	if can_claim_login() != _login_was_claimable:
 		_login_was_claimable = not _login_was_claimable
 		login_changed.emit()
-	if now < daily_reset_at:
-		daily_reset_at = now
-	elif now - daily_reset_at >= DAY_SECONDS:
+	daily_reset_at = minf(daily_reset_at, now + DAY_SECONDS)
+	if now - daily_reset_at >= DAY_SECONDS:
 		daily_reset_at = now
 		daily_kills = 0; daily_gold = 0; daily_runs = 0; daily_chests = 0
 		claimed_daily_missions = []
@@ -254,9 +255,8 @@ func _check_period_resets() -> void:
 		_daily_cache_seed = -1
 		missions_changed.emit()
 		_autosave()
-	if now < weekly_reset_at:
-		weekly_reset_at = now
-	elif now - weekly_reset_at >= WEEK_SECONDS:
+	weekly_reset_at = minf(weekly_reset_at, now + DAY_SECONDS)
+	if now - weekly_reset_at >= WEEK_SECONDS:
 		weekly_reset_at = now
 		weekly_kills = 0; weekly_gold = 0; weekly_runs = 0; weekly_chests = 0
 		claimed_weekly_missions = []
@@ -266,18 +266,17 @@ func _check_period_resets() -> void:
 		_autosave()
 
 func seconds_until_daily_reset() -> int:
-	return maxi(0, int(DAY_SECONDS - (Time.get_unix_time_from_system() - daily_reset_at)))
+	return maxi(0, int(DAY_SECONDS - (GameClock.now() - daily_reset_at)))
 
 func seconds_until_weekly_reset() -> int:
-	return maxi(0, int(WEEK_SECONDS - (Time.get_unix_time_from_system() - weekly_reset_at)))
+	return maxi(0, int(WEEK_SECONDS - (GameClock.now() - weekly_reset_at)))
 
 func seconds_until_next_energy() -> int:
 	if energy >= MAX_ENERGY:
 		return 0
-	# fmod() keeps the sign of its input, so a negative `elapsed` (clock moved
-	# backward past energy_timestamp) would otherwise produce a countdown
-	# longer than a full interval instead of a sane one.
-	var elapsed := maxf(0.0, Time.get_unix_time_from_system() - energy_timestamp)
+	var elapsed := GameClock.now() - energy_timestamp
+	if elapsed < 0.0: # Energy recovered ahead of time, see refresh_energy().
+		return int(ceil(ENERGY_INTERVAL - elapsed))
 	var remaining := ENERGY_INTERVAL - fmod(elapsed, ENERGY_INTERVAL)
 	return int(ceil(remaining))
 
@@ -310,12 +309,13 @@ func start_run() -> bool:
 	# A daily dungeon's entry is spent the moment the run starts (saved
 	# below), so quitting or losing doesn't give the day's entry back.
 	if is_daily_dungeon(current_stage_context):
-		dungeon_entry_day[str(current_stage_context.get("id", ""))] = _local_day()
+		dungeon_entry_day[str(current_stage_context.get("id", ""))] = GameClock.today()
 		progress_changed.emit()
 	# Spending doesn't reset the regen countdown unless it wasn't running yet
 	# (i.e. energy was full, so there was nothing counting down until now).
 	if was_full:
-		energy_timestamp = Time.get_unix_time_from_system()
+		var now := GameClock.now()
+		energy_timestamp = clampf(energy_timestamp, now, now + MAX_ENERGY * ENERGY_INTERVAL)
 	save()
 	return true
 
@@ -813,9 +813,9 @@ const CHEST_TIERS := [
 ]
 ## Offers already claimed today: the "GRATIS" ones ("coin_<index>",
 ## "energy_<index>") and those paid with an ad (ad_offer_key()). Emptied when
-## the local day changes, see _check_period_resets().
+## the day changes, see _check_period_resets().
 var claimed_free_offers: Array = []
-## Local day (_local_day()) those claims belong to.
+## Day (GameClock.today()) those claims belong to.
 var free_offers_day := -1
 
 func _is_free_offer_available(key: String) -> bool:
@@ -995,7 +995,7 @@ func grant_ad_offer(offer_id: String) -> bool:
 	if offer_id == HOURGLASS_AD_ID:
 		if hourglass_ad_seconds_left() > 0:
 			return false
-		hourglass_ad_at = Time.get_unix_time_from_system()
+		hourglass_ad_at = GameClock.now()
 		_deliver_store_offer({"kind": "hourglass", "offer": {"amount": 1}})
 		save()
 		return true
@@ -1040,7 +1040,7 @@ var _hourglass_seen_at := 0.0
 func hourglass_seconds_left() -> int:
 	if hourglass_ends_at <= 0.0:
 		return 0
-	return maxi(0, int(ceil(hourglass_ends_at - Time.get_unix_time_from_system())))
+	return maxi(0, int(ceil(hourglass_ends_at - GameClock.now())))
 
 ## The same, for the current run: dungeons are never sped up.
 func run_boost_seconds_left() -> int:
@@ -1055,7 +1055,7 @@ var hourglass_ad_at := 0.0
 func hourglass_ad_seconds_left() -> int:
 	if hourglass_ad_at <= 0.0:
 		return 0
-	return maxi(0, int(ceil(hourglass_ad_at + HOURGLASS_AD_SECONDS - Time.get_unix_time_from_system())))
+	return maxi(0, int(ceil(hourglass_ad_at + HOURGLASS_AD_SECONDS - GameClock.now())))
 
 ## The single rune costs this many gems, but only once the free one was
 ## taken: while it can be had for an ad, it is not sold.
@@ -1075,7 +1075,7 @@ func buy_hourglass_with_gems() -> bool:
 
 ## -- Daily gift: seven in a row, then the week starts again --
 
-## One per calendar day. Skipping a day doesn't lose the place in the week.
+## One per day. Skipping a day doesn't lose the place in the week.
 const LOGIN_REWARDS := [
 	{"kind": "hourglass", "amount": 1},
 	{"kind": "coin", "amount": 200},
@@ -1087,16 +1087,12 @@ const LOGIN_REWARDS := [
 ]
 ## Gifts claimed ever; the place in the week is this modulo 7.
 var login_claims := 0
-## Local calendar day (since 1970) of the last claim, -1 for never.
+## Day (GameClock.today()) of the last claim, -1 for never.
 var login_last_day := -1
 var _login_was_claimable := false
 
-func _local_day() -> int:
-	var offset := float(Time.get_time_zone_from_system().get("bias", 0)) * 60.0
-	return int(floor((Time.get_unix_time_from_system() + offset) / DAY_SECONDS))
-
 func can_claim_login() -> bool:
-	return _local_day() > login_last_day
+	return GameClock.today() > login_last_day
 
 ## Gifts already claimed in the week on screen: right after the seventh, the
 ## finished week stays until the next day.
@@ -1110,7 +1106,7 @@ func claim_login() -> Dictionary:
 		return {}
 	var reward: Dictionary = LOGIN_REWARDS[login_claims % LOGIN_REWARDS.size()]
 	login_claims += 1
-	login_last_day = _local_day()
+	login_last_day = GameClock.today()
 	_login_was_claimable = false
 	_deliver_store_offer({"kind": reward.kind, "offer": reward})
 	save()
@@ -1137,7 +1133,7 @@ func buy_hourglass_offer(index: int) -> bool:
 func use_hourglass() -> bool:
 	if hourglasses <= 0 or screen in ["playing", "paused", "level_up"]:
 		return false
-	var now := Time.get_unix_time_from_system()
+	var now := GameClock.now()
 	hourglasses -= 1
 	hourglass_ends_at = maxf(now, hourglass_ends_at) + HOURGLASS_SECONDS
 	_hourglass_seen_at = now
@@ -1145,12 +1141,12 @@ func use_hourglass() -> bool:
 	save()
 	return true
 
-## Every second. Setting the device clock back doesn't give time back: the end
+## Every second. The clock going back doesn't give time back: the end
 ## moves back with it.
 func _tick_hourglass() -> void:
 	if hourglass_ends_at <= 0.0:
 		return
-	var now := Time.get_unix_time_from_system()
+	var now := GameClock.now()
 	if now < _hourglass_seen_at:
 		hourglass_ends_at -= _hourglass_seen_at - now
 	_hourglass_seen_at = now
@@ -1352,7 +1348,7 @@ const DUNGEON_LOOT_STEP := 0.25
 const DUNGEON_DIFFICULTY_STEP := 0.20
 ## Dungeon id -> level (1..DUNGEON_MAX_LEVEL); missing means 1.
 var dungeon_levels := {}
-## Dungeon id -> local day (_local_day()) its entry was last spent.
+## Dungeon id -> day (GameClock.today()) its entry was last spent.
 var dungeon_entry_day := {}
 
 static func is_daily_dungeon(context: Dictionary) -> bool:
@@ -1361,10 +1357,8 @@ static func is_daily_dungeon(context: Dictionary) -> bool:
 func dungeon_level(id: String) -> int:
 	return clampi(int(dungeon_levels.get(id, 1)), 1, DUNGEON_MAX_LEVEL)
 
-## A different day than the last entry (not just a later one), so moving the
-## device clock back can't lock a dungeon for days.
 func can_enter_dungeon_today(id: String) -> bool:
-	return int(dungeon_entry_day.get(id, -1)) != _local_day()
+	return int(dungeon_entry_day.get(id, -1)) < GameClock.today()
 
 static func dungeon_loot_multiplier(dungeon_level_value: int) -> float:
 	return 1.0 + DUNGEON_LOOT_STEP * (clampi(dungeon_level_value, 1, DUNGEON_MAX_LEVEL) - 1)
@@ -1895,13 +1889,12 @@ func _grant_milestone_reward(entry: Dictionary, finish: bool = true) -> void:
 func refresh_energy() -> void:
 	if energy >= MAX_ENERGY:
 		return
-	var now := Time.get_unix_time_from_system()
+	var now := GameClock.now()
 	if energy_timestamp > now:
-		# Stored timestamp is ahead of the system clock (it was set forward
-		# and then corrected back) — without this, regen would stay stuck
-		# until real time caught up to that bogus future point, possibly for
-		# a very long time. Re-baseline instead of granting or losing energy.
-		energy_timestamp = now
+		# GameClock went back: that energy was recovered ahead of time, so the
+		# next one waits for it. At most what a full refill takes, which is
+		# all that could be gained.
+		energy_timestamp = minf(energy_timestamp, now + MAX_ENERGY * ENERGY_INTERVAL)
 		return
 	var recovered := int((now - energy_timestamp) / ENERGY_INTERVAL)
 	if recovered > 0:
@@ -2045,7 +2038,7 @@ func save_payload() -> Dictionary:
 		"highest_stage_cleared": highest_stage_cleared, "dungeons_cleared": dungeons_cleared, "first_clears": first_clears,
 		"dungeon_levels": dungeon_levels, "dungeon_entry_day": dungeon_entry_day,
 		"claimed_free_offers": claimed_free_offers, "free_offers_day": free_offers_day,
-		"processed_purchases": processed_purchases, "purchase_log": purchase_log, "cloud": cloud_state,
+		"processed_purchases": processed_purchases, "purchase_log": purchase_log, "cloud": cloud_state, "clock": GameClock.snapshot(),
 		"owned_characters": owned_characters.map(func(id): return str(id)),
 		"equipment_inventory": equipment_inventory, "equipped_by_type": equipped_by_type,
 		"next_item_uid": _next_item_uid,
@@ -2063,7 +2056,7 @@ func save_payload() -> Dictionary:
 var cloud_state: Dictionary = {}
 
 ## Settings of the phone, not progress: they stay when a cloud copy arrives.
-const DEVICE_KEYS := ["music", "effects", "music_volume", "effects_volume", "vibration", "reduce_motion", "show_run_stats", "joystick_size", "language"]
+const DEVICE_KEYS := ["music", "effects", "music_volume", "effects_volume", "vibration", "reduce_motion", "show_run_stats", "joystick_size", "language", "clock"]
 ## Change on their own with the clock: not a reason to make a new copy.
 const CLOCK_KEYS := ["energy", "energy_timestamp", "hourglass_seen_at", "daily_reset_at", "weekly_reset_at"]
 
@@ -2150,13 +2143,15 @@ func _migrate_save(data: Dictionary) -> Dictionary:
 
 func load_save() -> void:
 	_wait_for_background_save()
-	load_data(_migrate_save(_read_save()))
+	var data := _read_save()
+	GameClock.restore(data.get("clock"))
+	load_data(_migrate_save(data))
 
 ## Applies a save dictionary (already migrated). Split from load_save() so
 ## the tests can feed it data without touching the player's file.
 func load_data(data: Dictionary) -> void:
 	energy =clampi(_safe_int(data.get("energy"), MAX_ENERGY), 0, ENERGY_OVERFLOW_CAP)
-	energy_timestamp = _safe_float(data.get("energy_timestamp"), Time.get_unix_time_from_system())
+	energy_timestamp = _safe_float(data.get("energy_timestamp"), GameClock.now())
 	gold = maxi(0, _safe_int(data.get("gold"), 0))
 	gems = maxi(0, _safe_int(data.get("gems"), 0))
 	essence = maxi(0, _safe_int(data.get("essence"), 0))
@@ -2297,8 +2292,8 @@ func load_data(data: Dictionary) -> void:
 		var current_value = equipped_by_type.get(equipment_type)
 		if not (current_value is String or current_value is StringName):
 			equipped_by_type[equipment_type] = ""
-	daily_reset_at = _safe_float(data.get("daily_reset_at"), Time.get_unix_time_from_system())
-	weekly_reset_at = _safe_float(data.get("weekly_reset_at"), Time.get_unix_time_from_system())
+	daily_reset_at = _safe_float(data.get("daily_reset_at"), GameClock.now())
+	weekly_reset_at = _safe_float(data.get("weekly_reset_at"), GameClock.now())
 	daily_kills = maxi(0, _safe_int(data.get("daily_kills"), 0))
 	daily_gold = maxi(0, _safe_int(data.get("daily_gold"), 0))
 	daily_runs = maxi(0, _safe_int(data.get("daily_runs"), 0))

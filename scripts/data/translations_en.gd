@@ -448,6 +448,7 @@ const TABLE := {
 	"Los anuncios no están disponibles.": "Ads are not available.",
 	"Compra cancelada.": "Purchase cancelled.",
 	"La compra no se completó.": "The purchase was not completed.",
+	"Conéctate a internet para recibir los premios de hoy.": "Connect to the internet to get today's rewards.",
 	"PARTIDA EN LA NUBE": "CLOUD SAVE",
 	"Última copia: %s": "Last copy: %s",
 	"Tu progreso se copia solo al volver al menú.": "Your progress is copied on its own when you return to the menu.",

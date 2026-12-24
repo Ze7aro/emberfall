@@ -30,6 +30,7 @@ buses/default_bus_layout="res://resources/audio/default_bus_layout.tres"
 
 [autoload]
 
+GameClock="*res://scripts/systems/game_clock.gd"
 GameState="*res://scripts/systems/game_state.gd"
 MusicDirector="*res://scripts/systems/music_director.gd"
 SfxPlayer="*res://scripts/systems/sfx_player.gd"
