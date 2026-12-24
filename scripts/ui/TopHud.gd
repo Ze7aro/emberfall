@@ -263,4 +263,3 @@ func _label(font_size: int) -> Label:
 	label.add_theme_font_override("font", UiTheme.bold_font())
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
-
