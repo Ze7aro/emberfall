@@ -9,6 +9,8 @@ signal essence_changed(value: int)
 signal hourglass_changed
 ## The daily gift was claimed, or a new day made the next one available.
 signal login_changed
+## A new day: the free and ad offers can be claimed again.
+signal free_offers_changed
 signal run_finished(victory: bool)
 signal level_changed(value: int)
 signal experience_changed(current: int, needed: int)
@@ -30,7 +32,8 @@ const ENERGY_INTERVAL := 300.0
 ## index: stages 1-9 are the same fights they were before the split.
 const STAGE_COUNT := ChapterCatalog.STAGE_COUNT
 ## Dungeons open after the last stage of chapter 3.
-const DUNGEON_UNLOCK_STAGE := 9
+## Dungeons open at this account level (GameState.level), not by campaign stage.
+const DUNGEON_UNLOCK_LEVEL := 15
 
 ## Six equipment slots; items, stats and rarities live in EquipmentCatalog.
 const EQUIPMENT_TYPES := EquipmentCatalog.TYPES
@@ -97,11 +100,17 @@ var hero_stats: Dictionary = {}
 var unlocked_weapons: Array[String] = []
 var music_enabled := true
 var effects_enabled := true
+## Volume of the music and of every sound effect (SFX and UI buses), 0..1.
+## The switches above still mute; these set how loud it is when on.
+var music_volume := 1.0
+var effects_volume := 1.0
 var tutorial_completed := false
 ## Accessibility/comfort options (Configuración).
 var vibration_enabled := true
 ## Turns off camera shake, hit stop and bright hit flashes.
 var reduce_motion := false
+## Stats list on the left of the HUD during a run (Configuración).
+var show_run_stats := true
 ## 0 small, 1 normal, 2 large — see JOYSTICK_SCALES.
 var joystick_size := 1
 ## "auto" (idioma del dispositivo), "es" o "en" — ver Localization.
@@ -205,29 +214,39 @@ func _on_energy_tick() -> void:
 	# triggers a save (finish_run, buying, etc.) — a force-close or crash
 	# mid-run would silently lose it. Flush it to disk on a short throttle
 	# instead of on every pickup, so a mid-run save spike doesn't hammer disk I/O.
+	# It goes to another thread: a normal save() is a visible hitch in combat.
+	_collect_background_save()
 	if _save_dirty:
 		var now := Time.get_unix_time_from_system()
-		if now - _last_dirty_save_at >= DIRTY_SAVE_INTERVAL:
-			save()
+		if _background_save_queued or absf(now - _last_dirty_save_at) >= DIRTY_SAVE_INTERVAL:
+			save_in_background()
 			_last_dirty_save_at = now
 
 ## Resets daily/weekly mission counters (and un-claims their missions) once
-## their period has fully elapsed since the last reset. If the system clock
-## has moved backward since the reset point was stored (DST, timezone,
-## manual change, a bad clock getting corrected), `now - reset_at` goes
-## negative and would otherwise never reach the threshold — re-baseline to
-## `now` instead of leaving the period stuck waiting for a "now" that might
-## not arrive for a very long time.
+## their period has fully elapsed since the last reset.
+## GameClock goes back when it had run ahead and the real time arrives. What
+## was claimed ahead stays claimed until that day really comes; more than a
+## day ahead can't come from GameClock (an old save made with a wrong date),
+## so that is the longest wait.
 func _check_period_resets() -> void:
-	var now := Time.get_unix_time_from_system()
-	hourglass_ad_at = minf(hourglass_ad_at, now)
-	login_last_day = mini(login_last_day, _local_day())
+	var now := GameClock.now()
+	var today := GameClock.today()
+	hourglass_ad_at = minf(hourglass_ad_at, now + DAY_SECONDS)
+	login_last_day = mini(login_last_day, today + 1)
+	for id in dungeon_entry_day:
+		dungeon_entry_day[id] = mini(int(dungeon_entry_day[id]), today + 1)
+	free_offers_day = mini(free_offers_day, today + 1)
+	if free_offers_day < today:
+		free_offers_day = today
+		if not claimed_free_offers.is_empty():
+			claimed_free_offers = []
+			free_offers_changed.emit()
+			_autosave()
 	if can_claim_login() != _login_was_claimable:
 		_login_was_claimable = not _login_was_claimable
 		login_changed.emit()
-	if now < daily_reset_at:
-		daily_reset_at = now
-	elif now - daily_reset_at >= DAY_SECONDS:
+	daily_reset_at = minf(daily_reset_at, now + DAY_SECONDS)
+	if now - daily_reset_at >= DAY_SECONDS:
 		daily_reset_at = now
 		daily_kills = 0; daily_gold = 0; daily_runs = 0; daily_chests = 0
 		claimed_daily_missions = []
@@ -235,31 +254,29 @@ func _check_period_resets() -> void:
 		mission_stats["daily"] = {}
 		_daily_cache_seed = -1
 		missions_changed.emit()
-		save()
-	if now < weekly_reset_at:
-		weekly_reset_at = now
-	elif now - weekly_reset_at >= WEEK_SECONDS:
+		_autosave()
+	weekly_reset_at = minf(weekly_reset_at, now + DAY_SECONDS)
+	if now - weekly_reset_at >= WEEK_SECONDS:
 		weekly_reset_at = now
 		weekly_kills = 0; weekly_gold = 0; weekly_runs = 0; weekly_chests = 0
 		claimed_weekly_missions = []
 		claimed_weekly_milestones = []
 		mission_stats["weekly"] = {}
 		missions_changed.emit()
-		save()
+		_autosave()
 
 func seconds_until_daily_reset() -> int:
-	return maxi(0, int(DAY_SECONDS - (Time.get_unix_time_from_system() - daily_reset_at)))
+	return maxi(0, int(DAY_SECONDS - (GameClock.now() - daily_reset_at)))
 
 func seconds_until_weekly_reset() -> int:
-	return maxi(0, int(WEEK_SECONDS - (Time.get_unix_time_from_system() - weekly_reset_at)))
+	return maxi(0, int(WEEK_SECONDS - (GameClock.now() - weekly_reset_at)))
 
 func seconds_until_next_energy() -> int:
 	if energy >= MAX_ENERGY:
 		return 0
-	# fmod() keeps the sign of its input, so a negative `elapsed` (clock moved
-	# backward past energy_timestamp) would otherwise produce a countdown
-	# longer than a full interval instead of a sane one.
-	var elapsed := maxf(0.0, Time.get_unix_time_from_system() - energy_timestamp)
+	var elapsed := GameClock.now() - energy_timestamp
+	if elapsed < 0.0: # Energy recovered ahead of time, see refresh_energy().
+		return int(ceil(ENERGY_INTERVAL - elapsed))
 	var remaining := ENERGY_INTERVAL - fmod(elapsed, ENERGY_INTERVAL)
 	return int(ceil(remaining))
 
@@ -269,11 +286,13 @@ func change_screen(value: String) -> void:
 	# any gold collected this run before that can happen instead of waiting
 	# for the next throttled tick.
 	# RUN-RESUME: pausing (or opening a level-up) also stores the run snapshot.
+	# In the background, so neither hitches: MainLayout does its own save()
+	# when the app really is being suspended or closed.
 	var leaving_playing := screen == "playing" and value != "playing"
 	screen = value
 	screen_changed.emit(value)
 	if leaving_playing and (_save_dirty or _run_snapshot_provider.is_valid()):
-		save()
+		save_in_background()
 		_last_dirty_save_at = Time.get_unix_time_from_system()
 
 func can_start() -> bool:
@@ -287,10 +306,16 @@ func start_run() -> bool:
 	var was_full := energy >= MAX_ENERGY
 	energy -= ENERGY_COST
 	energy_changed.emit(energy)
+	# A daily dungeon's entry is spent the moment the run starts (saved
+	# below), so quitting or losing doesn't give the day's entry back.
+	if is_daily_dungeon(current_stage_context):
+		dungeon_entry_day[str(current_stage_context.get("id", ""))] = GameClock.today()
+		progress_changed.emit()
 	# Spending doesn't reset the regen countdown unless it wasn't running yet
 	# (i.e. energy was full, so there was nothing counting down until now).
 	if was_full:
-		energy_timestamp = Time.get_unix_time_from_system()
+		var now := GameClock.now()
+		energy_timestamp = clampf(energy_timestamp, now, now + MAX_ENERGY * ENERGY_INTERVAL)
 	save()
 	return true
 
@@ -312,10 +337,24 @@ func is_scenario_unlocked(context: Dictionary) -> bool:
 func begin_stage(context: Dictionary) -> bool:
 	if not is_scenario_unlocked(context):
 		return false
+	if is_daily_dungeon(context):
+		if not can_enter_dungeon_today(str(context.get("id", ""))):
+			return false
+		# The run plays at the level the dungeon had when it started.
+		context = context.duplicate()
+		context["dungeon_level"] = dungeon_level(str(context.get("id", "")))
 	current_stage_context = context
 	last_stage_context = context
 	select_map(StringName(str(context.get("id", ""))))
 	return true
+
+## Gems picked up mid-run (a daily gem dungeon's loot).
+func add_gems(amount: int) -> void:
+	if amount <= 0:
+		return
+	gems += amount
+	_save_dirty = true
+	gems_changed.emit(gems)
 
 ## Rewards granted immediately as loot is collected mid-run (gold/xp orbs).
 func add_gold(amount: int) -> void:
@@ -529,12 +568,20 @@ func _apply_stage_clear(context: Dictionary) -> void:
 			dungeons_cleared = index
 			progress_changed.emit()
 			missions_changed.emit()
+		if is_daily_dungeon(context):
+			var id := str(context.get("id", ""))
+			dungeon_levels[id] = mini(DUNGEON_MAX_LEVEL, dungeon_level(id) + 1)
+			progress_changed.emit()
 
 func is_stage_unlocked(index: int) -> bool:
 	return index <= 1 or highest_stage_cleared >= index - 1
 
+## Index (1-based) of the furthest stage the player can play: Inicio opens on it.
+func last_unlocked_stage() -> int:
+	return clampi(highest_stage_cleared + 1, 1, STAGE_COUNT)
+
 func are_dungeons_unlocked() -> bool:
-	return highest_stage_cleared >= DUNGEON_UNLOCK_STAGE
+	return level >= DUNGEON_UNLOCK_LEVEL
 
 func is_dungeon_unlocked(index: int) -> bool:
 	return are_dungeons_unlocked() and (index <= 1 or dungeons_cleared >= index - 1)
@@ -543,12 +590,16 @@ func add_experience(amount: int) -> void:
 	if amount <= 0:
 		return
 	experience += amount
+	var dungeons_were_open := are_dungeons_unlocked()
 	while experience >= experience_to_next:
 		experience -= experience_to_next
 		experience_to_next = int(experience_to_next * 1.25)
 		level += 1
 		level_changed.emit(level)
 	experience_changed.emit(experience, experience_to_next)
+	if not dungeons_were_open and are_dungeons_unlocked():
+		progress_changed.emit()
+		add_notification("¡Mazmorras desbloqueadas!")
 	save()
 
 func set_selected_character(character_id: StringName, texture_path: String = "", sprite_folder: String = "") -> void:
@@ -647,6 +698,29 @@ func set_boss_encounter(active: bool) -> void:
 	boss_encounter_active = active
 	boss_encounter_changed.emit(active)
 
+## Slider value; `persist` false while dragging (saved when it's released).
+func set_music_volume(value: float, persist := true) -> void:
+	music_volume = clampf(value, 0.0, 1.0)
+	apply_audio_volumes()
+	if persist:
+		save()
+
+func set_effects_volume(value: float, persist := true) -> void:
+	effects_volume = clampf(value, 0.0, 1.0)
+	apply_audio_volumes()
+	if persist:
+		save()
+
+## Bus volumes from the sliders: 0 mutes the bus outright.
+func apply_audio_volumes() -> void:
+	for pair in [["Music", music_volume], ["SFX", effects_volume], ["UI", effects_volume]]:
+		var bus := AudioServer.get_bus_index(str(pair[0]))
+		if bus < 0:
+			continue
+		var volume: float = pair[1]
+		AudioServer.set_bus_mute(bus, volume <= 0.001)
+		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(volume, 0.001)))
+
 func set_effects_enabled(value: bool) -> void:
 	effects_enabled = value
 	effects_enabled_changed.emit(value)
@@ -658,6 +732,10 @@ func set_vibration_enabled(value: bool) -> void:
 
 func set_reduce_motion(value: bool) -> void:
 	reduce_motion = value
+	save()
+
+func set_show_run_stats(value: bool) -> void:
+	show_run_stats = value
 	save()
 
 func set_language(value: String) -> void:
@@ -689,7 +767,7 @@ func mark_tutorial_completed() -> void:
 ## them for display and buys by index, never by raw amount/cost.
 ## "usd" marks a real-money offer, sold by the Monetization autoload: it
 ## cannot be bought with gems (cost -1) and buy_*_offer() refuses it.
-## "ad_first" additionally offers the first purchase through a rewarded ad.
+## "ad_first" additionally gives it once a day for a rewarded ad.
 const COIN_OFFERS := [
 	{"id": "recarga_oro_gratis", "amount": 100, "cost": 0, "art": "COINS"},
 	{"id": "recarga_oro_baja", "amount": 500, "cost": -1, "usd": "0,99", "ad_first": true, "art": "STACK"},
@@ -708,11 +786,19 @@ const ESSENCE_OFFERS := [
 	{"id": "recarga_esencia_media", "amount": 500, "cost": -1, "usd": "1,99", "art": "ESSENCE"},
 	{"id": "recarga_esencia_grande", "amount": 1500, "cost": -1, "usd": "4,99", "art": "ESSENCE"},
 ]
+const GEM_OFFERS := [
+	{"id": "recarga_gemas_baja", "amount": 80, "cost": -1, "usd": "0,99", "art": "GEMS"},
+	{"id": "recarga_gemas_media", "amount": 170, "cost": -1, "usd": "1,99", "art": "GEMS"},
+	{"id": "bolsa_gemas_media", "amount": 450, "cost": -1, "usd": "4,99", "art": "GEMS"},
+	{"id": "cofre_gemas_medio", "amount": 950, "cost": -1, "usd": "9,99", "art": "GEMS"},
+	{"id": "cofre_gemas_grande", "amount": 2000, "cost": -1, "usd": "19,99", "art": "GEMS"},
+]
 ## Every catalogue that may hold real-money offers, by delivery kind.
-const STORE_OFFERS := {"coin": COIN_OFFERS, "energy": ENERGY_OFFERS, "essence": ESSENCE_OFFERS}
-## Hourglass packs, bought with gems.
+const STORE_OFFERS := {"gems": GEM_OFFERS, "coin": COIN_OFFERS, "energy": ENERGY_OFFERS, "essence": ESSENCE_OFFERS}
+## Haste rune packs (still "hourglass" in code), bought with gems. The single
+## one is not here: it is free for an ad, and sold for HOURGLASS_GEM_COST gems
+## while that ad waits.
 const HOURGLASS_OFFERS := [
-	{"id": "reloj_arena_1", "amount": 1, "cost": 30, "art": "x1"},
 	{"id": "reloj_arena_3", "amount": 3, "cost": 80, "art": "x3"},
 	{"id": "reloj_arena_5", "amount": 5, "cost": 125, "art": "x5"},
 ]
@@ -725,10 +811,12 @@ const CHEST_TIERS := [
 	{"id": "baul_epico", "title": "BAÚL ÉPICO", "cost": 400, "rarities": ["RARO", "ÉPICO"], "art": "EPIC",
 		"weights": {"rare": 72, "epic": 28}},
 ]
-## One-time "GRATIS" (cost 0) offers — without this they had no claimed-once
-## guard, so the free-coins/free-energy buttons could be tapped indefinitely
-## for unlimited currency. Keys are "coin_<index>"/"energy_<index>".
+## Offers already claimed today: the "GRATIS" ones ("coin_<index>",
+## "energy_<index>") and those paid with an ad (ad_offer_key()). Emptied when
+## the day changes, see _check_period_resets().
 var claimed_free_offers: Array = []
+## Day (GameClock.today()) those claims belong to.
+var free_offers_day := -1
 
 func _is_free_offer_available(key: String) -> bool:
 	return not claimed_free_offers.has(key)
@@ -802,6 +890,9 @@ const ENERGY_OVERFLOW_CAP := 999
 ## (app closed before it was consumed) is never paid out twice.
 const PROCESSED_PURCHASES_KEPT := 200
 var processed_purchases: Array = []
+## token -> offer id of those purchases: when one progress replaces another
+## (cloud save), what was paid for in the discarded one is delivered again.
+var purchase_log: Dictionary = {}
 
 ## {"kind": a STORE_OFFERS key, "index": int, "offer": Dictionary}, or {} when
 ## `offer_id` isn't a real-money offer.
@@ -822,11 +913,11 @@ func store_offer_ids() -> Array[String]:
 				ids.append(str(offer.id))
 	return ids
 
-## Key in claimed_free_offers marking an offer's one-time "watch an ad" claim.
+## Key in claimed_free_offers marking an offer's "watch an ad" claim of the day.
 func ad_offer_key(kind: String, index: int) -> String:
 	return "ad_%s_%d" % [kind, index]
 
-## Whether this offer's first claim is still through a rewarded ad.
+## Whether today's claim of this offer through a rewarded ad is still there.
 func is_ad_offer_pending(offer_id: String) -> bool:
 	var found := find_store_offer(offer_id)
 	if found.is_empty() or not bool(found.offer.get("ad_first", false)):
@@ -855,21 +946,48 @@ func _deliver_store_offer(found: Dictionary) -> void:
 			energy_countdown_changed.emit(seconds_until_next_energy())
 	SfxPlayer.play("economy/purchase_success.wav", false)
 
+## Tokens delivered in this session whose save failed: not safe to consume yet.
+var _unsaved_purchases := {}
+
 ## Delivers a paid offer. `purchase_token` identifies the store purchase: the
-## same token is granted only once. Returns false for unknown offers.
+## same token is granted only once. True only when the delivery is already on
+## disk, which is what makes it safe to consume the purchase in the store.
+## False for unknown offers and failed saves; calling again with the same
+## token retries the save without delivering twice.
 func grant_store_offer(offer_id: String, purchase_token: String) -> bool:
 	var found := find_store_offer(offer_id)
 	if found.is_empty():
 		return false
 	if purchase_token != "":
 		if processed_purchases.has(purchase_token):
-			return true
-		processed_purchases.append(purchase_token)
-		while processed_purchases.size() > PROCESSED_PURCHASES_KEPT:
-			processed_purchases.pop_front()
+			if _unsaved_purchases.has(purchase_token) and save():
+				_unsaved_purchases.erase(purchase_token)
+			return not _unsaved_purchases.has(purchase_token)
+		_record_purchase(purchase_token, offer_id)
 	_deliver_store_offer(found)
-	save()
-	return true
+	if save():
+		return true
+	if purchase_token != "":
+		_unsaved_purchases[purchase_token] = true
+	return false
+
+func _record_purchase(token: String, offer_id: String) -> void:
+	processed_purchases.append(token)
+	purchase_log[token] = offer_id
+	while processed_purchases.size() > PROCESSED_PURCHASES_KEPT:
+		purchase_log.erase(processed_purchases.pop_front())
+
+## Delivers the purchases of another progress that this one doesn't have.
+## Callers save.
+func absorb_purchases(log: Variant) -> void:
+	if not log is Dictionary:
+		return
+	for token in log:
+		var found := find_store_offer(str(log[token]))
+		if str(token) == "" or found.is_empty() or processed_purchases.has(str(token)):
+			continue
+		_record_purchase(str(token), str(log[token]))
+		_deliver_store_offer(found)
 
 ## Delivers an "ad first" offer after its rewarded ad was watched (once), or
 ## the free hourglass (once every HOURGLASS_AD_SECONDS).
@@ -877,7 +995,7 @@ func grant_ad_offer(offer_id: String) -> bool:
 	if offer_id == HOURGLASS_AD_ID:
 		if hourglass_ad_seconds_left() > 0:
 			return false
-		hourglass_ad_at = Time.get_unix_time_from_system()
+		hourglass_ad_at = GameClock.now()
 		_deliver_store_offer({"kind": "hourglass", "offer": {"amount": 1}})
 		save()
 		return true
@@ -922,7 +1040,7 @@ var _hourglass_seen_at := 0.0
 func hourglass_seconds_left() -> int:
 	if hourglass_ends_at <= 0.0:
 		return 0
-	return maxi(0, int(ceil(hourglass_ends_at - Time.get_unix_time_from_system())))
+	return maxi(0, int(ceil(hourglass_ends_at - GameClock.now())))
 
 ## The same, for the current run: dungeons are never sped up.
 func run_boost_seconds_left() -> int:
@@ -937,11 +1055,27 @@ var hourglass_ad_at := 0.0
 func hourglass_ad_seconds_left() -> int:
 	if hourglass_ad_at <= 0.0:
 		return 0
-	return maxi(0, int(ceil(hourglass_ad_at + HOURGLASS_AD_SECONDS - Time.get_unix_time_from_system())))
+	return maxi(0, int(ceil(hourglass_ad_at + HOURGLASS_AD_SECONDS - GameClock.now())))
+
+## The single rune costs this many gems, but only once the free one was
+## taken: while it can be had for an ad, it is not sold.
+const HOURGLASS_GEM_COST := 30
+
+func buy_hourglass_with_gems() -> bool:
+	if hourglass_ad_seconds_left() <= 0 or gems < HOURGLASS_GEM_COST:
+		SfxPlayer.play("economy/purchase_failed.wav", false)
+		return false
+	gems -= HOURGLASS_GEM_COST
+	gems_changed.emit(gems)
+	hourglasses += 1
+	hourglass_changed.emit()
+	SfxPlayer.play("economy/purchase_success.wav", false)
+	save()
+	return true
 
 ## -- Daily gift: seven in a row, then the week starts again --
 
-## One per calendar day. Skipping a day doesn't lose the place in the week.
+## One per day. Skipping a day doesn't lose the place in the week.
 const LOGIN_REWARDS := [
 	{"kind": "hourglass", "amount": 1},
 	{"kind": "coin", "amount": 200},
@@ -953,16 +1087,12 @@ const LOGIN_REWARDS := [
 ]
 ## Gifts claimed ever; the place in the week is this modulo 7.
 var login_claims := 0
-## Local calendar day (since 1970) of the last claim, -1 for never.
+## Day (GameClock.today()) of the last claim, -1 for never.
 var login_last_day := -1
 var _login_was_claimable := false
 
-func _local_day() -> int:
-	var offset := float(Time.get_time_zone_from_system().get("bias", 0)) * 60.0
-	return int(floor((Time.get_unix_time_from_system() + offset) / DAY_SECONDS))
-
 func can_claim_login() -> bool:
-	return _local_day() > login_last_day
+	return GameClock.today() > login_last_day
 
 ## Gifts already claimed in the week on screen: right after the seventh, the
 ## finished week stays until the next day.
@@ -976,7 +1106,7 @@ func claim_login() -> Dictionary:
 		return {}
 	var reward: Dictionary = LOGIN_REWARDS[login_claims % LOGIN_REWARDS.size()]
 	login_claims += 1
-	login_last_day = _local_day()
+	login_last_day = GameClock.today()
 	_login_was_claimable = false
 	_deliver_store_offer({"kind": reward.kind, "offer": reward})
 	save()
@@ -1003,7 +1133,7 @@ func buy_hourglass_offer(index: int) -> bool:
 func use_hourglass() -> bool:
 	if hourglasses <= 0 or screen in ["playing", "paused", "level_up"]:
 		return false
-	var now := Time.get_unix_time_from_system()
+	var now := GameClock.now()
 	hourglasses -= 1
 	hourglass_ends_at = maxf(now, hourglass_ends_at) + HOURGLASS_SECONDS
 	_hourglass_seen_at = now
@@ -1011,12 +1141,12 @@ func use_hourglass() -> bool:
 	save()
 	return true
 
-## Every second. Setting the device clock back doesn't give time back: the end
+## Every second. The clock going back doesn't give time back: the end
 ## moves back with it.
 func _tick_hourglass() -> void:
 	if hourglass_ends_at <= 0.0:
 		return
-	var now := Time.get_unix_time_from_system()
+	var now := GameClock.now()
 	if now < _hourglass_seen_at:
 		hourglass_ends_at -= _hourglass_seen_at - now
 	_hourglass_seen_at = now
@@ -1060,7 +1190,7 @@ func get_upgrade_level(kind: String) -> int:
 func set_upgrade_level(kind: String, value: int) -> void:
 	match kind:
 		"damage": permanent_damage = clampi(value, 0, 10)
-		"health": permanent_health = clampi(value, 0, 10)
+		"health": permanent_health = clampi(value, 0, UpgradeCatalog.max_level("health"))
 		"speed": permanent_speed = clampi(value, 0, 10)
 		_:
 			if UpgradeCatalog.has(kind):
@@ -1207,6 +1337,35 @@ const LOOT_TABLES := {
 	"dungeon_first": {"chance": 1.0, "weights": {"epic": 85, "epic_plus": 12, "legendary": 3}},
 	"weekly_milestone": {"chance": 1.0, "weights": {"rare": 60, "epic": 40}},
 }
+## -- Daily dungeons: one entry a day each; every win raises its level --
+
+## Dungeons whose map data has "daily": true are played once per local day
+## and climb from level 1 to DUNGEON_MAX_LEVEL, one level per victory. Each
+## level adds DUNGEON_LOOT_STEP to their loot and DUNGEON_DIFFICULTY_STEP
+## to enemy health and damage.
+const DUNGEON_MAX_LEVEL := 6
+const DUNGEON_LOOT_STEP := 0.25
+const DUNGEON_DIFFICULTY_STEP := 0.20
+## Dungeon id -> level (1..DUNGEON_MAX_LEVEL); missing means 1.
+var dungeon_levels := {}
+## Dungeon id -> day (GameClock.today()) its entry was last spent.
+var dungeon_entry_day := {}
+
+static func is_daily_dungeon(context: Dictionary) -> bool:
+	return str(context.get("type", "")) == "dungeon" and bool(context.get("daily", false))
+
+func dungeon_level(id: String) -> int:
+	return clampi(int(dungeon_levels.get(id, 1)), 1, DUNGEON_MAX_LEVEL)
+
+func can_enter_dungeon_today(id: String) -> bool:
+	return int(dungeon_entry_day.get(id, -1)) < GameClock.today()
+
+static func dungeon_loot_multiplier(dungeon_level_value: int) -> float:
+	return 1.0 + DUNGEON_LOOT_STEP * (clampi(dungeon_level_value, 1, DUNGEON_MAX_LEVEL) - 1)
+
+static func dungeon_difficulty_multiplier(dungeon_level_value: int) -> float:
+	return 1.0 + DUNGEON_DIFFICULTY_STEP * (clampi(dungeon_level_value, 1, DUNGEON_MAX_LEVEL) - 1)
+
 ## Esencia for clearing a dungeon again: base + per dungeon index.
 const DUNGEON_REPEAT_ESSENCE := 30
 const DUNGEON_REPEAT_ESSENCE_STEP := 15
@@ -1730,13 +1889,12 @@ func _grant_milestone_reward(entry: Dictionary, finish: bool = true) -> void:
 func refresh_energy() -> void:
 	if energy >= MAX_ENERGY:
 		return
-	var now := Time.get_unix_time_from_system()
+	var now := GameClock.now()
 	if energy_timestamp > now:
-		# Stored timestamp is ahead of the system clock (it was set forward
-		# and then corrected back) — without this, regen would stay stuck
-		# until real time caught up to that bogus future point, possibly for
-		# a very long time. Re-baseline instead of granting or losing energy.
-		energy_timestamp = now
+		# GameClock went back: that energy was recovered ahead of time, so the
+		# next one waits for it. At most what a full refill takes, which is
+		# all that could be gained.
+		energy_timestamp = minf(energy_timestamp, now + MAX_ENERGY * ENERGY_INTERVAL)
 		return
 	var recovered := int((now - energy_timestamp) / ENERGY_INTERVAL)
 	if recovered > 0:
@@ -1745,45 +1903,84 @@ func refresh_energy() -> void:
 		# the following point keeps its correct phase instead of resetting.
 		energy_timestamp += recovered * ENERGY_INTERVAL
 		energy_changed.emit(energy)
-		save()
+		_autosave()
 
 ## Las pruebas automáticas (tools/run_tests.gd) lo apagan para no tocar el
 ## guardado real del jugador.
 var persistence_enabled := true
 
-func save() -> void:
+## Writes everything now. True once it is verified on disk; false when it
+## failed (it stays dirty and is retried) or an open batch postponed it.
+func save() -> bool:
 	if _save_batch_depth > 0:
 		_save_dirty = true
-		return
+		return false
 	_refresh_run_snapshot()
 	if not persistence_enabled:
 		_save_dirty = false
-		return
+		return true
 	_wait_for_background_save()
-	_store_payload(save_payload())
-	_save_dirty = false
+	var ok := _store_payload(save_payload())
+	_save_dirty = not ok
+	_background_save_queued = false
+	return ok
 
-func _store_payload(payload: Dictionary) -> void:
-	var data := _read_save()
-	data.merge(payload, true)
-	_write_save(data)
+## For saves the game does on its own (energy, resets): never a hitch in the
+## middle of a run.
+func _autosave() -> void:
+	if screen == "playing":
+		save_in_background()
+	else:
+		save()
+
+## What the last verified write left in the main save: its MD5, and the keys
+## in it that save_payload() doesn't know (kept as they are). While the file
+## still matches, a save doesn't need to read and parse it again. Only
+## _store_payload() touches these, and two of those never overlap.
+var _stored_md5 := ""
+var _stored_extra := {}
+
+func _store_payload(payload: Dictionary) -> bool:
+	var main_ok := _stored_md5 != "" and FileAccess.file_exists(_save_path) and FileAccess.get_md5(_save_path) == _stored_md5
+	if not main_ok:
+		var data := _read_save_file(_save_path)
+		main_ok = not data.is_empty()
+		if not main_ok:
+			data = _read_save()
+		_stored_extra = {}
+		for key in data:
+			if not payload.has(key):
+				_stored_extra[key] = data[key]
+	var text := _signed(JSON.stringify(_stored_extra.merged(payload, true)))
+	var ok := _write_save(text, main_ok)
+	_stored_md5 = text.md5_text() if ok else ""
+	return ok
 
 ## Same as save(), but the slow part (reading, verifying and writing the file:
-## a visible hitch with a full map) runs on another thread. For the periodic
-## autosave only: everything else, like leaving the app, must know the file is
-## written before going on. save() and load_save() wait for a write still in
-## progress, so two never overlap and the newest always lands last.
+## a visible hitch with a full map) runs on another thread. For saves during a
+## run (autosave, gold, level-ups, pause, boss): leaving the app or a purchase
+## must know the file is written before going on. save() and load_save() wait
+## for a write still in progress, so two never overlap and the newest always
+## lands last. Asking again while one is still writing doesn't wait: the next
+## tick (1 s) writes the newest state.
 var _background_save := -1
+var _background_save_ok := true # set by the thread, read once it finished
+var _background_save_queued := false
 
 func save_in_background() -> void:
 	if _save_batch_depth > 0:
 		_save_dirty = true
 		return
+	_collect_background_save()
+	if _background_save != -1:
+		_save_dirty = true
+		_background_save_queued = true
+		return
+	_background_save_queued = false
 	_refresh_run_snapshot()
 	if not persistence_enabled:
 		_save_dirty = false
 		return
-	_wait_for_background_save()
 	# The thread gets its own copy. The run snapshot is already one: it is
 	# built fresh every time and never edited.
 	var run = active_run if not active_run.is_empty() else null
@@ -1791,14 +1988,21 @@ func save_in_background() -> void:
 	payload.erase("active_run")
 	payload = payload.duplicate(true)
 	payload["active_run"] = run
-	_background_save = WorkerThreadPool.add_task(_store_payload.bind(payload), false, "Emberfall autosave")
+	_background_save = WorkerThreadPool.add_task(func(): _background_save_ok = _store_payload(payload), false, "Emberfall autosave")
 	_save_dirty = false
+
+## Closes a background write that already finished, without waiting.
+func _collect_background_save() -> void:
+	if _background_save != -1 and WorkerThreadPool.is_task_completed(_background_save):
+		_wait_for_background_save()
 
 func _wait_for_background_save() -> void:
 	if _background_save == -1:
 		return
 	WorkerThreadPool.wait_for_task_completion(_background_save)
 	_background_save = -1
+	if not _background_save_ok:
+		_save_dirty = true # retried by the next tick
 
 func _exit_tree() -> void:
 	_wait_for_background_save()
@@ -1825,14 +2029,16 @@ func save_payload() -> Dictionary:
 		"hero_stats": hero_stats, "unlocked_weapons": unlocked_weapons,
 		"discovered_abilities": discovered_abilities, "discovered_evolutions": discovered_evolutions, "bestiary": bestiary,
 		"music": music_enabled, "effects": effects_enabled, "tutorial_completed": tutorial_completed,
-		"vibration": vibration_enabled, "reduce_motion": reduce_motion, "joystick_size": joystick_size, "language": language,
+		"music_volume": music_volume, "effects_volume": effects_volume,
+		"vibration": vibration_enabled, "reduce_motion": reduce_motion, "show_run_stats": show_run_stats, "joystick_size": joystick_size, "language": language,
 		"level": level, "experience": experience, "experience_to_next": experience_to_next,
 		"selected_character_id": str(selected_character_id), "selected_character_texture": selected_character_texture,
 		"selected_character_sprite_folder": selected_character_sprite_folder,
 		"selected_map_id": str(selected_map_id), "notifications": notifications,
 		"highest_stage_cleared": highest_stage_cleared, "dungeons_cleared": dungeons_cleared, "first_clears": first_clears,
-		"claimed_free_offers": claimed_free_offers,
-		"processed_purchases": processed_purchases,
+		"dungeon_levels": dungeon_levels, "dungeon_entry_day": dungeon_entry_day,
+		"claimed_free_offers": claimed_free_offers, "free_offers_day": free_offers_day,
+		"processed_purchases": processed_purchases, "purchase_log": purchase_log, "cloud": cloud_state, "clock": GameClock.snapshot(),
 		"owned_characters": owned_characters.map(func(id): return str(id)),
 		"equipment_inventory": equipment_inventory, "equipped_by_type": equipped_by_type,
 		"next_item_uid": _next_item_uid,
@@ -1843,6 +2049,64 @@ func save_payload() -> Dictionary:
 		"mission_stats": mission_stats,
 		"claimed_daily_milestones": claimed_daily_milestones, "claimed_weekly_milestones": claimed_weekly_milestones,
 	}
+
+## -- Cloud save (scripts/systems/cloud_save.gd) ------------------------------
+## What this phone knows about its cloud copy: ids it wrote or took (newest
+## last), the last one confirmed, when, and the progress it had.
+var cloud_state: Dictionary = {}
+
+## Settings of the phone, not progress: they stay when a cloud copy arrives.
+const DEVICE_KEYS := ["music", "effects", "music_volume", "effects_volume", "vibration", "reduce_motion", "show_run_stats", "joystick_size", "language", "clock"]
+## Change on their own with the clock: not a reason to make a new copy.
+const CLOCK_KEYS := ["energy", "energy_timestamp", "hourglass_seen_at", "daily_reset_at", "weekly_reset_at"]
+
+## The progress, without phone settings, the half-played run or cloud data.
+func cloud_profile() -> Dictionary:
+	var profile := save_payload()
+	for key in DEVICE_KEYS + ["active_run", "cloud"]:
+		profile.erase(key)
+	return profile
+
+## Same text for the same progress, also after a trip through the save file
+## (JSON turns every number into a float).
+func progress_fingerprint() -> String:
+	var profile := cloud_profile()
+	for key in CLOCK_KEYS:
+		profile.erase(key)
+	return JSON.stringify(JSON.parse_string(JSON.stringify(profile)), "", true).md5_text()
+
+## Nothing played or paid for: replacing it loses nothing.
+func is_fresh_profile() -> bool:
+	return level <= 1 and experience <= 0 and highest_stage_cleared <= 0 and dungeons_cleared <= 0 \
+			and _safe_int(run_stats.get("lifetime_kills"), 0) <= 0 and processed_purchases.is_empty() and active_run.is_empty()
+
+func progress_summary() -> Dictionary:
+	return {"level": level, "stage": highest_stage_cleared, "gold": gold, "gems": gems}
+
+## Replaces this phone's progress with a cloud copy. Keeps its settings,
+## delivers the purchases only it had, and leaves the old progress in a file
+## next to the save. False (and nothing changed) if it can't be saved.
+func adopt_cloud_profile(profile: Dictionary, state: Dictionary) -> bool:
+	var before := save_payload().duplicate(true)
+	if persistence_enabled:
+		var file := FileAccess.open(_save_path.get_basename() + ".antes_de_nube.json", FileAccess.WRITE)
+		if file == null or not file.store_string(_signed(JSON.stringify(before))):
+			return false
+		file.close()
+	var data := profile.duplicate(true)
+	for key in DEVICE_KEYS:
+		data[key] = before[key]
+	data.erase("active_run")
+	data["cloud"] = state
+	load_data(_migrate_save(data))
+	# Before the purchases: if any is added, the next sync uploads it.
+	cloud_state["fingerprint"] = progress_fingerprint()
+	absorb_purchases(before["purchase_log"])
+	if save():
+		return true
+	load_data(before)
+	_save_dirty = true
+	return false
 
 const SAVE_FORMAT_VERSION := 1
 
@@ -1879,13 +2143,15 @@ func _migrate_save(data: Dictionary) -> Dictionary:
 
 func load_save() -> void:
 	_wait_for_background_save()
-	load_data(_migrate_save(_read_save()))
+	var data := _read_save()
+	GameClock.restore(data.get("clock"))
+	load_data(_migrate_save(data))
 
 ## Applies a save dictionary (already migrated). Split from load_save() so
 ## the tests can feed it data without touching the player's file.
 func load_data(data: Dictionary) -> void:
 	energy =clampi(_safe_int(data.get("energy"), MAX_ENERGY), 0, ENERGY_OVERFLOW_CAP)
-	energy_timestamp = _safe_float(data.get("energy_timestamp"), Time.get_unix_time_from_system())
+	energy_timestamp = _safe_float(data.get("energy_timestamp"), GameClock.now())
 	gold = maxi(0, _safe_int(data.get("gold"), 0))
 	gems = maxi(0, _safe_int(data.get("gems"), 0))
 	essence = maxi(0, _safe_int(data.get("essence"), 0))
@@ -1897,7 +2163,11 @@ func load_data(data: Dictionary) -> void:
 	login_last_day = maxi(-1, _safe_int(data.get("login_last_day"), -1))
 	high_score = maxi(0, _safe_int(data.get("high_score"), 0))
 	permanent_damage = clampi(_safe_int(data.get("damage"), 0), 0, 10)
-	permanent_health = clampi(_safe_int(data.get("health"), 0), 0, 10)
+	# Vitalidad went from 10 levels to 6: the levels past it are paid
+	# back once (the save then holds the new max).
+	var saved_health := clampi(_safe_int(data.get("health"), 0), 0, 10)
+	permanent_health = mini(saved_health, UpgradeCatalog.max_level("health"))
+	gold += UpgradeCatalog.cost_between("health", permanent_health, saved_health)
 	permanent_speed = clampi(_safe_int(data.get("speed"), 0), 0, 10)
 	permanent_upgrades = {}
 	var stored_upgrades = data.get("permanent_upgrades", {})
@@ -1942,9 +2212,13 @@ func load_data(data: Dictionary) -> void:
 				bestiary[str(key)] = maxi(0, _safe_int(stored_bestiary[key], 0))
 	music_enabled = _safe_bool(data.get("music"), true)
 	effects_enabled = _safe_bool(data.get("effects"), true)
+	music_volume = clampf(_safe_float(data.get("music_volume"), 1.0), 0.0, 1.0)
+	effects_volume = clampf(_safe_float(data.get("effects_volume"), 1.0), 0.0, 1.0)
+	apply_audio_volumes()
 	tutorial_completed = _safe_bool(data.get("tutorial_completed"), false)
 	vibration_enabled = _safe_bool(data.get("vibration"), true)
 	reduce_motion = _safe_bool(data.get("reduce_motion"), false)
+	show_run_stats = _safe_bool(data.get("show_run_stats"), true)
 	joystick_size = clampi(_safe_int(data.get("joystick_size"), 1), 0, JOYSTICK_SCALES.size() - 1)
 	language = str(data.get("language", "auto"))
 	if not language in ["auto", "es", "en"]:
@@ -1961,12 +2235,31 @@ func load_data(data: Dictionary) -> void:
 	notifications = stored_notifications if stored_notifications is Array else []
 	highest_stage_cleared = clampi(_safe_int(data.get("highest_stage_cleared"), 0), 0, STAGE_COUNT)
 	dungeons_cleared = maxi(0, _safe_int(data.get("dungeons_cleared"), 0))
+	dungeon_levels = {}
+	var stored_levels = data.get("dungeon_levels", {})
+	if stored_levels is Dictionary:
+		for id in stored_levels:
+			dungeon_levels[str(id)] = clampi(_safe_int(stored_levels[id], 1), 1, DUNGEON_MAX_LEVEL)
+	dungeon_entry_day = {}
+	var stored_days = data.get("dungeon_entry_day", {})
+	if stored_days is Dictionary:
+		for id in stored_days:
+			dungeon_entry_day[str(id)] = _safe_int(stored_days[id], -1)
 	var stored_first_clears = data.get("first_clears", [])
 	first_clears = (stored_first_clears as Array).filter(func(v): return v is String) if stored_first_clears is Array else []
 	var stored_purchases = data.get("processed_purchases", [])
 	processed_purchases = (stored_purchases as Array).filter(func(v): return v is String) if stored_purchases is Array else []
+	purchase_log = {}
+	var stored_log = data.get("purchase_log", {})
+	if stored_log is Dictionary:
+		for token in stored_log:
+			if stored_log[token] is String and processed_purchases.has(token):
+				purchase_log[token] = stored_log[token]
+	var stored_cloud = data.get("cloud", {})
+	cloud_state = stored_cloud if stored_cloud is Dictionary and stored_cloud.get("ids", []) is Array else {}
 	var stored_claimed_free_offers = data.get("claimed_free_offers", [])
 	claimed_free_offers = (stored_claimed_free_offers as Array).filter(func(v): return v is String) if stored_claimed_free_offers is Array else []
+	free_offers_day = _safe_int(data.get("free_offers_day", -1), -1)
 	var stored_owned = data.get("owned_characters", [])
 	owned_characters = (stored_owned as Array).filter(func(id): return id is String or id is StringName).map(func(id): return StringName(str(id))) if stored_owned is Array else []
 	if owned_characters.is_empty():
@@ -1999,8 +2292,8 @@ func load_data(data: Dictionary) -> void:
 		var current_value = equipped_by_type.get(equipment_type)
 		if not (current_value is String or current_value is StringName):
 			equipped_by_type[equipment_type] = ""
-	daily_reset_at = _safe_float(data.get("daily_reset_at"), Time.get_unix_time_from_system())
-	weekly_reset_at = _safe_float(data.get("weekly_reset_at"), Time.get_unix_time_from_system())
+	daily_reset_at = _safe_float(data.get("daily_reset_at"), GameClock.now())
+	weekly_reset_at = _safe_float(data.get("weekly_reset_at"), GameClock.now())
 	daily_kills = maxi(0, _safe_int(data.get("daily_kills"), 0))
 	daily_gold = maxi(0, _safe_int(data.get("daily_gold"), 0))
 	daily_runs = maxi(0, _safe_int(data.get("daily_runs"), 0))
@@ -2068,27 +2361,66 @@ func _read_save_file(path: String) -> Dictionary:
 	if file == null:
 		push_error("Emberfall: no se pudo abrir %s (error %d)" % [path, FileAccess.get_open_error()])
 		return {}
-	var parsed = JSON.parse_string(file.get_as_text())
-	return parsed if parsed is Dictionary else {}
+	var text := file.get_as_text()
+	var parsed = JSON.parse_string(text)
+	if not parsed is Dictionary:
+		return {}
+	if not _signature_ok(text):
+		push_warning("Emberfall: %s no tiene una firma válida" % path)
+		if _require_signature:
+			return {}
+	parsed.erase("sig")
+	return parsed
+
+## The save starts with {"sig":"<64 hex>", an HMAC of everything after it: an
+## edited file counts as damaged and the backup is used instead. It only makes
+## cheating harder: the key travels inside the game.
+const SIGNATURE_KEY := "emberfall/guardado/1/%s"
+const SIGNATURE_START := "{\"sig\":\""
+const SIGNATURE_SIZE := 64
+## Debug builds accept unsigned or edited saves, to test with them and to keep
+## the ones from before the signature.
+var _require_signature := not OS.is_debug_build()
+
+func _signature_of(body: String) -> String:
+	var key := (SIGNATURE_KEY % "ceniza-y-brasa").sha256_buffer()
+	return Crypto.new().hmac_digest(HashingContext.HASH_SHA256, key, body.to_utf8_buffer()).hex_encode()
+
+## `text` is a JSON object with at least one key.
+func _signed(text: String) -> String:
+	var body := text.substr(1)
+	return SIGNATURE_START + _signature_of(body) + "\"," + body
+
+func _signature_ok(text: String) -> bool:
+	if not text.begins_with(SIGNATURE_START):
+		return false
+	var body_at := SIGNATURE_START.length() + SIGNATURE_SIZE + 2
+	return text.substr(SIGNATURE_START.length(), SIGNATURE_SIZE) == _signature_of(text.substr(body_at))
 
 ## Write-temp-verify-replace: never touches the main save or its backup
 ## until the new data is confirmed to round-trip through the JSON parser,
-## and never promotes a corrupt main save into the backup slot.
-func _write_save(data: Dictionary) -> void:
+## and never promotes a corrupt main save (`main_ok` false) into the backup
+## slot. The main save becomes the backup by renaming it: closing the app
+## between the two renames leaves the backup, which _read_save() picks up.
+## True when the new data is in place.
+func _write_save(text: String, main_ok: bool) -> bool:
 	var temp_file := FileAccess.open(_temp_path, FileAccess.WRITE)
 	if temp_file == null:
 		push_error("Emberfall: no se pudo escribir el guardado temporal (error %d)" % FileAccess.get_open_error())
-		return
-	temp_file.store_string(JSON.stringify(data))
+		return false
+	temp_file.store_string(text)
 	temp_file.close()
 	if _read_save_file(_temp_path).is_empty():
 		push_error("Emberfall: el guardado temporal no se pudo verificar, se descarta")
 		DirAccess.remove_absolute(_temp_path)
-		return
-	if not _read_save_file(_save_path).is_empty():
+		return false
+	if main_ok:
 		if FileAccess.file_exists(_backup_path):
 			DirAccess.remove_absolute(_backup_path)
-		DirAccess.copy_absolute(_save_path, _backup_path)
+		DirAccess.rename_absolute(_save_path, _backup_path)
 	if FileAccess.file_exists(_save_path):
 		DirAccess.remove_absolute(_save_path)
-	DirAccess.rename_absolute(_temp_path, _save_path)
+	var error := DirAccess.rename_absolute(_temp_path, _save_path)
+	if error != OK:
+		push_error("Emberfall: no se pudo reemplazar el guardado (error %d)" % error)
+	return error == OK

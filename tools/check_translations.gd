@@ -38,6 +38,7 @@ func _run() -> void:
 	_characters = load("res://scripts/data/character_catalog.gd")
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
+	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
 	for hero in _characters.load_all():
 		_hero_names.append(str(hero.display_name).to_upper())
 	var main: Node = load("res://scenes/MainLayout.tscn").instantiate()
@@ -53,6 +54,22 @@ func _run() -> void:
 		_collect(main, "modal " + str(modal))
 		main.close_active_modal()
 		await _frames(2)
+	var cloud: Node = root.get_node("CloudSave")
+	for status in cloud.Status.values():
+		cloud.status = status
+		if not cloud.is_available():
+			continue
+		main.open_modal(&"settings")
+		await _frames(4)
+		_collect(main, "nube, estado %d" % status)
+		main.close_active_modal()
+		await _frames(2)
+	cloud._choice = {"saved_at": 1.0, "summary": {"level": 5, "stage": 4, "gold": 10, "gems": 2}}
+	main.open_modal(&"cloud_choice")
+	await _frames(4)
+	_collect(main, "nube, elegir")
+	main.close_active_modal()
+	await _frames(2)
 	# Ventanas que solo aparecen al tocar algo.
 	main.navigate_to(&"home")
 	for owned in [0, 2]:
@@ -60,7 +77,7 @@ func _run() -> void:
 		await _frames(2)
 		main.current_screen._open_hourglass()
 		await _frames(4)
-		_collect(main, "reloj de arena")
+		_collect(main, "runa de aceleración")
 		main.close_active_modal()
 		await _frames(2)
 	_state.gems = 100000
@@ -70,7 +87,7 @@ func _run() -> void:
 		main.current_screen._buy_chests(0, count)
 		await _frames(4)
 		_collect(main, "baúl abierto x%d" % count)
-	_check("El reloj de arena se agotó", "partida")
+	_check("La runa de aceleración se agotó", "partida")
 	_check_catalogues()
 	print("Textos revisados: %d" % _seen)
 	if _missing.is_empty():

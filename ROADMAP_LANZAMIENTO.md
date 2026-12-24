@@ -2,6 +2,8 @@
 
 Fecha de auditoría: 9 de septiembre de 2026. Plataforma confirmada por el propietario: **Android primero**.
 
+> **Nota del 22 de diciembre de 2026.** La auditoría de abajo describe el proyecto de septiembre: sus números de línea, conteos y parte de los hallazgos ya no coinciden con el código. El estado actual está en `README.md`; las prioridades y la matriz de verificación siguen vigentes como referencia.
+
 **Diagnóstico: prototipo avanzado con sistemas de metaprogresión; todavía no es una versión candidata a publicación.** Hay una base aprovechable y suficiente para producir el juego. La principal distancia al mercado está en la variedad del combate, la identidad de los personajes, la protección del progreso y la validación del producto en teléfonos reales.
 
 Este documento fija una propuesta de alcance, una secuencia de producción y condiciones verificables de lanzamiento. Las cifras de tiempo y calidad son objetivos de planificación, no resultados medidos ni garantías de ventas. La fecha comercial se decide al superar los controles de salida.
@@ -23,7 +25,7 @@ Se ejecutó la importación del editor sin interfaz con Godot `4.7.2.stable.offi
 | Fusiones | 5 recetas detectadas por nivel de habilidades | Solo agregan nombres a un array; falta comportamiento de combate y comunicación |
 | Personajes | 14 recursos con sprites, precios, requisitos y variaciones de ataque | Gran parte comparte reglas; fuego/hielo/veneno no conceden automáticamente su efecto elemental |
 | Campaña | 10 entradas con nombres, desbloqueos y recompensas | `game_world.gd` no usa el contexto para cambiar mapa, oleadas o jefe |
-| Mazmorras | 3 entradas; desbloqueo después de la pantalla 10 | Comparten el mismo mundo de combate; falta experiencia propia |
+| Mazmorras | 3 entradas; desbloqueo al nivel 15 de la cuenta (`DUNGEON_UNLOCK_LEVEL`) | Comparten el mismo mundo de combate; falta experiencia propia |
 | Progresión | Oro, gemas, nivel de cuenta, 3 mejoras permanentes | Curvas de adquisición, utilidad del nivel de cuenta y límites claros |
 | Equipo | 6 espacios, 18 objetos, 3 rarezas, cofres con oro | Comparación clara, duplicados, crecimiento del inventario y balance |
 | Misiones | 3 diarias y 4 semanales con reclamo persistente | Validar periodos, reloj, cambios de fecha y recompensas únicas |
@@ -248,4 +250,4 @@ La versión 1.0 se publica únicamente cuando todas estas condiciones tienen evi
 
 Las primeras 72 horas se revisan incidencias y señales de estabilidad a diario, con un responsable asignado. Ante corrupción o cierre sistemático se limita nueva distribución donde la tienda lo permita y se prepara un hotfix; no se asume que se puede instalar una versión anterior encima de una nueva. Toda corrección conserva compatibilidad de guardados.
 
-La versión 1.1 puede recuperar los héroes y mazmorras diferidos según uso y demanda. Multijugador, PvP, clanes, temporadas, cuentas propias, sincronización en nube e iOS quedan fuera de esta 1.0. La expansión empieza después de demostrar estabilidad y una razón observable para volver a jugar.
+La versión 1.1 puede recuperar los héroes y mazmorras diferidos según uso y demanda. Multijugador, PvP, clanes, temporadas, cuentas propias e iOS quedan fuera de esta 1.0. El guardado en la nube con Google Play Games se adelantó por pedido del usuario el 2026-12-24 (`odd/tasks/guardado-en-la-nube.md`). La expansión empieza después de demostrar estabilidad y una razón observable para volver a jugar.

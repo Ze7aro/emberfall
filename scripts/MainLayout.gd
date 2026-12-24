@@ -19,6 +19,9 @@ var _active_modal_content: Control
 var _active_game: Node
 var _active_game_ui: Node
 var _starting_run := false
+## Art and sounds of the run in progress: held so the boss or an enemy type
+## that shows up late is already in memory. Released when the run ends.
+var _run_resources: Array[Resource] = []
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -51,6 +54,68 @@ func _ready() -> void:
 	navigate_to(&"home")
 	if GameState.can_claim_login():
 		open_modal(&"login")
+	if _notice_after_reload != "":
+		_show_toast(_notice_after_reload)
+		_notice_after_reload = ""
+	GameClock.connection_needed.connect(func():
+		if not is_instance_valid(_active_game):
+			_show_toast("Conéctate a internet para recibir los premios de hoy."))
+	CloudSave.can_sync = func(): return not (is_instance_valid(_active_game) or _starting_run or _cloud_choice_open)
+	CloudSave.notice.connect(_show_toast)
+	CloudSave.profile_replaced.connect(_on_profile_replaced)
+	CloudSave.choice_needed.connect(func():
+		_cloud_choice_waiting = true
+		_offer_cloud_choice())
+	modal_closed.connect(func(_id):
+		_cloud_choice_open = false
+		_offer_cloud_choice.call_deferred())
+
+## Another phone left a different progress in the cloud: asks which one to
+## keep, as soon as nothing else is open. Back leaves it for later.
+var _cloud_choice_waiting := false
+var _cloud_choice_open := false # no sync meanwhile: it could change under the player
+
+func _offer_cloud_choice() -> void:
+	if not _cloud_choice_waiting or has_open_modal() or is_instance_valid(_active_game) or _starting_run:
+		return
+	if CloudSave.status == CloudSave.Status.CHOICE:
+		open_modal(&"cloud_choice")
+	else:
+		_cloud_choice_waiting = false
+
+func _cloud_choice_modal() -> Control:
+	_cloud_choice_waiting = false
+	_cloud_choice_open = true
+	var lines: Array[String] = ["Hay dos partidas distintas.", "La que no elijas se reemplaza.", "", "EN LA NUBE"]
+	lines.append_array(_progress_lines(CloudSave.choice_summary()))
+	lines.append_array(["Guardada: %s" % CloudSave.local_date(CloudSave.choice_saved_at()), "", "EN ESTE TELÉFONO"])
+	lines.append_array(_progress_lines(GameState.progress_summary()))
+	if GameState.has_resumable_run():
+		lines.append("y una partida a medias")
+	return _confirm_modal({
+		"title": "¿CUÁL QUIERES USAR?", "lines": lines, "friendly": true,
+		"confirm": "USAR LA DE LA NUBE", "on_confirm": CloudSave.choose_cloud,
+		"cancel": "USAR LA DE ESTE TELÉFONO", "on_cancel": CloudSave.choose_phone,
+	})
+
+static func _progress_lines(summary: Dictionary) -> Array[String]:
+	var number := func(key: String) -> int:
+		var value = summary.get(key, 0)
+		return int(value) if value is int or value is float else 0
+	var stage: int = number.call("stage")
+	var first := "Nivel %d" % number.call("level")
+	if stage > 0:
+		first += " · Mapa %d-%d" % [ChapterCatalog.chapter_of_stage(stage), ChapterCatalog.subchapter_of_stage(stage)]
+	return [first, "%d oro · %d gemas" % [number.call("gold"), number.call("gems")]]
+
+static var _notice_after_reload := ""
+
+## Rebuilds the whole menu from the new progress. The notice shown now goes
+## away with this scene, so the next one repeats it.
+func _on_profile_replaced() -> void:
+	if get_tree().current_scene == self:
+		_notice_after_reload = "Progreso recuperado de la nube."
+		get_tree().reload_current_scene.call_deferred()
 
 ## Auto-pauses combat when the app loses focus or the OS suspends it (phone
 ## call, home button, app switch, notification shade) — otherwise a long
@@ -128,7 +193,13 @@ func _on_node_added(node: Node) -> void:
 		return
 	if not is_ancestor_of(node):
 		return
-	UiTheme.smooth.call_deferred(node)
+	_smooth_if_alive.call_deferred(node.get_instance_id())
+
+## By id: a window rebuilt in the same frame may already be gone.
+static func _smooth_if_alive(id: int) -> void:
+	var node := instance_from_id(id) as Node
+	if node != null:
+		UiTheme.smooth(node)
 
 func navigate_to(route_id: StringName) -> void:
 	if route_id == current_route and is_instance_valid(current_screen): return
@@ -139,8 +210,6 @@ func navigate_to(route_id: StringName) -> void:
 	top_hud.set_settings_button_visible(route_id != &"home")
 	if navigation_footer.has_method("select_by_id"): navigation_footer.select_by_id(route_id)
 	route_changed.emit(route_id)
-
-func get_current_route() -> StringName: return current_route
 
 func _screen_for(route_id: StringName) -> Node:
 	match route_id:
@@ -182,6 +251,11 @@ func open_modal(modal_id: StringName, payload: Variant = null) -> void:
 				close_active_modal()
 				open_modal(&"settings")
 			)
+		if content.has_signal("cloud_choice_requested"):
+			content.cloud_choice_requested.connect(func():
+				close_active_modal()
+				open_modal(&"cloud_choice")
+			)
 		if content.has_signal("credits_requested"):
 			content.credits_requested.connect(func():
 				close_active_modal()
@@ -217,6 +291,7 @@ func _animate_modal_in(content: Control, blocker: Control) -> void:
 func _modal_for(modal_id: StringName, payload: Variant = null) -> Control:
 	match modal_id:
 		&"confirm": return _confirm_modal(payload if payload is Dictionary else {})
+		&"cloud_choice": return _cloud_choice_modal()
 		&"profile": return preload("res://scenes/ui/ProfileModal.tscn").instantiate()
 		&"settings": return preload("res://scenes/ui/SettingsModal.tscn").instantiate()
 		&"credits": return preload("res://scenes/ui/CreditsModal.tscn").instantiate()
@@ -238,7 +313,7 @@ func close_active_modal() -> void:
 func has_open_modal() -> bool: return is_instance_valid(active_modal)
 
 ## Centered yes/no panel. payload: {title, lines: Array[String], confirm,
-## cancel, on_confirm: Callable, friendly: true when confirming loses nothing}. Lines are separate labels (no autowrap, see
+## cancel, on_confirm / on_cancel: Callable, friendly: true when confirming loses nothing}. Lines are separate labels (no autowrap, see
 ## ui.gd's pause confirmation) and must fit 300 px.
 func _confirm_modal(payload: Dictionary) -> Control:
 	var panel := PanelContainer.new()
@@ -284,7 +359,12 @@ func _confirm_modal(payload: Dictionary) -> Control:
 	cancel.custom_minimum_size = Vector2(0, 52)
 	if not friendly:
 		UiTheme.apply_primary(cancel)
-	cancel.pressed.connect(close_active_modal)
+	var on_cancel: Callable = payload.get("on_cancel", Callable())
+	cancel.pressed.connect(func():
+		close_active_modal()
+		if on_cancel.is_valid():
+			on_cancel.call()
+	)
 	box.add_child(cancel)
 	# Height from the content, centered on any screen size.
 	panel.ready.connect(func():
@@ -376,6 +456,14 @@ func _launch_world(snapshot: Dictionary) -> void:
 	loading.setup(_run_resource_paths())
 	content_host.add_child(loading)
 	await loading.finished
+	_run_resources = loading.resources
+	# One enemy type per frame: measuring its pictures is slow the first time.
+	var chapter := int(GameState.current_stage_context.get("chapter", 1))
+	for folder in EmberfallEnemy.ART_FOLDERS:
+		if not EmberfallEnemy.has_walk_art(folder, chapter):
+			EmberfallEnemy.walk_art(folder, chapter)
+			await get_tree().process_frame
+	SfxPlayer.warm_run_sounds()
 	loading.queue_free()
 	_starting_run = false
 	_active_game = load("res://scripts/game_world.gd").new()
@@ -395,6 +483,7 @@ func _suspend_run() -> void:
 	_active_game.queue_free()
 	if is_instance_valid(_active_game_ui): _active_game_ui.queue_free()
 	_active_game = null; _active_game_ui = null
+	_run_resources = []
 	GameState.set_boss_encounter(false)
 	GameState.change_screen("menu")
 	hud_layer.visible = true
@@ -432,7 +521,7 @@ func _show_toast(text: String) -> void:
 func _run_resource_paths() -> Array[String]:
 	var paths: Array[String] = [
 		"res://scripts/game_world.gd", "res://scripts/ui.gd", "res://scripts/components/player.gd",
-		"res://assets/personajes/enemigos/generico.png", "res://assets/ui/escenarios/game_bg.png",
+		"res://assets/personajes/enemigos/generico.png",
 	]
 	var folder := str(GameState.selected_character_sprite_folder)
 	if folder != "":
@@ -442,6 +531,10 @@ func _run_resource_paths() -> Array[String]:
 				paths.append("%s/walk_%s_%02d.png" % [base, dir, i])
 		for i in 2:
 			paths.append("%s/attack_%02d.png" % [base, i])
+	var chapter := int(GameState.current_stage_context.get("chapter", 1))
+	for path in EmberfallEnemy.chapter_art_paths(chapter) + EmberfallBoss.chapter_art_paths(chapter) + SfxPlayer.run_paths():
+		if path not in paths:
+			paths.append(path)
 	return paths
 
 func _on_game_screen_changed(value: String) -> void:
@@ -452,6 +545,7 @@ func _end_run(victory: bool) -> void:
 	if is_instance_valid(_active_game): _active_game.queue_free()
 	if is_instance_valid(_active_game_ui): _active_game_ui.queue_free()
 	_active_game = null; _active_game_ui = null
+	_run_resources = []
 	hud_layer.visible = true
 	$Backdrop.visible = true
 	current_screen = _result_screen(victory)

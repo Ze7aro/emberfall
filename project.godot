@@ -15,7 +15,7 @@ general/android/app_id="ca-app-pub-4856775590726819~9395850037"
 [application]
 
 config/name="Emberfall"
-config/version="0.10.1"
+config/version="0.11.0"
 run/main_scene="res://scenes/MainLayout.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.8")
@@ -30,11 +30,14 @@ buses/default_bus_layout="res://resources/audio/default_bus_layout.tres"
 
 [autoload]
 
+GameClock="*res://scripts/systems/game_clock.gd"
 GameState="*res://scripts/systems/game_state.gd"
 MusicDirector="*res://scripts/systems/music_director.gd"
 SfxPlayer="*res://scripts/systems/sfx_player.gd"
 Monetization="*res://scripts/systems/monetization.gd"
 Localization="*res://scripts/systems/localization.gd"
+CloudSave="*res://scripts/systems/cloud_save.gd"
+GodotPlayGameServices="*res://addons/GodotPlayGameServices/scripts/autoloads/godot_play_game_services.gd"
 
 [display]
 
@@ -48,7 +51,7 @@ window/handheld/orientation=1
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/admob/plugin.cfg")
+enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/admob/plugin.cfg", "res://addons/GodotPlayGameServices/plugin.cfg")
 
 [gui]
 

@@ -107,7 +107,7 @@ static func bar(color: Color) -> StyleBoxFlat:
 ## [file under KIT_DIR, margin_left, margin_top, margin_right, margin_bottom]
 ## (margins in texture pixels). While a file is missing (or not imported) the
 ## flat style is used instead, so nothing changes until the art is dropped in.
-## Full list, sizes and target screens: docs/RECURSOS_UI_PENDIENTES.md
+## Full list, sizes and target screens: docs/historico/RECURSOS_UI_PENDIENTES.md
 const KIT_DIR := "res://assets/ui/"
 ## Optional 6th element `true`: the frame's interior is transparent, so it is
 ## composited over a solid dark fill (built at runtime, no extra file).
@@ -199,44 +199,24 @@ static func kit(id: String, fallback: StyleBox, content: float = -1.0) -> StyleB
 			style.set_content_margin(sides[i], maxf(maxf(fallback.get_content_margin(sides[i]), 0.0), float(entry[i + 1]) * 1.0))
 	return style
 
-## Some delivered art has a file-name caption drawn under the artwork. This
-## returns the texture with `crop` applied (when non-empty) and the `clear`
-## rectangles made transparent, without touching the file on disk.
-static func clean_texture(path: String, crop: Rect2i = Rect2i(), clear: Array = []) -> Texture2D:
-	var key := "clean:" + path
-	if _texture_cache.has(key):
-		return _texture_cache[key]
-	var source := load(path) as Texture2D
-	if source == null:
-		return null
-	var image := source.get_image()
-	image.convert(Image.FORMAT_RGBA8)
-	for rect in clear:
-		var r: Rect2i = rect
-		image.fill_rect(r, Color(0, 0, 0, 0))
-	if crop.size != Vector2i.ZERO:
-		image = image.get_region(crop)
-	var texture := ImageTexture.create_from_image(image)
-	_texture_cache[key] = texture
-	return texture
+## The app shell (MainLayout.gd: navigate_to, open_modal, start_run…) that
+## holds `from`, or null when a screen runs on its own.
+static func main_layout(from: Node) -> Node:
+	var node := from.get_parent()
+	while node:
+		if node.has_method("navigate_to"):
+			return node
+		node = node.get_parent()
+	return null
 
-## Crops `crop` out of a kit texture and resizes it (nearest) to `target`.
-## Returns null when the art is missing. Used for the switch and arrow icons.
-static func scaled_texture(path: String, crop: Rect2i, target: Vector2i, flip_h: bool = false) -> Texture2D:
-	var key := "scaled:%s:%s:%s:%s" % [path, crop, target, flip_h]
-	if _texture_cache.has(key):
-		return _texture_cache[key]
-	if not ResourceLoader.exists(path):
-		return null
-	var image := (load(path) as Texture2D).get_image()
-	image.convert(Image.FORMAT_RGBA8)
-	image = image.get_region(crop)
-	image.resize(target.x, target.y, Image.INTERPOLATE_NEAREST)
-	if flip_h:
-		image.flip_x()
-	var texture := ImageTexture.create_from_image(image)
-	_texture_cache[key] = texture
-	return texture
+## Centered grid of small tiles (Códex, Mejoras).
+static func icon_grid(columns: int) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	return grid
 
 ## Kit icon (54×57 art) by file name, or null if missing.
 static func icon(file_name: String) -> Texture2D:
@@ -262,6 +242,13 @@ static func icon(file_name: String) -> Texture2D:
 		image.flip_x()
 		return ImageTexture.create_from_image(image)
 	return texture
+
+## Small pixel art stays sharp (nearest); art much bigger than where it's
+## drawn (like the 256 px acelerador_run icon) is smoothed with mipmaps.
+static func filter_for(texture: Texture2D, drawn_height: float) -> CanvasItem.TextureFilter:
+	if texture != null and texture.get_height() > drawn_height * 1.5:
+		return CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return CanvasItem.TEXTURE_FILTER_NEAREST
 
 static func icon_rect(file_name: String, size: float = 24.0) -> TextureRect:
 	var rect := TextureRect.new()
@@ -664,3 +651,14 @@ static func smooth(node: Node) -> void:
 		node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	elif node is AnimatedSprite2D or node is Sprite2D:
 		node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+## How an amount of gold or gems reads everywhere: exact up to 99999, then short
+## and always rounded down, so it never shows more than there is.
+static func amount_text(value: int) -> String:
+	if value < 100_000:
+		return str(value)
+	for unit in [[1_000_000_000, "B"], [1_000_000, "M"], [1_000, "K"]]:
+		if value >= unit[0]:
+			var tenths: int = value * 10 / int(unit[0])
+			return "%d%s" % [tenths / 10, unit[1]] if tenths >= 1000 else "%d.%d%s" % [tenths / 10, tenths % 10, unit[1]]
+	return str(value)

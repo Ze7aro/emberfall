@@ -15,7 +15,7 @@ const PERMANENT_UPGRADE_COST_MULTIPLIER := 2.2
 
 const UPGRADES := [
 	{"id": "damage", "name": "Poder", "desc": "+2 de daño al ataque básico y +3% de daño total por nivel.", "icon": "dano.png", "max": 10, "base": 40, "step": 35},
-	{"id": "health", "name": "Vitalidad", "desc": "+½ corazón de vida máxima por nivel.", "icon": "corazon_extra.png", "max": 10, "base": 40, "step": 35},
+	{"id": "health", "name": "Vitalidad", "desc": "+½ corazón de vida máxima por nivel.", "icon": "corazon_extra.png", "max": 6, "base": 40, "step": 35},
 	{"id": "speed", "name": "Movilidad", "desc": "+5% de velocidad de movimiento por nivel.", "icon": "velocidad_de_movimiento.png", "max": 10, "base": 40, "step": 35},
 	{"id": "armor", "name": "Armadura", "desc": "+3% de probabilidad de bloquear un golpe por nivel.", "icon": "mejora_armadura.png", "max": 3, "base": 120, "step": 120},
 	{"id": "regen", "name": "Regeneración", "desc": "Recuperas vida poco a poco (+½ corazón cada 30 s por nivel).", "icon": "corazon_extra_II.png", "max": 3, "base": 150, "step": 150},
@@ -82,6 +82,14 @@ static func max_level(id: String) -> int:
 
 static func cost(id: String, current_level: int) -> int:
 	return _cost_of(entry(id), current_level)
+
+## Gold paid for levels `from_level`+1 to `to_level` of an upgrade that still
+## exists (its max went down: the levels past it are paid back).
+static func cost_between(id: String, from_level: int, to_level: int) -> int:
+	var total := 0
+	for i in range(maxi(0, from_level), to_level):
+		total += cost(id, i)
+	return total
 
 ## Gold spent on `levels` levels of a retired upgrade.
 static func refund(id: String, levels: int) -> int:

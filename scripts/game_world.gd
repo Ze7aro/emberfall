@@ -29,9 +29,11 @@ const DROP_POTION := 0.008
 const DROP_MAGNET := 0.004
 const DROP_BOMB := 0.003
 const DROP_GOLD_MAGNET := 0.004
-const POTION_HEAL := 2 # 1 full heart
+const POTION_HEAL := 1 # half a heart
 const MAX_ABILITY_LEVEL := AbilityCatalog.MAX_LEVEL
 const SkillProjectileScript := preload("res://scripts/components/skill_projectile.gd")
+const RunDebug := preload("res://scripts/systems/run_debug.gd")
+const RunSnapshotIO := preload("res://scripts/systems/run_snapshot_io.gd")
 
 ## STAGE-01: each of the 15 campaign stages (1-based index, in
 ## ChapterCatalog.STAGE_NAMES order: chapter N holds stages 3N-2..3N) gets
@@ -125,166 +127,44 @@ var _fire_aura: EmberfallPersistentAura
 var _perpetual_winter: EmberfallFrostZone
 var _familiars: Array[EmberfallSpectralFamiliar] = []
 var aegis_charges := 0
+## Hits the hero's own shield still absorbs (CharacterData.start_shield). It
+## doesn't recharge.
+var hero_shield := 0
+const HERO_SHIELD_MAX := 3
 var _aegis_bubble: EmberfallAegisBubble
 var _aegis_clock := 0.0
 var _cataclysm_clock := 0.0
 ## Set by _apply_damage so callers (Guadaña del Vacío) know if the hit crit.
 var _last_hit_crit := false
 
-## Infinite map: the floor is one repeating sprite that follows the player,
-## snapped to the tile so the pattern never slides. Decor is generated per
-## chunk around the player (same chunk, same decor) and dropped behind.
-## Each chapter's tile, flat color under it and decor folder come from
-## ChapterCatalog. Every tile tiles on its own edges (no mirroring).
-const FLOOR_TILE_WORLD := 420.0 # on-screen height of one tile
-const FLOOR_VIEW_HALF := Vector2(700.0, 900.0) # covers a 390x844 screen plus shake and margin
-const FLOOR_SHADE := Color(0.82, 0.82, 0.86)
-## Decor is every PNG in assets/mundo/decorados/capN/, so variants like
-## roca_2 or roca_llameante just work. Solid props block the player and
-## enemies (matched by the start of the file name, so roca_llameante counts
-## as roca); the radius is a share of the drawn size, at the base of the
-## prop. Flat or open ones (huesos, circulo_runico, fragmentos_hielo,
-## arbusto_congelado, arco_ruinas) are walked over.
-const DECOR_SOLID := {
-	"pilar": 0.26, "calaveras": 0.3, "cristal": 0.3, "lapida": 0.28, "brasero": 0.28, "roca": 0.36,
-	"obelisco": 0.26, "tronco": 0.22,
-}
-## A chapter without its own props borrows these neutral ones from chapter 1.
-const DECOR_FALLBACK := {2: ["roca", "cristal", "huesos", "circulo_runico"], 3: ["roca", "huesos", "calaveras", "circulo_runico"]}
-const DECOR_DIR := "res://assets/mundo/decorados/cap%d/"
-const DECOR_CHUNK := 700.0
-const DECOR_PER_CHUNK := 5
-const DECOR_SIZE := 54.0
 ## Regular enemies left this far behind are moved back in front of the player.
 const ENEMY_RECYCLE_DISTANCE := 950.0
 
-var _floor_bg: ColorRect
-var _floor_sprite: Sprite2D
-var _floor_period := Vector2.ZERO
-var _decor_textures: Array = [] # [name, Texture2D]
-var _decor_chunks := {} # Vector2i -> Array[Sprite2D]
+## Floor and scenery of the current chapter.
+var ground: EmberfallBiomeGround
 var _chapter := 1
+## Daily dungeons: a small closed map (null on the endless campaign field).
+var _arena: EmberfallDungeonArena
 
-func _build_biome_background() -> void:
+func arena() -> EmberfallDungeonArena:
+	return _arena
+
+func _build_ground() -> void:
 	_chapter = int(GameState.current_stage_context.get("chapter", 1))
-	_floor_bg = ColorRect.new()
-	_floor_bg.color = ChapterCatalog.tint(_chapter)
-	_floor_bg.size = FLOOR_VIEW_HALF * 2.0
-	_floor_bg.z_index = -100
-	_floor_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_floor_bg)
-	var floor_path := ChapterCatalog.floor_path(_chapter)
-	if ResourceLoader.exists(floor_path):
-		var tile := load(floor_path) as Texture2D
-		_floor_sprite = Sprite2D.new()
-		_floor_sprite.texture = tile
-		_floor_sprite.centered = false
-		_floor_sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		_floor_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		var k := FLOOR_TILE_WORLD / float(tile.get_height())
-		_floor_sprite.scale = Vector2(k, k)
-		# One full period of the pattern, in world units.
-		_floor_period = tile.get_size() * k
-		var cells := (FLOOR_VIEW_HALF * 2.0 / _floor_period).ceil() + Vector2.ONE
-		_floor_sprite.region_enabled = true
-		_floor_sprite.region_rect = Rect2(Vector2.ZERO, cells * _floor_period / k)
-		_floor_sprite.modulate = FLOOR_SHADE
-		_floor_sprite.z_index = -99
-		add_child(_floor_sprite)
-	_decor_textures = _load_decor_textures(ChapterCatalog.decor_folder(_chapter))
-	_follow_floor(Vector2.ZERO)
-
-## Called every frame: keeps the floor under the camera and decor around it.
-func _follow_floor(center: Vector2) -> void:
-	if _floor_bg:
-		_floor_bg.position = center - FLOOR_VIEW_HALF
-	if _floor_sprite and _floor_period != Vector2.ZERO:
-		var corner := center - FLOOR_VIEW_HALF
-		_floor_sprite.position = (corner / _floor_period).floor() * _floor_period
-	_update_decor_chunks(center)
-
-func _load_decor_textures(chapter: int) -> Array:
-	var found: Array = []
-	var folder := DECOR_DIR % chapter
-	if DirAccess.dir_exists_absolute(folder):
-		for file in ResourceLoader.list_directory(folder):
-			if file.get_extension().to_lower() == "png":
-				found.append([_decor_kind(file.get_basename()), load(folder + file)])
-	if found.is_empty():
-		for decor_name: String in DECOR_FALLBACK.get(chapter, []):
-			var path := (DECOR_DIR % 1) + decor_name + ".png"
-			if ResourceLoader.exists(path):
-				found.append([decor_name, load(path)])
-	return found
-
-## "roca_llameante" -> "roca": the solid kind a decor file belongs to, or
-## its own name when it isn't solid.
-func _decor_kind(file_stem: String) -> String:
-	for kind: String in DECOR_SOLID.keys():
-		if file_stem.begins_with(kind):
-			return kind
-	return file_stem
-
-func _update_decor_chunks(center: Vector2) -> void:
-	if _decor_textures.is_empty():
-		return
-	var here := Vector2i((center / DECOR_CHUNK).floor())
-	var wanted := {}
-	for dx in range(-1, 2):
-		for dy in range(-2, 3):
-			wanted[here + Vector2i(dx, dy)] = true
-	for chunk: Vector2i in _decor_chunks.keys():
-		if not wanted.has(chunk):
-			for prop: Node2D in _decor_chunks[chunk]:
-				if is_instance_valid(prop):
-					prop.queue_free()
-			_decor_chunks.erase(chunk)
-	for chunk: Vector2i in wanted.keys():
-		if not _decor_chunks.has(chunk):
-			_decor_chunks[chunk] = _spawn_decor_chunk(chunk)
-
-## Same chunk always gets the same decor (seeded by chunk and chapter).
-func _spawn_decor_chunk(chunk: Vector2i) -> Array[Node2D]:
-	var made: Array[Node2D] = []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(Vector3i(chunk.x, chunk.y, _chapter))
-	for i in DECOR_PER_CHUNK:
-		var at := (Vector2(chunk) + Vector2(rng.randf(), rng.randf())) * DECOR_CHUNK
-		var pick: Array = _decor_textures[rng.randi() % _decor_textures.size()]
-		var decor_name: String = pick[0]
-		var tex: Texture2D = pick[1]
-		if at.length() < 160.0:
-			continue # keep the starting spot clear
-		var decor := Sprite2D.new()
-		decor.texture = tex
-		decor.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		var k := DECOR_SIZE * rng.randf_range(0.8, 1.15) / float(maxi(tex.get_width(), tex.get_height()))
-		decor.scale = Vector2(k * (-1.0 if rng.randf() < 0.5 else 1.0), k)
-		decor.position = at
-		decor.modulate = Color(0.78, 0.78, 0.84)
-		decor.z_index = -98
-		add_child(decor)
-		made.append(decor)
-		if DECOR_SOLID.has(decor_name):
-			var drawn := tex.get_size() * absf(k)
-			var body := StaticBody2D.new()
-			body.collision_layer = 1
-			body.collision_mask = 0
-			var shape := CollisionShape2D.new()
-			var circle := CircleShape2D.new()
-			circle.radius = maxf(drawn.x, drawn.y) * float(DECOR_SOLID[decor_name])
-			shape.shape = circle
-			body.add_child(shape)
-			# At the base of the prop, where it meets the floor.
-			body.position = at + Vector2(0, drawn.y * 0.5 - circle.radius * 0.8)
-			add_child(body)
-			made.append(body)
-	return made
+	ground = EmberfallBiomeGround.new()
+	add_child(ground)
+	ground.setup(_chapter)
+	if ChapterCatalog.arena_style(_chapter) != "":
+		_arena = EmberfallDungeonArena.new()
+		_arena.setup(self, _chapter)
+		add_child(_arena)
 
 ## Infinite map: regular enemies the player outran reappear ahead of them
 ## instead of trailing forever off-screen. Bosses, élites and the mini-boss
 ## stay put (the player is meant to deal with them).
 func _recycle_far_enemies() -> void:
+	if _arena != null:
+		return # a closed map: nobody gets left behind
 	var heading: Vector2 = player.velocity.normalized() if player.velocity.length() > 10.0 else Vector2.from_angle(randf() * TAU)
 	for enemy in enemies:
 		if not is_instance_valid(enemy) or enemy.dead or enemy.is_boss or enemy.elite_tier > 0:
@@ -330,13 +210,15 @@ func _ready() -> void:
 		_capture_upgrades()
 		GameState.change_screen("playing")
 	GameState.set_boss_encounter(false)
-	_build_biome_background()
+	_build_ground()
 	add_child(EmberfallAreaLayer.new())
 	player = EmberfallPlayer.new()
 	player.position = Vector2.ZERO
 	player.setup(self)
 	player.died.connect(_on_player_died)
 	add_child(player)
+	if _arena != null:
+		player.set_camera_bounds(_arena.camera_rect())
 	# Built now rather than on the first hit, where it would cause a hitch.
 	EmberfallShape.atlas()
 	sparks = EmberfallSparks.new()
@@ -354,12 +236,14 @@ func _ready() -> void:
 		weather.add_child(preload("res://scripts/components/snowfall.gd").new())
 		add_child(weather)
 	if restoring:
-		_restore(restore_snapshot)
+		_snapshot_io.restore(restore_snapshot)
 	else:
 		rerolls = 2 + _up("reroll")
 		banishes = 2 + _up("banish")
 		_revives_left = _up("revival")
 		_gold_at_start = GameState.gold
+		var hero := GameState.get_character_data(GameState.selected_character_id)
+		hero_shield = clampi(hero.start_shield, 0, HERO_SHIELD_MAX) if hero != null else 0
 		_grant_hero_weapon()
 		for i in 4:
 			spawn_enemy()
@@ -426,7 +310,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_rebuild_projectile_enemy_grid()
 	view_rect = (get_viewport().get_canvas_transform().affine_inverse() * get_viewport_rect()).grow(VIEW_MARGIN)
-	elapsed += delta
+	elapsed += delta * clock_speed()
 	_autosave_clock += delta
 	if _autosave_clock >= RUN_AUTOSAVE_INTERVAL:
 		_autosave_clock = 0.0
@@ -445,13 +329,14 @@ func _physics_process(delta: float) -> void:
 		spawn_enemy()
 		if elapsed > 60.0:
 			spawn_enemy()
-		spawn_interval = maxf(0.55, spawn_interval * 0.995)
+		# The ramp follows the run clock (an hourglass ramps it twice as fast).
+		spawn_interval = maxf(0.55, spawn_interval * pow(0.995, clock_speed()))
 	for orb in orbs:
 		if is_instance_valid(orb):
 			orb.tick(player, pickup_radius(), delta)
 	update_powers(delta)
 	_tick_empower(delta)
-	_follow_floor(player.global_position)
+	ground.follow(player.global_position)
 	_recycle_clock -= delta
 	if _recycle_clock <= 0.0:
 		_recycle_clock = RECYCLE_INTERVAL
@@ -461,21 +346,50 @@ func _physics_process(delta: float) -> void:
 const RECYCLE_INTERVAL := 0.25
 var _recycle_clock := 0.0
 
+## In an arena the boss makes an entrance first (EmberfallDungeonArena),
+## which calls _create_boss() when it lands or comes out of its rift. On the
+## open maps it rises near the hero while a ring closes around both.
 func spawn_boss() -> void:
+	if _arena != null:
+		if not _arena.boss_arriving():
+			GameState.set_boss_encounter(true)
+			_arena.boss_entrance()
+		return
+	var center := player.position
+	_close_ring(center)
+	var spot := center + Vector2.from_angle(randf() * TAU) * BossRing.BOSS_DISTANCE
+	_ring.attach_boss(_create_boss(spot))
+	announced.emit("¡El jefe cerró el paso!", DANGER)
+
+## Open maps: the circle the hero and the boss can't leave.
+const BossRing := preload("res://scripts/components/boss_ring.gd")
+var _ring: BossRing
+
+func boss_ring() -> BossRing:
+	return _ring if is_instance_valid(_ring) else null
+
+func _close_ring(center: Vector2) -> void:
+	_ring = BossRing.new()
+	_ring.setup(self, center, ChapterCatalog.glow(_chapter))
+	add_child(_ring)
+
+func _create_boss(at: Vector2) -> EmberfallBoss:
 	boss_spawned = true
 	GameState.set_boss_encounter(true)
 	SfxPlayer.play("boss/boss_spawn.wav", false)
 	boss = EmberfallBoss.new()
-	boss.position = offscreen_spawn_point(BIG_SPAWN_MARGIN_BOSS)
-	boss.setup(player, (1.0 + elapsed / 90.0) * _stage_difficulty(), true)
+	boss.position = at
+	boss.setup(player, (1.0 + elapsed / 90.0) * _stage_difficulty() * dungeon_difficulty(), true)
 	boss.configure_variant(_boss_variant_for_chapter())
+	_dress_boss(boss)
 	boss.game_ref = self
 	boss.tree_exiting.connect(_on_enemy_removed.bind(boss))
 	if LIGHTING_ENABLED:
 		boss.add_child(make_light(220.0, Color(0.55, 0.95, 0.95), 0.7))
 	add_child(boss)
 	enemies.append(boss)
-	GameState.save()
+	GameState.save_in_background()
+	return boss
 
 # --- Active abilities --------------------------------------------------------
 
@@ -527,7 +441,7 @@ func _update_powers_inner(delta: float, cd: float) -> void:
 			_cataclysm_clock += delta
 			if _cataclysm_clock >= 10.0 * cd:
 				_cataclysm_clock = 0.0
-				_spawn_meteor(_meteor_target(), METEOR_BASE_RADIUS * 2.8 * area_multiplier(), (28 + 10 * skill_level("meteor")) * 4, 1.1, true)
+				_spawn_meteor(_meteor_target(), METEOR_BASE_RADIUS * 2.8 * area_multiplier(), (28 + 10 * skill_level("meteor")) * 4, CATACLYSM_TELEGRAPH, true)
 	if skills.has("shard") and _due("shard", 3.0 * cd):
 		_fire_shards(skill_level("shard"))
 	if skills.has("aegis"):
@@ -547,7 +461,7 @@ func is_evolved(id: String) -> bool:
 	return evolved.has(id)
 
 ## Tormenta de Filos: seconds between volleys (before Enfriamiento).
-const DAGGER_EVO_INTERVAL := 0.6
+const DAGGER_EVO_INTERVAL := 0.85
 ## Tormenta de Filos: enemies each dagger goes through.
 const DAGGER_EVO_PIERCE := 3
 const DAGGER_SPEED := 640.0
@@ -598,9 +512,10 @@ func _tick_fire_aura(lvl: int, _delta: float) -> void:
 	damage_source = "fire"
 	var radius := fire_aura_radius()
 	var tick_damage := int(round((4.0 + lvl * 3.0) * 0.5 * (1.5 if is_evolved("fire") else 1.0)))
+	var center := fire_aura_center()
 	for enemy in enemies:
-		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(player.global_position) < radius:
-			enemy.apply_burn(2.0 * duration_multiplier(), 2 + lvl)
+		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(center) < radius:
+			enemy.apply_burn(2.0 * duration_multiplier(), 2 + lvl, "fire")
 			_apply_damage(enemy, tick_damage)
 
 ## Corona Solar: every CORONA_KILLS_PER_HEAL enemies that die inside the
@@ -611,7 +526,7 @@ var _corona_kills := 0
 func _note_corona_kill(enemy: EmberfallEnemy) -> void:
 	if not is_evolved("fire") or not is_instance_valid(player):
 		return
-	if enemy.global_position.distance_to(player.global_position) >= fire_aura_radius():
+	if enemy.global_position.distance_to(fire_aura_center()) >= fire_aura_radius():
 		return
 	_corona_kills += 1
 	if _corona_kills < CORONA_KILLS_PER_HEAL:
@@ -621,8 +536,15 @@ func _note_corona_kill(enemy: EmberfallEnemy) -> void:
 		player.heal(1)
 		spawn_sparks(player.global_position + Vector2(0, -8), Color("ffd27a"), 8, 110.0)
 
+## 15% bigger than it used to be, evolved or not.
+const FIRE_AURA_SCALE := 1.15
+
 func fire_aura_radius() -> float:
-	return (FIRE_AURA_BASE_RADIUS + 18.0 + 6.0 * skill_level("fire")) * area_multiplier() * (1.4 if is_evolved("fire") else 1.0)
+	return (FIRE_AURA_BASE_RADIUS + 18.0 + 6.0 * skill_level("fire")) * area_multiplier() * (1.4 if is_evolved("fire") else 1.0) * FIRE_AURA_SCALE
+
+## The aura is centred on the hero's feet, not the middle of the body.
+func fire_aura_center() -> Vector2:
+	return player.global_position + EmberfallPlayer.FEET_OFFSET
 
 ## Cadena Eléctrica: a rain of lightning. Every STORM_INTERVAL seconds it
 ## rolls storm_bolts() bolts and spreads them at random over that same time;
@@ -802,11 +724,12 @@ func _spread_contagion(at: Vector2) -> void:
 	pool.tree_exiting.connect(func(): _contagion_pools -= 1)
 
 ## Peste Negra's pools (arma variante_03): plain poison, no splash.
-func _spawn_poison_pool(pos: Vector2, lvl: int) -> void:
+func _spawn_poison_pool(pos: Vector2, lvl: int, source: String = "poison") -> void:
 	SfxPlayer.play("abilities/poison_bomb_impact.wav")
 	var pool := preload("res://scripts/components/poison_pool.gd").new()
 	pool.position = pos
 	pool.radius = (55.0 + lvl * 4.0) * area_multiplier()
+	pool.source_id = source
 	pool.tick_damage = 3 + lvl * 2
 	pool.lifetime = (4.0 + lvl * 0.5) * duration_multiplier()
 	pool.chase_speed = 45.0 if is_evolved("poison_bomb") else 0.0
@@ -828,6 +751,10 @@ func _fire_boomerang(lvl: int) -> void:
 	var count := 1 + (1 if lvl >= 3 else 0) + (1 if is_evolved("boomerang") else 0) + amount_bonus()
 	var target: EmberfallEnemy = nearest_from(enemies, player.global_position, 400.0)
 	var aim := player.global_position.direction_to(target.global_position) if target else player.facing_direction
+	# The spiral curves away from whoever it is aimed at, so it starts anywhere:
+	# aiming it always left the same gaps.
+	if is_evolved("boomerang"):
+		aim = Vector2.from_angle(randf() * TAU)
 	for i in count:
 		var axe := _make_skill_projectile(SkillProjectileScript.Style.AXE, "boomerang")
 		axe.direction = aim.rotated(TAU * float(i) / float(count))
@@ -839,7 +766,7 @@ func _fire_boomerang(lvl: int) -> void:
 			axe.mode = SkillProjectileScript.Mode.SPIRAL
 			axe.speed = 300.0 * proj_speed_multiplier()
 			axe.lifetime = 2.6 * duration_multiplier()
-			axe.rehit_interval = 0.5
+			axe.rehit_interval = 0.6
 		else:
 			axe.mode = SkillProjectileScript.Mode.BOOMERANG
 			axe.speed = 380.0 * proj_speed_multiplier()
@@ -909,14 +836,18 @@ func _slash_cut(lvl: int, vertical: bool, damage_share: float = 1.0) -> void:
 	fx.rotation = PI / 2.0 if vertical else 0.0
 	player.add_child(fx)
 
-func _void_burst(at: Vector2, burst_damage: int, size: float = 1.0) -> void:
+func _void_burst(at: Vector2, burst_damage: int, size: float = 1.0, source: String = "slash") -> void:
 	var radius := 60.0 * area_multiplier() * size
 	for enemy in enemies:
 		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(at) < radius:
-			_apply_damage(enemy, burst_damage, false, false)
+			_apply_damage(enemy, burst_damage, false, false, source)
 	_spawn_burst_fx(at, radius, AbilityCatalog.color("slash"))
 
 const METEOR_BASE_RADIUS := 48.0
+## Seconds the arcane circle takes to form before a meteor lands: normal
+## meteors (and Obús Ígneo's) 1 s, Cataclismo's giant one 3 s.
+const METEOR_TELEGRAPH := 1.0
+const CATACLYSM_TELEGRAPH := 3.0
 
 ## Lluvia de Meteoros: lands on enemies near the player when there are any,
 ## otherwise anywhere close by, always with a visible marker first.
@@ -931,7 +862,7 @@ func meteor_radius(lvl: int) -> float:
 func _trigger_meteors(lvl: int) -> void:
 	var count := 1 + (lvl - 1) / 2 + amount_bonus()
 	for i in count:
-		_spawn_meteor(_meteor_target(), meteor_radius(lvl), 28 + 10 * lvl, 0.7)
+		_spawn_meteor(_meteor_target(), meteor_radius(lvl), 28 + 10 * lvl, METEOR_TELEGRAPH)
 
 func _meteor_target() -> Vector2:
 	var nearby := enemies.filter(func(e): return is_instance_valid(e) and not e.dead and e.global_position.distance_to(player.global_position) < 320.0)
@@ -940,8 +871,9 @@ func _meteor_target() -> Vector2:
 	var angle := randf_range(0.0, TAU)
 	return player.global_position + Vector2(cos(angle), sin(angle)) * randf_range(60.0, 220.0)
 
-func _spawn_meteor(at: Vector2, radius: float, meteor_damage: int, telegraph: float, cataclysm: bool = false) -> void:
+func _spawn_meteor(at: Vector2, radius: float, meteor_damage: int, telegraph: float, cataclysm: bool = false, source: String = "meteor") -> void:
 	var meteor := EmberfallMeteorStrike.new()
+	meteor.source_id = source
 	meteor.game_ref = self
 	meteor.position = at
 	meteor.radius = radius
@@ -956,6 +888,8 @@ const SHARD_MAX_LIFETIME := 6.0
 ## Prisma Infinito stops splitting while this many shards are alive, so
 ## Amplitud + the evolution can't flood the screen.
 const SHARD_LIVE_CAP := 24
+## Share of the shard's damage for each of the two it splits off.
+const PRISM_SPLIT_DAMAGE := 0.3
 var _live_shards := 0
 
 ## Esquirla Errante: launched in a random direction, ricochets off the
@@ -973,15 +907,17 @@ func _fire_shards(lvl: int) -> void:
 func shard_count(_lvl: int) -> int:
 	return 1 + (1 if is_evolved("shard") else 0) + amount_bonus()
 
+## Prisma Infinito throws twice as many, faster, so each one hits for 65%.
 func shard_damage(lvl: int) -> int:
-	return 12 + 5 * lvl
+	return int(round((12 + 5 * lvl) * (0.65 if is_evolved("shard") else 1.0)))
 
 ## +8% per level over the base 420, then Velocidad de proyectil.
 func shard_speed(lvl: int) -> float:
 	return 420.0 * (1.0 + 0.08 * float(lvl - 1)) * proj_speed_multiplier()
 
-func _spawn_shard(at: Vector2, dir: Vector2, damage_value: int, bounce_count: int, life: float, speed: float, can_split: bool) -> void:
+func _spawn_shard(at: Vector2, dir: Vector2, damage_value: int, bounce_count: int, life: float, speed: float, can_split: bool, source: String = "shard", pierce := -1) -> void:
 	var shard := _make_skill_projectile(SkillProjectileScript.Style.SHARD, "shard")
+	shard.source_id = source
 	shard.global_position = at
 	shard.mode = SkillProjectileScript.Mode.BOUNCE
 	shard.direction = dir
@@ -989,7 +925,7 @@ func _spawn_shard(at: Vector2, dir: Vector2, damage_value: int, bounce_count: in
 	shard.damage = damage_value
 	shard.bounces = bounce_count
 	shard.lifetime = life
-	shard.pierce = -1
+	shard.pierce = pierce
 	shard.rehit_interval = 0.4
 	shard.visual_scale = 1.0 if can_split else 0.6
 	if can_split and is_evolved("shard"):
@@ -1002,13 +938,19 @@ func _split_shard(at: Vector2, dir: Vector2, parent_damage: int, parent_speed: f
 	if _live_shards >= SHARD_LIVE_CAP:
 		return
 	for turn in [-0.6, 0.6]:
-		_spawn_shard(at, dir.rotated(turn), parent_damage / 2, 0, 0.9, parent_speed, false)
+		_spawn_shard(at, dir.rotated(turn), int(parent_damage * PRISM_SPLIT_DAMAGE), 0, 0.9, parent_speed, false)
+
+## Égida Rúnica holds up to 2 charges, Bastión up to 3.
+const AEGIS_MAX_CHARGES := 2
+const BASTION_MAX_CHARGES := 3
+
+func aegis_max_charges() -> int:
+	return BASTION_MAX_CHARGES if is_evolved("aegis") else AEGIS_MAX_CHARGES
 
 ## Égida Rúnica: recharges one charge at a time; player.damage() spends
 ## them through try_block() before any heart is lost.
 func _tick_aegis(delta: float) -> void:
-	var max_charges := 2 if is_evolved("aegis") else 1
-	if aegis_charges >= max_charges:
+	if aegis_charges >= aegis_max_charges():
 		_aegis_clock = 0.0
 		return
 	_aegis_clock += delta
@@ -1017,21 +959,30 @@ func _tick_aegis(delta: float) -> void:
 		aegis_charges += 1
 		player.queue_redraw()
 
-## Called by player.damage(): Armadura's chance first, then an Égida charge.
-## True means the hit is fully negated.
+## Hits absorbed for sure right now: Égida's charges plus the hero's shield.
+func shield_charges() -> int:
+	return aegis_charges + hero_shield
+
+## Called by player.damage(): Armadura's chance first, then an Égida charge
+## (it recharges), then the hero's own shield. True means the hit is fully
+## negated.
 func try_block() -> bool:
 	if randf() < armor_block_chance():
 		return true
-	if aegis_charges <= 0:
+	if shield_charges() <= 0:
 		return false
-	aegis_charges -= 1
+	var from_aegis := aegis_charges > 0
+	if from_aegis:
+		aegis_charges -= 1
+	else:
+		hero_shield -= 1
 	player.queue_redraw()
 	SfxPlayer.play("status/freeze_apply.wav", false)
 	var shield_color := AbilityCatalog.color("aegis")
 	spawn_ring(player.global_position + Vector2(0, -4), shield_color, 70.0, 0.3, 4.0)
 	spawn_sparks(player.global_position + Vector2(0, -4), shield_color, 10, 220.0)
 	# Bastión: the breaking shield pushes everything back with a nova.
-	if is_evolved("aegis"):
+	if from_aegis and is_evolved("aegis"):
 		var radius := 110.0 * area_multiplier()
 		for enemy in enemies:
 			if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(player.global_position) < radius:
@@ -1073,6 +1024,7 @@ func _refresh_powers() -> void:
 	if skills.has("fire"):
 		if not is_instance_valid(_fire_aura):
 			_fire_aura = preload("res://scripts/components/persistent_aura.gd").new()
+			_fire_aura.position = EmberfallPlayer.FEET_OFFSET
 			player.add_child(_fire_aura)
 			player.move_child(_fire_aura, 0)
 			SfxPlayer.play("abilities/constant_fire_start.wav", false)
@@ -1080,15 +1032,15 @@ func _refresh_powers() -> void:
 		_fire_aura.setup(fire_aura_radius(), is_evolved("fire"))
 	if skills.has("blizzard") and is_evolved("blizzard") and not is_instance_valid(_perpetual_winter):
 		_perpetual_winter = preload("res://scripts/components/frost_zone.gd").new()
-		_perpetual_winter.radius = (70.0 + 6.0 * skill_level("blizzard")) * 1.3 * area_multiplier()
-		_perpetual_winter.tick_damage = 8 + 3 * skill_level("blizzard")
+		_perpetual_winter.radius = (70.0 + 6.0 * skill_level("blizzard")) * 1.5 * area_multiplier()
+		_perpetual_winter.tick_damage = 10 + 4 * skill_level("blizzard")
 		_perpetual_winter.freeze_duration = 1.2 * duration_multiplier()
 		_perpetual_winter.lifetime = INF
 		_perpetual_winter.game_ref = self
 		_perpetual_winter.evolved = true
 		player.add_child(_perpetual_winter)
 		player.move_child(_perpetual_winter, 0)
-	if skills.has("aegis"):
+	if skills.has("aegis") or hero_shield > 0:
 		if not is_instance_valid(_aegis_bubble):
 			_aegis_bubble = EmberfallAegisBubble.new()
 			_aegis_bubble.game_ref = self
@@ -1238,7 +1190,7 @@ func _apply_set_touch(enemy: EmberfallEnemy) -> void:
 	if _effects.has("frost_touch") and randf() < EquipmentCatalog.FROST_TOUCH_CHANCE:
 		enemy.apply_freeze(EquipmentCatalog.FROST_TOUCH_TIME * duration_multiplier())
 	if _effects.has("burning_touch") and randf() < EquipmentCatalog.BURN_TOUCH_CHANCE:
-		enemy.apply_burn(EquipmentCatalog.BURN_TOUCH_TIME * duration_multiplier(), EquipmentCatalog.BURN_TOUCH_DAMAGE)
+		enemy.apply_burn(EquipmentCatalog.BURN_TOUCH_TIME * duration_multiplier(), EquipmentCatalog.BURN_TOUCH_DAMAGE, "equipment")
 
 ## Legendary "empowered": charges every EMPOWER_INTERVAL seconds; the next
 ## hit spends it (see _apply_damage).
@@ -1303,16 +1255,31 @@ func hit_stop(duration: float) -> void:
 ## Whether the hourglass was running the last time it was checked.
 var _hourglass_on := false
 
-## The hourglass (GameState.use_hourglass) doubles the speed of a campaign run
-## while it's being played; menus, pause and level-ups keep the normal speed.
+## The hourglass (GameState.use_hourglass) makes a campaign run's clock go
+## ×2 while the action keeps its normal speed. Everything tied to the clock
+## comes twice as soon (difficulty, élites, hordes, boss); to keep the run
+## worth the same, each regular kill pays double (XP, gold, small drops and
+## kills for rewards) and the spawn rate ramps up at the clock's pace.
 func _update_time_scale() -> void:
 	if _hit_stopped:
 		return
 	var on := GameState.run_boost_seconds_left() > 0
 	if _hourglass_on and not on:
-		announced.emit("El reloj de arena se agotó", GOLD)
+		announced.emit("La runa de aceleración se agotó", GOLD)
 	_hourglass_on = on
-	Engine.time_scale = GameState.HOURGLASS_SPEED if on and GameState.screen == "playing" else 1.0
+	Engine.time_scale = 1.0
+
+## How fast the run clock goes: 2 with an hourglass running, else 1.
+func clock_speed() -> float:
+	return GameState.HOURGLASS_SPEED if _hourglass_on else 1.0
+
+## Kills counted for end-of-run rewards, missions and records: a regular
+## kill under the hourglass counts as two (see _update_time_scale).
+var _reward_kills := 0
+
+## Never below the real kills (kills set from elsewhere, older saves).
+func reward_kills() -> int:
+	return maxi(kills, _reward_kills)
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
@@ -1396,7 +1363,71 @@ func _stage_spawn_interval_mult() -> float:
 	return float(STAGE_SPAWN_INTERVAL_MULT.get(stage_index, 1.0))
 
 func _difficulty_multiplier() -> float:
-	return (1.3 if _dungeon_modifier() == "hardened" else 1.0) * _stage_difficulty()
+	return (1.3 if _dungeon_modifier() == "hardened" else 1.0) * _stage_difficulty() * dungeon_difficulty()
+
+## -- Daily dungeons (GameState.is_daily_dungeon): level 1-6, loot by kind --
+
+## This run's daily-dungeon level, 0 outside one.
+func dungeon_level() -> int:
+	if not GameState.is_daily_dungeon(GameState.current_stage_context):
+		return 0
+	return clampi(int(GameState.current_stage_context.get("dungeon_level", 1)), 1, GameState.DUNGEON_MAX_LEVEL)
+
+## Enemy health and damage factor from the dungeon level (1.0 elsewhere).
+func dungeon_difficulty() -> float:
+	return GameState.dungeon_difficulty_multiplier(dungeon_level()) if dungeon_level() > 0 else 1.0
+
+## "gold", "gems" or "" — what this dungeon pays out on the ground.
+func dungeon_loot() -> String:
+	return str(GameState.current_stage_context.get("loot", "")) if dungeon_level() > 0 else ""
+
+## What one coin is worth: x15 (by the level) in a gold dungeon, else 1.
+func dungeon_gold_multiplier() -> float:
+	if dungeon_loot() != "gold":
+		return 1.0
+	return float(GameState.current_stage_context.get("gold_coin_mult", 15)) * GameState.dungeon_loot_multiplier(dungeon_level())
+
+## Gems one drop is worth before the level, and the most a gem dungeon run
+## gives (both grow with the level's loot multiplier).
+const DUNGEON_GEMS_PER_DROP := 3.0
+func dungeon_gem_cap() -> int:
+	if dungeon_loot() != "gems":
+		return 0
+	return int(round(float(GameState.current_stage_context.get("gem_cap", 100)) * GameState.dungeon_loot_multiplier(dungeon_level())))
+
+## Damage that reaches the hero: the dungeon level adds its share, as whole
+## half-hearts plus a chance of one more, so the average matches exactly.
+func incoming_damage(amount: int) -> int:
+	var scaled := amount * dungeon_difficulty()
+	var whole := int(floorf(scaled + 0.0001))
+	return whole + (1 if randf() < scaled - whole else 0)
+
+## Gems dropped so far this run (never past dungeon_gem_cap()), gems picked
+## up, and the fraction of a gem still owed to the next drop.
+var _dungeon_gems_dropped := 0
+var _dungeon_gems := 0
+var _gem_drop_fraction := 0.0
+
+func dungeon_gems_this_run() -> int:
+	return _dungeon_gems
+
+## Gold on the ground, or gems instead in a gem dungeon (until its cap).
+func _drop_coins(at: Vector2, amount: int) -> void:
+	if dungeon_loot() != "gems":
+		spawn_gold(at, amount)
+		return
+	_gem_drop_fraction += DUNGEON_GEMS_PER_DROP * GameState.dungeon_loot_multiplier(dungeon_level())
+	var whole := mini(int(floorf(_gem_drop_fraction + 0.0001)), dungeon_gem_cap() - _dungeon_gems_dropped)
+	_gem_drop_fraction = maxf(0.0, _gem_drop_fraction - floorf(_gem_drop_fraction + 0.0001))
+	if whole <= 0:
+		spawn_xp(at)
+		return
+	_dungeon_gems_dropped += whole
+	_spawn_orb(at, whole, false, 0, true)
+
+func _collect_dungeon_gems(amount: int) -> void:
+	_dungeon_gems += amount
+	GameState.add_gems(amount)
 
 ## Campaign base strength by chapter and sub-chapter (ChapterCatalog);
 ## dungeons are tuned by their own modifier and stay at 1.0.
@@ -1405,8 +1436,20 @@ func _stage_difficulty() -> float:
 		return 1.0
 	return ChapterCatalog.stage_difficulty(int(GameState.current_stage_context.get("index", 1)))
 
+## Daily dungeons are short: their boss comes at 5:00 instead of 15:00.
+const DAILY_DUNGEON_BOSS_TIME := 300.0
+
 func _boss_time() -> float:
-	return BOSS_TIME
+	return DAILY_DUNGEON_BOSS_TIME if dungeon_level() > 0 else BOSS_TIME
+
+## A dungeon theme's own boss (ChapterCatalog.boss_art and boss_walk).
+func _dress_boss(which: EmberfallBoss) -> void:
+	var path := ChapterCatalog.boss_art(int(GameState.current_stage_context.get("chapter", 1)))
+	if path != "" and ResourceLoader.exists(path):
+		which.use_art(load(path) as Texture2D, ChapterCatalog.boss_walk(int(GameState.current_stage_context.get("chapter", 1))))
+	var own_name := ChapterCatalog.boss_name(int(GameState.current_stage_context.get("chapter", 1)))
+	if own_name != "":
+		which.display_name = own_name
 
 ## Stages and dungeons alike carry a real "chapter" (1-5, see
 ## HomeScreen/DungeonSelectionScreen); ChapterCatalog says which boss
@@ -1416,6 +1459,9 @@ func _boss_variant_for_chapter() -> int:
 	return int(EmberfallBoss.Variant.get(variant_name, EmberfallBoss.Variant.STANDARD))
 
 func spawn_enemy() -> void:
+	if _arena != null:
+		_arena.summon(_pick_archetype())
+		return
 	var angle := randf_range(0.0, TAU)
 	_spawn_enemy_at(player.position + Vector2(cos(angle), sin(angle)) * 540.0, _pick_archetype())
 
@@ -1436,7 +1482,7 @@ func _spawn_enemy_at(at: Vector2, archetype: int, elite_tier: int = 0) -> Emberf
 # --- Élites, wave events and special drops -------------------------------------
 
 func _tick_events() -> void:
-	if boss_spawned:
+	if boss_spawned or (_arena != null and _arena.boss_arriving()):
 		return
 	if elapsed >= _next_elite_time:
 		_next_elite_time = elapsed + randf_range(ELITE_INTERVAL_MIN, ELITE_INTERVAL_MAX)
@@ -1447,10 +1493,9 @@ func _tick_events() -> void:
 		_events_fired.append(i)
 		run_wave_event(str(WAVE_EVENTS[i]["type"]))
 
-## How far past the visible edge (world px) élites and bosses appear: out of
+## How far past the visible edge (world px) élites appear: out of
 ## sight, but close enough to reach the player within a few seconds.
 const BIG_SPAWN_MARGIN := 70.0
-const BIG_SPAWN_MARGIN_BOSS := 110.0
 
 ## A point just outside the camera's view, in a random direction from the
 ## player. Measured against the real visible rect (zoom, aspect ratio), so on
@@ -1472,7 +1517,10 @@ func offscreen_spawn_point(margin: float) -> Vector2:
 
 func spawn_elite(tier: int) -> void:
 	var archetype: int = EmberfallEnemy.Archetype.TANK if tier >= 2 else _pick_archetype()
-	_spawn_enemy_at(offscreen_spawn_point(BIG_SPAWN_MARGIN), archetype, tier)
+	if _arena != null:
+		_arena.summon(archetype, tier)
+	else:
+		_spawn_enemy_at(offscreen_spawn_point(BIG_SPAWN_MARGIN), archetype, tier)
 	if tier >= 2:
 		announced.emit("¡Se acerca un mini-jefe!", VIOLET)
 		SfxPlayer.play("boss/boss_spawn.wav", false)
@@ -1485,12 +1533,20 @@ func run_wave_event(kind: String) -> void:
 		"ring":
 			announced.emit("¡Horda!", DANGER)
 			var count := 14 + chapter * 2
+			if _arena != null:
+				for i in 14 + mini(chapter, 5) * 2:
+					_arena.summon(EmberfallEnemy.Archetype.CHASER)
+				return
 			var offset := randf() * TAU
 			for i in count:
 				var at := player.position + Vector2.from_angle(offset + TAU * i / count) * 380.0
 				_spawn_enemy_at(at, EmberfallEnemy.Archetype.CHASER)
 		"swarm":
 			announced.emit("¡Enjambre!", DANGER)
+			if _arena != null:
+				for i in 10 + mini(chapter, 5) * 2:
+					_arena.summon(EmberfallEnemy.Archetype.FAST)
+				return
 			var from := Vector2.from_angle(randf() * TAU)
 			var across := from.orthogonal()
 			for i in 10 + chapter * 2:
@@ -1509,8 +1565,8 @@ func spawn_pickup(at: Vector2, kind: int) -> void:
 	add_child(pickup)
 	pickups.append(pickup)
 
-func _roll_small_drop(at: Vector2) -> void:
-	var roll := randf() / luck_multiplier()
+func _roll_small_drop(at: Vector2, chances := 1) -> void:
+	var roll := randf() / (luck_multiplier() * maxi(1, chances))
 	if roll < DROP_POTION:
 		spawn_pickup(at, EmberfallPickup.Kind.POTION)
 	elif roll < DROP_POTION + DROP_MAGNET:
@@ -1523,7 +1579,7 @@ func _roll_small_drop(at: Vector2) -> void:
 ## Pulls every coin (gold) or every XP gem on the map to the player.
 func _magnetize_orbs(gold: bool) -> void:
 	for orb in orbs:
-		if is_instance_valid(orb) and orb.is_gold == gold:
+		if is_instance_valid(orb) and (orb.is_gold or orb.is_gems) == gold:
 			orb.magnetized = true
 
 func _collect_pickup(pickup: EmberfallPickup) -> void:
@@ -1618,134 +1674,7 @@ func _detonate_bomb(at: Vector2) -> void:
 			_apply_damage(enemy, enemy.hp, false, false, "bomb")
 
 ## Debug-build testing aid, used by the HUD's debug buttons.
-func debug_action(action: String) -> void:
-	if not OS.is_debug_build():
-		return
-	match action:
-		"boss":
-			if not boss_spawned:
-				spawn_boss()
-		"elite":
-			spawn_elite(1)
-		"miniboss":
-			spawn_elite(2)
-		"horde":
-			run_wave_event("ring" if randf() < 0.5 else "swarm")
-		"drops":
-			for i in 4:
-				spawn_pickup(player.position + Vector2.from_angle(TAU * i / 4.0) * 90.0, [EmberfallPickup.Kind.POTION, EmberfallPickup.Kind.MAGNET, EmberfallPickup.Kind.BOMB, EmberfallPickup.Kind.GOLD_MAGNET][i])
-		"active":
-			_debug_grow("active")
-		"passive":
-			_debug_grow("passive")
-		"hero_level":
-			add_xp(maxi(1, XP_PER_LEVEL - xp))
-
-## Debug ACTIVA / PASIVA: add the next unowned ability of that kind at level 1;
-## with every slot full, level the first one below max, and once all are
-## maxed evolve the first active that can.
-func _debug_grow(kind: String) -> void:
-	var is_active_kind := kind == "active"
-	var owned: Dictionary = skills if is_active_kind else passives
-	var slots := AbilityCatalog.ACTIVE_SLOTS if is_active_kind else AbilityCatalog.PASSIVE_SLOTS
-	var catalog: Array = AbilityCatalog.ACTIVES.keys() if is_active_kind else AbilityCatalog.PASSIVES.keys()
-	var target := ""
-	if owned.size() < slots:
-		for id: String in catalog:
-			if not owned.has(id):
-				target = id
-				break
-	if target.is_empty():
-		for id: String in owned:
-			var max_level := AbilityCatalog.MAX_LEVEL if is_active_kind else AbilityCatalog.passive_max_level(id)
-			if ability_level(id) < max_level:
-				target = id
-				break
-	if target.is_empty():
-		if is_active_kind:
-			for id: String in skills:
-				if can_evolve(id):
-					_apply_evolution(id)
-					_refresh_powers()
-					return
-		announced.emit("PRUEBA: todo al máximo", GOLD)
-		return
-	_apply_upgrade(target)
-	_refresh_powers()
-	announced.emit("PRUEBA: %s NV. %d" % [AbilityCatalog.display_name(target), ability_level(target)], GOLD)
-
-## Debug CAMBIAR: owned abilities of a kind that can be swapped out. Heroes'
-## weapons are left out: they are the basic attack.
-func debug_swappable(active_kind: bool) -> Array:
-	var owned: Dictionary = skills if active_kind else passives
-	return owned.keys().filter(func(id: String) -> bool: return not AbilityCatalog.is_weapon(id))
-
-## Debug CAMBIAR: abilities that can take `old_id`'s place (same kind, unowned).
-func debug_swap_candidates(old_id: String) -> Array:
-	var is_active_kind := AbilityCatalog.is_active(old_id)
-	var catalog: Array = AbilityCatalog.ACTIVES.keys() if is_active_kind else AbilityCatalog.PASSIVES.keys()
-	var owned: Dictionary = skills if is_active_kind else passives
-	return catalog.filter(func(id: String) -> bool: return not owned.has(id))
-
-## Debug CAMBIAR: replace `old_id` with `new_id` at level 1, in the same slot.
-func debug_swap(old_id: String, new_id: String) -> bool:
-	if not OS.is_debug_build():
-		return false
-	var is_active_kind := AbilityCatalog.is_active(old_id)
-	if old_id not in debug_swappable(is_active_kind) or new_id not in debug_swap_candidates(old_id):
-		return false
-	var owned: Dictionary = skills if is_active_kind else passives
-	_debug_remove_ability(old_id)
-	# Rebuild the dict so the new ability keeps the old one's slot.
-	var rebuilt := {}
-	for id: String in owned:
-		rebuilt[new_id if id == old_id else id] = 1 if id == old_id else owned[id]
-	if is_active_kind:
-		skills = rebuilt
-	else:
-		passives = rebuilt
-		if new_id == "vitality":
-			player.max_hp += VITALITY_HP
-			player.heal(VITALITY_HP)
-	_refresh_powers()
-	announced.emit("PRUEBA: %s → %s NV. 1" % [AbilityCatalog.display_name(old_id), AbilityCatalog.display_name(new_id)], GOLD)
-	return true
-
-## Undoes what owning `id` set up: its evolution, its persistent nodes and,
-## for Vitalidad, the max HP it granted. Leaves the dict entry to the caller.
-func _debug_remove_ability(id: String) -> void:
-	skill_timers.erase(id)
-	evolved.erase(id)
-	if id == "vitality":
-		player.max_hp = maxi(1, player.max_hp - VITALITY_HP * passive_level(id))
-		player.hp = mini(player.hp, player.max_hp)
-	# queue_free is deferred: drop the references now so _refresh_powers
-	# builds fresh nodes this same frame.
-	match id:
-		"chain":
-			_storm_queue.clear()
-		"orbital":
-			if is_instance_valid(_orbital_wave):
-				_orbital_wave.queue_free()
-			_orbital_wave = null
-		"fire":
-			if is_instance_valid(_fire_aura):
-				_fire_aura.queue_free()
-			_fire_aura = null
-		"blizzard":
-			if is_instance_valid(_perpetual_winter):
-				_perpetual_winter.queue_free()
-			_perpetual_winter = null
-		"aegis":
-			aegis_charges = 0
-			if is_instance_valid(_aegis_bubble):
-				_aegis_bubble.queue_free()
-			_aegis_bubble = null
-		"familiar":
-			for familiar in _familiars:
-				if is_instance_valid(familiar):
-					familiar.queue_free()
-			_familiars.clear()
+var debug := RunDebug.new(self)
 
 # --- Hero basic attack --------------------------------------------------------
 
@@ -1756,11 +1685,7 @@ const PROJECTILE_SPEED := 520.0
 const PROJECTILE_BASE_LIFETIME := 1.0
 const BASIC_ATTACK_BASE_DAMAGE := 20
 
-## Effective reach of the hero's own weapon — same speed/lifetime math
-## _fire_weapon uses, exposed for the temporary debug range overlay.
-func player_attack_range() -> float:
-	return weapon_range(own_weapon_id())
-
+## Effective reach of a weapon: same speed/lifetime math as _fire_weapon.
 func weapon_range(id: String) -> float:
 	var hero_data := AbilityCatalog.weapon_hero(id)
 	var range_scale := hero_data.attack_range_scale if hero_data != null else 1.0
@@ -1799,9 +1724,9 @@ func _tick_weapon(id: String) -> void:
 			player.play_attack()
 
 ## Hero weapon: aimed at the nearest enemy in range. Grows with its own
-## level plus passives (Fuerza, Enfriamiento, Amplitud, Velocidad de
-## proyectil, Crítico) and permanent upgrades/equipment. Several shots
-## (Multiproyectil, weapon level, volley evolution) go out as a quick volley,
+## level plus passives (Fuerza, Enfriamiento, Velocidad de proyectil,
+## Crítico) and permanent upgrades/equipment; Amplitud is only for the
+## abilities. Several shots (weapon level, volley evolution) go out as a quick volley,
 ## each shot re-aimed at the nearest enemy not already doomed by the shots in
 ## flight — so a lone enemy takes them all.
 func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, interval: float) -> bool:
@@ -1821,15 +1746,16 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 	var base_damage := (BASIC_ATTACK_BASE_DAMAGE + bonus_damage * 2) * float(stats["damage"])
 	var evo_trait := AbilityCatalog.weapon_trait(id) if is_evolved(id) else ""
 	if evo_trait != "":
-		base_damage *= AbilityCatalog.WEAPON_EVO_DAMAGE
+		base_damage *= AbilityCatalog.weapon_evo_damage(id)
+	var evo_power := AbilityCatalog.weapon_evo_power(id)
 	var final_damage := int(round(base_damage * damage_multiplier() * hero_data.damage_modifier))
 	var attack_count := int(_weapon_attack_counts.get(id, 0)) + 1
 	_weapon_attack_counts[id] = attack_count
 	if attack_count % 3 == 0:
 		if evo_trait == "quake":
-			_weapon_quake(id, hero_data, final_damage)
+			_weapon_quake(id, hero_data, int(final_damage * evo_power))
 		elif evo_trait == "meteor":
-			_spawn_meteor(living_enemies[0].global_position, (METEOR_BASE_RADIUS + 20.0) * area_multiplier(), final_damage * 2, 0.5)
+			_spawn_meteor(living_enemies[0].global_position, (METEOR_BASE_RADIUS + 20.0) * area_multiplier(), int(final_damage * evo_power), METEOR_TELEGRAPH, false, id)
 
 	# Some melee heroes (e.g. Theron) land an area hit instead of a
 	# single-target one every Nth swing — that replaces this attack entirely.
@@ -1837,7 +1763,7 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 		_trigger_melee_aoe(id, hero_data, final_damage)
 		return true
 
-	var shot_count := 1 + amount_bonus() + int(stats["shots"]) + (2 if evo_trait == "volley" else 0)
+	var shot_count := weapon_shot_count(stats, evo_trait)
 	var shot := {
 		"id": id,
 		"hero": hero_data,
@@ -1857,6 +1783,11 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 	else:
 		_weapon_bursts.erase(id)
 	return true
+
+## Shots per weapon attack: its level and the volley evolution. Amplitud
+## doesn't count here (it is only for the abilities).
+func weapon_shot_count(stats: Dictionary, evo_trait: String) -> int:
+	return 1 + int(stats["shots"]) + (2 if evo_trait == "volley" else 0)
 
 ## Fires the shots a volley still owes, spaced by its gap. A volley with no
 ## target left (all dead, out of range or off screen) is dropped.
@@ -1950,7 +1881,7 @@ func _trigger_melee_aoe(id: String, hero_data: CharacterData, hit_damage: int) -
 	for enemy in enemies:
 		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(player.global_position) < radius:
 			if not _apply_damage(enemy, hit_damage, false, true, id):
-				_apply_hero_guaranteed_status(enemy, hero_data)
+				_apply_hero_guaranteed_status(enemy, hero_data, id)
 			if is_evolved(id):
 				_weapon_evo_hit(id, enemy, enemy.global_position, hit_damage, player.global_position.direction_to(enemy.global_position))
 	var fx := EmberfallProjectile.new()
@@ -1979,7 +1910,7 @@ func _process(_delta: float) -> void:
 			var hit_pos: Vector2 = enemy.global_position
 			var source := str(projectile.get_meta("source", "basic"))
 			if not _apply_damage(enemy, projectile.damage_amount, false, true, source):
-				_apply_hero_guaranteed_status(enemy, projectile.get_meta("hero", null))
+				_apply_hero_guaranteed_status(enemy, projectile.get_meta("hero", null), source)
 			if AbilityCatalog.is_weapon(source) and is_evolved(source):
 				_weapon_evo_hit(source, enemy, hit_pos, projectile.damage_amount, projectile.global_position.direction_to(hit_pos))
 			_spawn_impact_flash(hit_pos, projectile.color)
@@ -2046,23 +1977,22 @@ func _segment_distance_squared(point: Vector2, from: Vector2, to: Vector2) -> fl
 ## Golden weapon traits that fire on every hit (AbilityCatalog.WEAPON_EVOLUTIONS).
 const EVO_BLAST_RADIUS := 64.0
 const EVO_CHAIN_RANGE := 170.0
-const EVO_LEECH_CHANCE := 0.06
-const EVO_EXECUTE_SHARE := 0.25
 func _weapon_evo_hit(id: String, enemy: EmberfallEnemy, at: Vector2, hit_damage: int, dir: Vector2) -> void:
 	var hero_data := AbilityCatalog.weapon_hero(id)
+	var power := AbilityCatalog.weapon_evo_power(id)
 	match AbilityCatalog.weapon_trait(id):
 		"blast":
 			var radius := EVO_BLAST_RADIUS * area_multiplier()
 			for other in enemies.duplicate():
 				if is_instance_valid(other) and not other.dead and other != enemy and other.global_position.distance_to(at) < radius:
-					if not _apply_damage(other, int(hit_damage * 0.5), false, false, id):
-						_apply_hero_guaranteed_status(other, hero_data)
+					if not _apply_damage(other, int(hit_damage * power), false, false, id):
+						_apply_hero_guaranteed_status(other, hero_data, id)
 			_spawn_burst_fx(at, radius, hero_data.attack_color if hero_data else EmberfallFx.GOLD)
 		"pool":
-			_spawn_poison_pool(at, 3)
+			_spawn_poison_pool(at, int(power), id)
 		"split":
 			for turn in [-0.7, 0.7]:
-				_spawn_shard(at, dir.rotated(turn), maxi(1, hit_damage / 2), 0, 0.8, 420.0 * proj_speed_multiplier(), false)
+				_spawn_shard(at, dir.rotated(turn), maxi(1, int(hit_damage * power)), 0, 0.8, 420.0 * proj_speed_multiplier(), false, id, 1)
 		"chain":
 			var hit: Array = [enemy]
 			var from := at
@@ -2074,14 +2004,14 @@ func _weapon_evo_hit(id: String, enemy: EmberfallEnemy, at: Vector2, hit_damage:
 				hit.append(next)
 				_spawn_chain_fx(from, next.global_position)
 				from = next.global_position
-				if not _apply_damage(next, int(hit_damage * 0.6), false, true, id):
-					_apply_hero_guaranteed_status(next, hero_data)
+				if not _apply_damage(next, int(hit_damage * power), false, true, id):
+					_apply_hero_guaranteed_status(next, hero_data, id)
 		"leech":
-			if randf() < EVO_LEECH_CHANCE:
+			if randf() < power:
 				player.heal(1)
 				spawn_sparks(player.global_position, Color("ff5a6e"), 6, 90.0)
 		"execute":
-			if is_instance_valid(enemy) and not enemy.dead and not enemy.is_boss and enemy.hp <= int(enemy.max_hp * EVO_EXECUTE_SHARE):
+			if is_instance_valid(enemy) and not enemy.dead and not enemy.is_boss and enemy.hp <= int(enemy.max_hp * power):
 				spawn_ring(at, EmberfallFx.GOLD, 30.0, 0.25, 3.0)
 				_apply_damage(enemy, enemy.hp + 1, false, false, id)
 
@@ -2100,20 +2030,24 @@ func _weapon_quake(id: String, hero_data: CharacterData, hit_damage: int) -> voi
 ## HERO-01: ties each mage's element to their weapon instead of luck
 ## (AUD-05) — Vaelor's fire always burns, Azyren's ice always briefly
 ## freezes, Orven's poison always poisons, whoever wields it.
-func _apply_hero_guaranteed_status(enemy: EmberfallEnemy, hero_data: CharacterData) -> void:
+func _apply_hero_guaranteed_status(enemy: EmberfallEnemy, hero_data: CharacterData, source: String) -> void:
 	if not is_instance_valid(enemy) or enemy.dead:
 		return
 	if hero_data == null:
 		return
 	match hero_data.guaranteed_status:
-		"burn": enemy.apply_burn(3.0 * duration_multiplier(), 5)
+		"burn": enemy.apply_burn(3.0 * duration_multiplier(), 5, source)
 		"freeze": enemy.apply_freeze(0.5 * duration_multiplier())
-		"poison": enemy.apply_poison(3.0 * duration_multiplier(), 4)
+		"poison": enemy.apply_poison(3.0 * duration_multiplier(), 4, 1, source)
 
 ## Grants the kill, drops gold OR xp (never both), and ends the run in
 ## victory once the stage boss falls.
 func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 	kills += 1
+	# Under the hourglass a regular kill pays double; élites and bosses come
+	# with the clock, so they already arrive as often as in a normal run.
+	var pays := int(clock_speed()) if enemy.elite_tier == 0 and not enemy.is_boss else 1
+	_reward_kills += pays
 	_note_corona_kill(enemy)
 	if enemy.poison_timer > 0.0:
 		_poison_kills += 1
@@ -2129,22 +2063,22 @@ func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 		# Élites drop an orange gem, mini-bosses a golden one.
 		var gem_tier := 2 if enemy.elite_tier >= 2 else 1
 		spawn_xp(enemy.global_position + Vector2(24, 0), gem_tier)
-		spawn_gold(enemy.global_position + Vector2(-24, 0), enemy.gold_value)
+		_drop_coins(enemy.global_position + Vector2(-24, 0), enemy.gold_value)
 	elif randf() < 0.15:
-		spawn_gold(enemy.global_position, enemy.gold_value)
+		_drop_coins(enemy.global_position, enemy.gold_value * pays)
 	elif _elite_kills > 0 and not enemy.is_boss and randf() < ORANGE_GEM_CHANCE:
-		spawn_xp(enemy.global_position, 1)
+		spawn_xp(enemy.global_position, 1, pays)
 	else:
-		spawn_xp(enemy.global_position)
+		spawn_xp(enemy.global_position, 0, pays)
 	if enemy.elite_tier == 0 and not enemy.is_boss:
-		_roll_small_drop(enemy.global_position)
+		_roll_small_drop(enemy.global_position, pays)
 	else:
 		_roll_equipment_loot(enemy)
 	if _effects.has("heart_drop") and randf() < EquipmentCatalog.HEART_DROP_CHANCE:
 		spawn_pickup(enemy.global_position + Vector2(0, 18), EmberfallPickup.Kind.POTION)
 	if _effects.has("void_burst") and randf() < EquipmentCatalog.VOID_BURST_CHANCE:
 		# Deferred so a burst that kills doesn't chain inside this call.
-		_void_burst.call_deferred(enemy.global_position, int(round(EquipmentCatalog.VOID_BURST_DAMAGE * damage_multiplier())))
+		_void_burst.call_deferred(enemy.global_position, int(round(EquipmentCatalog.VOID_BURST_DAMAGE * damage_multiplier())), 1.0, "equipment")
 	if enemy == boss:
 		SfxPlayer.play("boss/boss_defeated.wav", false)
 		end_run(true)
@@ -2166,7 +2100,7 @@ func _spawn_death_fx(enemy: EmberfallEnemy) -> void:
 	var fx := EmberfallDeathFx.new()
 	fx.position = enemy.global_position
 	if enemy.is_boss:
-		fx.size = 150.0
+		fx.size = EmberfallBoss.SPRITE_SIZE
 		fx.ember = Color("2de1d0")
 	else:
 		fx.size = enemy.visual_size()
@@ -2183,19 +2117,20 @@ const GEM_TIER_VALUE := [1, 6, 12]
 ## Once the first élite of the run falls, regular kills may drop orange gems.
 const ORANGE_GEM_CHANCE := 0.08
 
-func spawn_xp(at: Vector2, gem_tier: int = 0) -> void:
-	_spawn_orb(at, GEM_TIER_VALUE[gem_tier], false, gem_tier)
+## `copies`: one orb worth that many gems (the hourglass's double pay).
+func spawn_xp(at: Vector2, gem_tier: int = 0, copies := 1) -> void:
+	_spawn_orb(at, GEM_TIER_VALUE[gem_tier] * maxi(1, copies), false, gem_tier)
 
 func spawn_gold(at: Vector2, amount: int) -> void:
 	_spawn_orb(at, amount, true)
 
-func _spawn_orb(at: Vector2, amount: int, gold: bool, gem_tier: int = 0) -> void:
+func _spawn_orb(at: Vector2, amount: int, gold: bool, gem_tier: int = 0, gems := false) -> void:
 	# Special gems never merge, so they stay visible as the reward they are.
-	if gem_tier == 0 and orbs.size() >= ORB_CAP and _merge_orb(at, amount, gold):
+	if gem_tier == 0 and not gems and orbs.size() >= ORB_CAP and _merge_orb(at, amount, gold):
 		return
 	var orb := EmberfallXPOrb.new()
 	orb.position = at
-	orb.setup(amount, gold, gem_tier)
+	orb.setup(amount, gold, gem_tier, gems)
 	orb.tree_exiting.connect(_on_orb_removed.bind(orb))
 	add_child(orb)
 	orbs.append(orb)
@@ -2204,7 +2139,7 @@ func _merge_orb(at: Vector2, amount: int, gold: bool) -> bool:
 	var best: EmberfallXPOrb
 	var best_distance := INF
 	for orb in orbs:
-		if not is_instance_valid(orb) or orb.collected or orb.is_gold != gold or orb.tier != 0:
+		if not is_instance_valid(orb) or orb.collected or orb.is_gold != gold or orb.tier != 0 or orb.is_gems:
 			continue
 		var distance: float = orb.global_position.distance_squared_to(at)
 		if distance < best_distance:
@@ -2255,8 +2190,13 @@ func speed_multiplier() -> float:
 func regen_per_second() -> float:
 	return passive_level("regen") * 0.03 + _up("regen") * (1.0 / 30.0)
 
+## Chance that a hit is fully blocked. Every source adds up (passive, upgrade,
+## helmet, Cavernas set, chests), so it stops at ARMOR_BLOCK_CAP: past that the
+## hero would be almost untouchable.
+const ARMOR_BLOCK_CAP := 0.6
+
 func armor_block_chance() -> float:
-	return passive_level("armor") * 0.08 + _up("armor") * 0.03 + _eq("block") / 100.0 + _bonus("armor")
+	return minf(ARMOR_BLOCK_CAP, passive_level("armor") * 0.08 + _up("armor") * 0.03 + _eq("block") / 100.0 + _bonus("armor"))
 
 func crit_chance() -> float:
 	return passive_level("crit") * 0.08 + _up("crit") * 0.03 + _eq("crit") / 100.0 + _bonus("crit_chance")
@@ -2278,6 +2218,7 @@ func area_multiplier() -> float:
 func duration_multiplier() -> float:
 	return 1.0 + passive_level("duration") * 0.15 + _up("duration") * 0.08
 
+## Amplitud: extra projectiles for the abilities, never for the basic attack.
 func amount_bonus() -> int:
 	return passive_level("amount") + _up("amount")
 
@@ -2289,21 +2230,99 @@ func bounce_bonus() -> int:
 func proj_speed_multiplier() -> float:
 	return 1.0 + passive_level("proj_speed") * 0.15 + _up("proj_speed") * 0.08 + _eq("proj_speed") / 100.0
 
+# --- Evolution hint and stats list (HUD) -----------------------------------------
+
+## Partners to show on a level-up card, like Vampire Survivors' "evo:": only
+## for evolutions the player has already made once (GameState.
+## discovered_evolutions). An active or weapon card shows its passive; a
+## passive card shows the actives (and this hero's weapon) it evolves.
+## Evolutions already made in this run are left out.
+func evolution_hint(option: String) -> Array[String]:
+	var found: Array[String] = []
+	if AbilityCatalog.is_passive(option):
+		var candidates: Array[String] = []
+		for id in AbilityCatalog.ACTIVES:
+			candidates.append(str(id))
+		candidates.append(own_weapon_id())
+		for id in candidates:
+			if AbilityCatalog.evolution_partner(id) == option and id in GameState.discovered_evolutions and not is_evolved(id):
+				found.append(id)
+		# Owned ones first: those are the ones this pick brings closer.
+		found.sort_custom(func(a: String, b: String) -> bool: return skills.has(a) and not skills.has(b))
+		return found.slice(0, 3)
+	if AbilityCatalog.has_evolution(option) and option in GameState.discovered_evolutions and not is_evolved(option):
+		found.append(AbilityCatalog.evolution_partner(option))
+	return found
+
+## Base move speed of the hero (player.gd), to show movement as a percentage.
+const PLAYER_BASE_SPEED := 220.0
+
+## Rows of the stats list on the left of the HUD (Nordic Ashes style): the
+## run's passives and chests plus permanent upgrades and equipment, as the
+## formulas above already add them. Only stats that differ from the base.
+## Each row: {id (upgrade icon), text}.
+func run_stat_rows() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	_stat_row(rows, "damage", damage_multiplier() - 1.0, "pct")
+	_stat_row(rows, "cooldown", cooldown_multiplier() - 1.0, "pct")
+	_stat_row(rows, "area", area_multiplier() - 1.0, "pct")
+	_stat_row(rows, "duration", duration_multiplier() - 1.0, "pct")
+	_stat_row(rows, "amount", float(amount_bonus()), "count")
+	_stat_row(rows, "proj_speed", proj_speed_multiplier() - 1.0, "pct")
+	_stat_row(rows, "crit", crit_chance(), "chance")
+	_stat_row(rows, "armor", armor_block_chance(), "chance")
+	_stat_row(rows, "regen", regen_per_second() * 30.0, "regen")
+	_stat_row(rows, "magnet", pickup_radius() / 80.0 - 1.0, "pct")
+	if is_instance_valid(player):
+		_stat_row(rows, "speed", player.speed / PLAYER_BASE_SPEED * speed_multiplier() - 1.0, "pct")
+	_stat_row(rows, "growth", xp_multiplier() - 1.0, "pct")
+	_stat_row(rows, "greed", gold_multiplier() - 1.0, "pct")
+	_stat_row(rows, "luck", luck_multiplier() - 1.0, "pct")
+	_stat_row(rows, "boss_damage", boss_damage_multiplier() - 1.0, "pct")
+	return rows
+
+func _stat_row(rows: Array[Dictionary], id: String, value: float, kind: String) -> void:
+	if absf(value) < 0.0005:
+		return
+	rows.append({"id": id, "text": stat_value_text(value, kind)})
+
+## "+35%", "-17,5%", "25%", "+2", "+0,9/min" (hearts per minute). Comma
+## decimals in Spanish.
+static func stat_value_text(value: float, kind: String, comma := true) -> String:
+	var text := ""
+	match kind:
+		"count":
+			text = "%+d" % int(value)
+		"regen":
+			text = "+%s/min" % _short_number(value, comma)
+		"chance":
+			text = "%s%%" % _short_number(value * 100.0, comma)
+		_:
+			text = ("+" if value > 0.0 else "-") + "%s%%" % _short_number(absf(value) * 100.0, comma)
+	return text
+
+static func _short_number(value: float, comma: bool) -> String:
+	var rounded := snappedf(value, 0.1)
+	if is_equal_approx(rounded, roundf(rounded)):
+		return str(int(roundf(rounded)))
+	var text := "%.1f" % rounded
+	return text.replace(".", ",") if comma else text
+
 # --- Level-up -------------------------------------------------------------------
 
 ## Every level is the same length: what changes is the share of it that a gem
 ## fills (blue_gem_percent). Large enough that a +4 % bonus still counts when a
-## gem is worth 1 %.
+## gem is worth 0.25 %.
 const XP_PER_LEVEL := 10000
 ## Percentage of the level a blue gem fills: [up to this level, %]. From
 ## there on, BLUE_GEM_LAST_PERCENT.
-const BLUE_GEM_PERCENT := [[1, 15], [3, 10], [5, 8], [7, 6], [9, 5], [10, 4], [12, 3], [14, 2]]
-const BLUE_GEM_LAST_PERCENT := 1
+const BLUE_GEM_PERCENT := [[1, 15.0], [3, 10.0], [4, 8.0], [5, 6.0], [6, 5.0], [7, 4.0], [9, 3.0], [11, 2.0], [14, 1.0], [19, 0.5]]
+const BLUE_GEM_LAST_PERCENT := 0.25
 
-static func blue_gem_percent(hero_level: int) -> int:
+static func blue_gem_percent(hero_level: int) -> float:
 	for step in BLUE_GEM_PERCENT:
 		if hero_level <= int(step[0]):
-			return int(step[1])
+			return float(step[1])
 	return BLUE_GEM_LAST_PERCENT
 
 ## A gem worth `blue_gems` blue ones. They are added one by one, so a pile
@@ -2458,7 +2477,7 @@ func _apply_evolution(source: String) -> void:
 	_spawn_burst_fx(player.global_position, 170.0, EmberfallFx.GOLD)
 	SfxPlayer.play("progression/fusion_unlocked.wav", false)
 
-const VITALITY_HP := 2 # 1 full heart per pick
+const VITALITY_HP := 1 # half a heart per pick
 const SKIP_HEAL := 1
 const SKIP_GOLD := 5
 
@@ -2476,7 +2495,7 @@ func _finish_level_choice() -> void:
 	pending_levels = maxi(0, pending_levels - 1)
 	if pending_levels == 0:
 		GameState.change_screen("playing")
-		GameState.save() # the pick is part of the run from now on
+		GameState.save_in_background() # the pick is part of the run from now on
 	else:
 		_present_level_up()
 
@@ -2553,12 +2572,13 @@ func end_run(victory: bool) -> void:
 			"victory": victory, "kills": kills, "level": level, "time": int(elapsed),
 			"chests": _chests_opened, "evolutions": _evolutions_done,
 			"gold_collected": maxi(0, GameState.gold - _gold_at_start),
+			"gems_collected": _dungeon_gems,
 			"damage": damage_by_source.duplicate(),
-			"skills": skills.duplicate(), "evolved": evolved.duplicate(),
+			"skills": skills.duplicate(), "passives": passives.duplicate(), "evolved": evolved.duplicate(),
 			"unlocked": newly,
 			"loot": GameState.grant_run_loot(_loot),
 		}
-	GameState.finish_run(victory, kills)
+	GameState.finish_run(victory, reward_kills())
 	if first_report:
 		GameState.end_save_batch()
 
@@ -2566,7 +2586,7 @@ func end_run(victory: bool) -> void:
 ## the snapshot so abandoning a saved run from the menu reports the same.
 func _run_report() -> Dictionary:
 	return {
-		"kills": kills, "level": level, "time": int(elapsed),
+		"kills": reward_kills(), "level": level, "time": int(elapsed),
 		"chests": _chests_opened, "evolutions": _evolutions_done,
 		"abilities": skills.keys().filter(func(id): return not AbilityCatalog.is_weapon(id)) + passives.keys(), "evolved": evolved.duplicate(),
 		"kills_by_type": _kills_by_type.duplicate(),
@@ -2575,76 +2595,13 @@ func _run_report() -> Dictionary:
 	}
 
 # --- Run snapshot (RUN-RESUME) ---------------------------------------------------
-#
-# What is saved: the hero, every field that decides the next pick or the
-# result (XP, build, timers, events, counters, loot), enemies (élites, mini-
-# boss and boss included), XP/gold orbs, pickups and lingering pools/zones.
-# What is not: shots and telegraphs already in the air (weapon/skill
-# projectiles, meteors, flasks, boss runes and zones), decor and effects.
-# Dropping them can only cost a few hits, never repeat a kill, a drop or an
-# event. Persistent ability nodes (orbit, aura, familiars…) are rebuilt
-# from the build by _refresh_powers().
+
+## Saves and rebuilds the run (what is stored and why: run_snapshot_io.gd).
+var _snapshot_io := RunSnapshotIO.new(self)
 
 ## Provider for GameState.save(): {} once the run ended or was handed back.
 func capture_snapshot() -> Dictionary:
-	if _run_reported or _suspended or not is_instance_valid(player) or player.hp <= 0:
-		return {}
-	if GameState.screen not in ["playing", "level_up", "paused"]:
-		return {}
-	var phase := "level_up" if GameState.screen == "level_up" and not current_level_up_options.is_empty() else "playing"
-	var saved_enemies: Array = []
-	for enemy in enemies:
-		if is_instance_valid(enemy) and not enemy.dead and not enemy.is_queued_for_deletion():
-			saved_enemies.append(enemy.to_snapshot())
-	# Orbs leave the list only once their value is credited (_on_orb_removed),
-	# so every orb still listed is one the profile has not been paid for.
-	var saved_orbs: Array = []
-	for orb in orbs:
-		if is_instance_valid(orb):
-			saved_orbs.append(orb.to_snapshot())
-	var saved_pickups: Array = []
-	for pickup in pickups:
-		if is_instance_valid(pickup) and not pickup.collected and not pickup.is_queued_for_deletion():
-			saved_pickups.append(pickup.to_snapshot())
-	var saved_zones: Array = []
-	for child in get_children():
-		if (child is EmberfallPoisonPool or child is EmberfallFrostZone) and not child.is_queued_for_deletion():
-			saved_zones.append(child.to_snapshot())
-	var context := {}
-	for key in GameState.current_stage_context:
-		var value = GameState.current_stage_context[key]
-		context[str(key)] = str(value) if value is StringName else value
-	return {
-		"version": GameState.RUN_SNAPSHOT_VERSION,
-		"saved_at": int(Time.get_unix_time_from_system()),
-		"phase": phase,
-		"context": context,
-		"hero": {"id": str(GameState.selected_character_id), "texture": GameState.selected_character_texture, "sprite_folder": GameState.selected_character_sprite_folder},
-		"report": _run_report(),
-		"loot": _loot.duplicate(true),
-		"world": {
-			"elapsed": elapsed, "xp": xp, "level": level, "kills": kills,
-			"spawn_clock": spawn_clock, "spawn_interval": spawn_interval, "next_elite": _next_elite_time,
-			"chests": _chests_opened, "evolutions": _evolutions_done, "kills_by_type": _kills_by_type.duplicate(),
-			"frozen": _frozen_count, "poison_kills": _poison_kills, "elite_kills": _elite_kills,
-			"damage_taken": _damage_taken, "clean_time": _clean_time, "revives_left": _revives_left,
-			"events_fired": Array(_events_fired), "skills": skills.duplicate(), "passives": passives.duplicate(),
-			"evolved": Array(evolved), "banished": Array(banished), "pending_levels": pending_levels,
-			"rerolls": rerolls, "banishes": banishes, "skill_timers": skill_timers.duplicate(),
-			"level_options": Array(current_level_up_options), "boss_spawned": boss_spawned,
-			"aegis_charges": aegis_charges, "aegis_clock": _aegis_clock,
-			"cataclysm_clock": _cataclysm_clock, "empower_clock": _empower_clock, "empowered": _empowered,
-			"damage_by_source": damage_by_source.duplicate(), "gold_collected": gold_this_run(),
-			"weapon_attacks": _weapon_attack_counts.duplicate(), "autosave_clock": _autosave_clock,
-			"equip": _equip.duplicate(), "effects": _effects.keys(), "upgrades": _run_upgrades.duplicate(),
-			"bonuses": run_bonuses.duplicate(),
-		},
-		"player": player.to_snapshot(),
-		"enemies": saved_enemies,
-		"orbs": saved_orbs,
-		"pickups": saved_pickups,
-		"zones": saved_zones,
-	}
+	return _snapshot_io.capture()
 
 ## "Salir" from the pause menu: stores the run and stops capturing so the
 ## world can be freed. False when there was nothing left to keep.
@@ -2656,200 +2613,28 @@ func suspend() -> bool:
 	GameState.clear_run_snapshot_provider(capture_snapshot)
 	return GameState.has_resumable_run()
 
-func _valid_skill_id(id: String) -> bool:
-	return AbilityCatalog.is_active(id) or (AbilityCatalog.is_weapon(id) and AbilityCatalog.weapon_hero(id) != null)
-
-func _valid_level_option(id: String) -> bool:
-	if AbilityCatalog.is_evolution(id):
-		return can_evolve(AbilityCatalog.evolution_source(id))
-	if AbilityCatalog.is_passive(id):
-		return passive_level(id) < AbilityCatalog.passive_max_level(id)
-	return _valid_skill_id(id) and skill_level(id) < MAX_ABILITY_LEVEL
-
-## Rebuilds the run from GameState.active_run: base fields first, then the
-## build's persistent nodes, then the entities, and only at the end the
-## screen (paused, or the same level-up choice) so nothing ticks halfway.
-func _restore(snapshot: Dictionary) -> void:
-	var w := RunSnapshot.dict(snapshot.get("world"))
-	player.apply_snapshot(RunSnapshot.dict(snapshot.get("player")))
-	elapsed = maxf(0.0, RunSnapshot.f(w.get("elapsed"), 0.0))
-	xp = maxi(0, RunSnapshot.i(w.get("xp"), 0))
-	level = maxi(1, RunSnapshot.i(w.get("level"), 1))
-	# Runs saved before XP became a percentage carry their own level length.
-	var old_xp := w.has("xp_needed")
-	if old_xp:
-		xp = int(XP_PER_LEVEL * float(xp) / maxi(1, RunSnapshot.i(w.get("xp_needed"), 1)))
-	xp = mini(xp, XP_PER_LEVEL - 1)
-	kills = maxi(0, RunSnapshot.i(w.get("kills"), 0))
-	spawn_clock = maxf(0.0, RunSnapshot.f(w.get("spawn_clock"), 0.0))
-	spawn_interval = clampf(RunSnapshot.f(w.get("spawn_interval"), spawn_interval), 0.55, 2.2)
-	_next_elite_time = maxf(elapsed, RunSnapshot.f(w.get("next_elite"), elapsed + ELITE_INTERVAL_MIN))
-	_chests_opened = maxi(0, RunSnapshot.i(w.get("chests"), 0))
-	_evolutions_done = maxi(0, RunSnapshot.i(w.get("evolutions"), 0))
-	_kills_by_type = RunSnapshot.int_map(w.get("kills_by_type"))
-	_frozen_count = maxi(0, RunSnapshot.i(w.get("frozen"), 0))
-	_poison_kills = maxi(0, RunSnapshot.i(w.get("poison_kills"), 0))
-	_elite_kills = maxi(0, RunSnapshot.i(w.get("elite_kills"), 0))
-	_damage_taken = maxi(0, RunSnapshot.i(w.get("damage_taken"), 0))
-	_clean_time = clampf(RunSnapshot.f(w.get("clean_time"), 0.0), 0.0, elapsed)
-	_revives_left = maxi(0, RunSnapshot.i(w.get("revives_left"), 0))
-	_events_fired.clear()
-	for entry in RunSnapshot.list(w.get("events_fired")):
-		var index := RunSnapshot.i(entry, -1)
-		if index >= 0 and index < WAVE_EVENTS.size() and index not in _events_fired:
-			_events_fired.append(index)
-	_loot = []
-	for drop in RunSnapshot.list(snapshot.get("loot")):
-		if drop is Dictionary and not EquipmentCatalog.recipe(str(drop.get("id", ""))).is_empty():
-			_loot.append({"id": str(drop["id"]), "rarity": RunSnapshot.s(drop.get("rarity"), "common")})
-	run_bonuses = {}
-	var saved_bonuses := RunSnapshot.float_map(w.get("bonuses"))
-	for id: String in saved_bonuses:
-		if CHEST_BONUSES.has(id):
-			run_bonuses[id] = maxf(0.0, float(saved_bonuses[id]))
-	skills = {}
-	var saved_skills := RunSnapshot.int_map(w.get("skills"))
-	var initial_weapon := own_weapon_id()
-	if _valid_skill_id(initial_weapon):
-		skills[initial_weapon] = clampi(int(saved_skills.get(initial_weapon, 1)), 1, MAX_ABILITY_LEVEL)
-	for id: String in saved_skills:
-		if id != initial_weapon and _valid_skill_id(id) and skills.size() < AbilityCatalog.ACTIVE_SLOTS:
-			skills[id] = clampi(int(saved_skills[id]), 1, MAX_ABILITY_LEVEL)
-	passives = {}
-	var saved_passives := RunSnapshot.int_map(w.get("passives"))
-	for saved_id: String in saved_passives:
-		# Celeridad became part of Enfriamiento: an older run keeps its levels.
-		var id := "cooldown" if saved_id == "haste" else saved_id
-		if AbilityCatalog.is_passive(id) and (passives.has(id) or passives.size() < AbilityCatalog.PASSIVE_SLOTS):
-			passives[id] = clampi(passive_level(id) + int(saved_passives[saved_id]), 1, AbilityCatalog.passive_max_level(id))
-	evolved.clear()
-	for id in RunSnapshot.strings(w.get("evolved")):
-		if skills.has(id):
-			evolved.append(id)
-	banished.clear()
-	banished.append_array(RunSnapshot.strings(w.get("banished")))
-	pending_levels = maxi(0, RunSnapshot.i(w.get("pending_levels"), 0))
-	rerolls = maxi(0, RunSnapshot.i(w.get("rerolls"), 0))
-	banishes = maxi(0, RunSnapshot.i(w.get("banishes"), 0))
-	skill_timers = {}
-	var saved_timers := RunSnapshot.float_map(w.get("skill_timers"))
-	for id: String in saved_timers:
-		if skills.has(id):
-			skill_timers[id] = maxf(0.0, float(saved_timers[id]))
-	aegis_charges = clampi(RunSnapshot.i(w.get("aegis_charges"), 0), 0, 2)
-	_aegis_clock = maxf(0.0, RunSnapshot.f(w.get("aegis_clock"), 0.0))
-	_cataclysm_clock = maxf(0.0, RunSnapshot.f(w.get("cataclysm_clock"), 0.0))
-	_empower_clock = maxf(0.0, RunSnapshot.f(w.get("empower_clock"), 0.0))
-	_empowered = RunSnapshot.b(w.get("empowered"), false)
-	damage_by_source = RunSnapshot.int_map(w.get("damage_by_source"))
-	_weapon_attack_counts = RunSnapshot.int_map(w.get("weapon_attacks"))
-	_autosave_clock = clampf(RunSnapshot.f(w.get("autosave_clock"), 0.0), 0.0, RUN_AUTOSAVE_INTERVAL)
-	# The gold picked up so far is already in the profile; keep "+N ORO"
-	# right even if the player spent gold in the menu meanwhile.
-	_gold_at_start = GameState.gold - maxi(0, RunSnapshot.i(w.get("gold_collected"), 0))
-	_refresh_powers()
-	for entry in RunSnapshot.list(snapshot.get("enemies")):
-		if entry is Dictionary:
-			_restore_enemy(entry)
-	# A boss that was up but is missing from the save comes back instead of
-	# leaving a run that can never be won.
-	boss_spawned = is_instance_valid(boss)
-	for entry in RunSnapshot.list(snapshot.get("orbs")):
-		if entry is Dictionary:
-			_restore_orb(entry, old_xp)
-	for entry in RunSnapshot.list(snapshot.get("pickups")):
-		if entry is Dictionary:
-			var kind := RunSnapshot.i(entry.get("kind"), -1)
-			if kind >= 0 and kind < EmberfallPickup.Kind.size():
-				spawn_pickup(RunSnapshot.v2(entry.get("pos"), player.position), kind)
-				pickups.back().apply_snapshot(entry)
-	for entry in RunSnapshot.list(snapshot.get("zones")):
-		if entry is Dictionary:
-			_restore_zone(entry)
-	_follow_floor(player.global_position)
-	var options: Array[String] = []
-	for id in RunSnapshot.strings(w.get("level_options")):
-		if _valid_level_option(id) and id not in banished and options.size() < 3:
-			options.append(id)
-	if str(snapshot.get("phase", "")) == "level_up" or pending_levels > 0:
-		pending_levels = maxi(1, pending_levels)
-		if options.is_empty():
-			_present_level_up()
-		else:
-			current_level_up_options = options
-			GameState.change_screen("level_up")
-	else:
-		# Back in the run, but paused: the player resumes with a tap once
-		# they have their bearings, same as after a focus loss.
-		GameState.change_screen("paused")
-
-func _restore_enemy(data: Dictionary) -> void:
-	var as_boss := RunSnapshot.b(data.get("boss"), false)
-	if as_boss and is_instance_valid(boss):
-		return # only one boss per run
-	var enemy: EmberfallEnemy
-	if as_boss:
-		var boss_node := EmberfallBoss.new()
-		boss_node.setup(player, 1.0, true)
-		boss_node.configure_variant(clampi(RunSnapshot.i(data.get("variant"), _boss_variant_for_chapter()), 0, EmberfallBoss.Variant.size() - 1))
-		enemy = boss_node
-	else:
-		enemy = EmberfallEnemy.new()
-		enemy.setup(player, 1.0, false, clampi(RunSnapshot.i(data.get("arch"), 0), 0, EmberfallEnemy.Archetype.size() - 1))
-		# Stats come from the snapshot; make_elite() would scale them again.
-		enemy.elite_tier = clampi(RunSnapshot.i(data.get("elite"), 0), 0, 2)
-	enemy.position = RunSnapshot.v2(data.get("pos"), player.position + Vector2(540, 0))
-	enemy.apply_snapshot(data)
-	enemy.game_ref = self
-	if LIGHTING_ENABLED:
-		if as_boss:
-			enemy.add_child(make_light(220.0, Color(0.55, 0.95, 0.95), 0.7))
-		elif enemy.elite_tier > 0:
-			enemy.add_child(make_light(150.0, Color("e8b84a") if enemy.elite_tier == 1 else Color("b07cff"), 0.6))
-	enemy.tree_exiting.connect(_on_enemy_removed.bind(enemy))
-	add_child(enemy)
-	enemies.append(enemy)
-	if as_boss:
-		boss = enemy
-		GameState.set_boss_encounter(true)
-
-func _restore_orb(data: Dictionary, old_xp := false) -> void:
-	var amount := RunSnapshot.i(data.get("value"), 0)
-	if amount <= 0:
-		return
-	if old_xp and not RunSnapshot.b(data.get("gold"), false):
-		# Old gems stored XP points, 10 for a blue one.
-		var tier := clampi(RunSnapshot.i(data.get("tier"), 0), 0, 2)
-		amount = GEM_TIER_VALUE[tier] if tier > 0 else maxi(1, amount / 10)
-	var orb := EmberfallXPOrb.new()
-	orb.position = RunSnapshot.v2(data.get("pos"), player.position)
-	orb.setup(amount, RunSnapshot.b(data.get("gold"), false), RunSnapshot.i(data.get("tier"), 0))
-	orb.magnetized = RunSnapshot.b(data.get("mag"), false)
-	orb.tree_exiting.connect(_on_orb_removed.bind(orb))
-	add_child(orb)
-	orbs.append(orb)
-
-func _restore_zone(data: Dictionary) -> void:
-	var zone: Node2D
-	match str(data.get("kind", "")):
-		"pool": zone = preload("res://scripts/components/poison_pool.gd").new()
-		"frost": zone = preload("res://scripts/components/frost_zone.gd").new()
-		_: return
-	zone.position = RunSnapshot.v2(data.get("pos"), player.position)
-	zone.game_ref = self
-	zone.apply_snapshot(data)
-	add_child(zone)
-
 func _on_enemy_removed(enemy: EmberfallEnemy) -> void:
 	enemies.erase(enemy)
 
 func _on_orb_removed(orb: EmberfallXPOrb) -> void:
 	if orb.collected:
-		if orb.is_gold:
-			GameState.add_gold(int(round(orb.value * gold_multiplier())))
+		if orb.is_gems:
+			_collect_dungeon_gems(orb.value)
+		elif orb.is_gold:
+			_collect_coins(orb.value)
 		else:
 			collect_gem(orb.value)
 	orbs.erase(orb)
+
+## A coin is worth 1, so the gold bonuses add up in fractions: what doesn't
+## make a whole coin yet waits for the next one.
+var _gold_fraction := 0.0
+
+func _collect_coins(coins: int) -> void:
+	_gold_fraction += coins * gold_multiplier() * dungeon_gold_multiplier()
+	var whole := int(floorf(_gold_fraction + 0.0001))
+	_gold_fraction = maxf(0.0, _gold_fraction - whole)
+	GameState.add_gold(whole)
 
 func _on_pickup_removed(pickup: EmberfallPickup) -> void:
 	pickups.erase(pickup)

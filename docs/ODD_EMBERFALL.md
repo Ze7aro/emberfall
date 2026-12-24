@@ -6,7 +6,7 @@ ODD es el flujo cotidiano de trabajo del proyecto. Su objetivo es conservar cont
 
 - `README.md`: arquitectura y estado general del juego.
 - `ROADMAP_LANZAMIENTO.md`: prioridades, tickets y condiciones para Android 1.0.
-- `PLAN_IMPLEMENTACION_ASSETS.md` y `docs/`: decisiones visuales y trabajos especializados.
+- `docs/`: decisiones visuales y trabajos especializados (`docs/historico/` guarda lo ya superado).
 - `odd/tasks/`: estado recuperable de una implementación extensa en curso.
 - El código, las escenas y los recursos actuales: evidencia del comportamiento real.
 

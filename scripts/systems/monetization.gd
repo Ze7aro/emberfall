@@ -46,10 +46,17 @@ const REWARDED_UNIT := REWARDED_TEST_UNIT
 ## Google Play Billing constants (stable values of the Billing Library).
 const RESPONSE_OK := 0
 const RESPONSE_USER_CANCELED := 1
+const RESPONSE_ITEM_ALREADY_OWNED := 7
+const RESPONSE_ITEM_NOT_OWNED := 8
 const PURCHASE_STATE_PURCHASED := 1
 const PURCHASE_STATE_PENDING := 2
 
 const SIMULATED_DELAY := 0.6
+
+## Wait before looking again for purchases left half way (lost connection,
+## failed save or consume). It doubles every time, up to the maximum.
+const RECHECK_DELAY := 30.0
+const RECHECK_DELAY_MAX := 600.0
 
 var billing_backend: int = Backend.NONE
 var ads_backend: int = Backend.NONE
@@ -89,12 +96,6 @@ func _global_class(type_name: String) -> Script:
 
 # --- Public API -------------------------------------------------------------------
 
-func can_buy() -> bool:
-	return billing_backend != Backend.NONE
-
-func can_show_rewarded() -> bool:
-	return ads_backend != Backend.NONE
-
 func is_busy() -> bool:
 	return _buying != "" or _watching != ""
 
@@ -115,7 +116,8 @@ func buy(offer_id: String) -> void:
 		Backend.SIMULATED:
 			_buying = offer_id
 			await get_tree().create_timer(SIMULATED_DELAY).timeout
-			_finish_purchase(offer_id, GameState.grant_store_offer(offer_id, "sim-%d" % Time.get_ticks_usec()), "[simulada] Compra completada.")
+			var granted: bool = GameState.grant_store_offer(offer_id, "sim-%d" % Time.get_ticks_usec())
+			_finish_purchase(offer_id, granted, "[simulada] Compra completada." if granted else "No se pudo guardar la compra.")
 		Backend.PLAY:
 			if not _billing.is_ready():
 				_billing.start_connection()
@@ -123,7 +125,10 @@ func buy(offer_id: String) -> void:
 				return
 			_buying = offer_id
 			var result: Dictionary = _billing.purchase(offer_id)
-			if int(result.get("response_code", -1)) != RESPONSE_OK:
+			var code := int(result.get("response_code", -1))
+			if code == RESPONSE_ITEM_ALREADY_OWNED:
+				_deliver_already_owned()
+			elif code != RESPONSE_OK:
 				_finish_purchase(offer_id, false, "No se pudo abrir la compra.")
 		_:
 			purchase_finished.emit(offer_id, false, "La tienda no está disponible.")
@@ -164,10 +169,12 @@ func _finish_rewarded(success: bool, message: String) -> void:
 func _start_billing() -> void:
 	_billing = _billing_script.new()
 	_billing.connected.connect(_on_billing_connected)
-	_billing.disconnected.connect(func(): pass)
-	_billing.connect_error.connect(func(code, message): push_warning("Billing: connect error %s %s" % [code, message]))
+	_billing.disconnected.connect(_on_billing_disconnected)
+	_billing.connect_error.connect(func(code, message):
+		push_warning("Billing: connect error %s %s" % [code, message])
+		_schedule_recheck())
 	_billing.query_product_details_response.connect(_on_product_details)
-	_billing.query_purchases_response.connect(_on_purchases)
+	_billing.query_purchases_response.connect(_on_purchases_queried)
 	_billing.on_purchase_updated.connect(_on_purchases)
 	_billing.consume_purchase_response.connect(_on_consumed)
 	_billing.start_connection()
@@ -181,6 +188,47 @@ func _on_billing_connected() -> void:
 	# Purchases paid for but not delivered yet (app closed mid-purchase, a
 	# pending payment that cleared later…) are delivered now.
 	_billing.query_purchases(_product_type_inapp())
+
+## The store won't answer the consumes in flight any more: forget them, so the
+## next query can ask for them again.
+func _on_billing_disconnected() -> void:
+	_consuming.clear()
+	_schedule_recheck()
+
+## Coming back to the game: a payment may have been confirmed meanwhile.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED:
+		recheck_purchases()
+
+## Asks the store for purchases paid but not finished; without a connection it
+## reconnects first, and connecting asks for them.
+func recheck_purchases() -> void:
+	if billing_backend != Backend.PLAY or _billing == null:
+		return
+	if _billing.is_ready():
+		_billing.query_purchases(_product_type_inapp())
+	else:
+		_billing.start_connection()
+
+var _recheck_delay := RECHECK_DELAY
+var _recheck_scheduled := false
+
+func _schedule_recheck() -> void:
+	if _recheck_scheduled:
+		return
+	_recheck_scheduled = true
+	var delay := _recheck_delay
+	_recheck_delay = minf(_recheck_delay * 2.0, RECHECK_DELAY_MAX)
+	await get_tree().create_timer(delay).timeout
+	_recheck_scheduled = false
+	recheck_purchases()
+
+## The store refuses to sell something already paid for and not consumed:
+## deliver that one instead of leaving the product blocked.
+func _deliver_already_owned() -> void:
+	if _buying != "":
+		_finish_purchase(_buying, false, "Ya habías pagado esta compra: la estamos entregando.")
+	recheck_purchases()
 
 func _on_product_details(response: Dictionary) -> void:
 	if int(response.get("response_code", -1)) != RESPONSE_OK:
@@ -211,12 +259,21 @@ func _find_key(data: Variant, key: String) -> String:
 				return found
 	return ""
 
-## Purchase updates (after the Play sheet closes) and the purchase query on
-## connect both land here.
+## Answer to query_purchases(). A failed query says nothing about a purchase
+## the player may have open right now, so it never touches it.
+func _on_purchases_queried(response: Dictionary) -> void:
+	if int(response.get("response_code", -1)) != RESPONSE_OK:
+		_schedule_recheck()
+		return
+	_on_purchases(response)
+
+## Purchase updates (after the Play sheet closes) and successful queries.
 func _on_purchases(response: Dictionary) -> void:
 	var code := int(response.get("response_code", -1))
 	if code != RESPONSE_OK:
-		if _buying != "":
+		if code == RESPONSE_ITEM_ALREADY_OWNED:
+			_deliver_already_owned()
+		elif _buying != "":
 			_finish_purchase(_buying, false, "Compra cancelada." if code == RESPONSE_USER_CANCELED else "La compra no se completó.")
 		return
 	for purchase in response.get("purchases", []):
@@ -224,6 +281,8 @@ func _on_purchases(response: Dictionary) -> void:
 			continue
 		var state := int(purchase.get("purchase_state", 0))
 		var token := str(purchase.get("purchase_token", ""))
+		if _consuming.has(token):
+			continue # already delivered, waiting for the store
 		for product_id in purchase.get("product_ids", []):
 			var offer_id := str(product_id)
 			if state == PURCHASE_STATE_PENDING:
@@ -234,14 +293,27 @@ func _on_purchases(response: Dictionary) -> void:
 				continue
 			# Grant first (idempotent per token), then consume so the product
 			# can be bought again. A crash in between re-delivers nothing.
-			GameState.grant_store_offer(offer_id, token)
+			# Without a confirmed save the purchase stays open in the store:
+			# consuming it would lose what the player paid for.
+			if not GameState.grant_store_offer(offer_id, token):
+				push_warning("Billing: %s pagada pero sin guardar; no se consume" % offer_id)
+				if _buying == offer_id:
+					_finish_purchase(offer_id, false, "Pago recibido, pero no se pudo guardar. Libera espacio en el teléfono: se reintentará solo.")
+				_schedule_recheck()
+				continue
 			_consuming[token] = offer_id
 			_billing.consume_purchase(token)
 
+## The offer is already delivered and saved: a failed consume only means the
+## product can't be bought again yet, so it is retried later.
 func _on_consumed(response: Dictionary) -> void:
 	var token := str(response.get("token", ""))
 	var offer_id := str(_consuming.get(token, ""))
 	_consuming.erase(token)
+	if int(response.get("response_code", -1)) in [RESPONSE_OK, RESPONSE_ITEM_NOT_OWNED]:
+		_recheck_delay = RECHECK_DELAY
+	else:
+		_schedule_recheck()
 	if offer_id != "" and offer_id == _buying:
 		_finish_purchase(offer_id, true, "¡Compra completada!")
 

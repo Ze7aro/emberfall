@@ -10,13 +10,14 @@ class_name EmberfallBoss
 ## - Coloso Rúnico (chapter 1): Embestida (line dash at the spot locked when
 ##   the warning starts) and Golpe al Suelo (ring around itself).
 ## - Guardián Hueco (chapter 2): Barrido (wide frontal arc) and Abanico Rúnico
-##   (3 rune bolts).
+##   (a fan of rune bolts).
 ## - Matriarca de Ceniza (chapter 3): Cono de Fuego (short frontal cone) and
-##   Zonas Rúnicas (3 circles on the map that explode after a delay).
+##   Zonas Rúnicas (circles on the map that explode after a delay).
 ## - Glaciar Eterno (chapter 4) and Glaciar Arcano (chapter 5): the Guardián's
-##   and the Matriarca's patterns. Their art goes in 04_glaciar/ and
-##   05_glaciar_arcano/ (idle, attack_01, attack_02, like the others); until
-##   it exists they borrow the pattern's original art tinted ice blue.
+##   and the Matriarca's patterns.
+##
+## Each folder in ART_DIR has idle, attack_01, attack_02 and walk_00..02; the
+## walk always looks right and plays while it chases.
 
 enum Pattern { CHARGE, SLAM, SWEEP, RUNE_FAN, FIRE_CONE, ZONES }
 
@@ -30,58 +31,62 @@ const VARIANT_INFO := {
 	Variant.STANDARD: {
 		"name": "Coloso Rúnico", "folder": "01_coloso_runico",
 		"patterns": [Pattern.CHARGE, Pattern.SLAM],
-		# Which way each attack pose faces in the art: -1 left, 0 symmetric, 1 right.
-		"facing": [-1, 0],
+		# Which way idle, attack_01 and attack_02 face in the art: -1 left, 0 symmetric, 1 right.
+		"facing": [1, -1, 0],
+		"drop": 0.08, # of its size, down, so the feet reach the shadow
 	},
 	Variant.HEAVY: {
 		"name": "Guardián Hueco", "folder": "02_guardian_hueco",
 		"patterns": [Pattern.SWEEP, Pattern.RUNE_FAN],
-		"facing": [-1, 1],
+		"facing": [-1, -1, 1],
 	},
 	Variant.AGGRESSIVE: {
 		"name": "Matriarca de Ceniza", "folder": "03_matriarca_ceniza",
 		"patterns": [Pattern.FIRE_CONE, Pattern.ZONES],
-		"facing": [1, 0],
+		"facing": [0, 1, 0],
 	},
-	# "fallback": folder borrowed (with "tint") while the variant's own art
-	# is missing; "facing" describes the fallback poses until then.
+	# "fallback": folder borrowed (with "tint") if the variant's own art is
+	# missing; "facing" describes its own.
 	Variant.GLACIAL: {
 		"name": "Coloso del Glaciar", "folder": "04_glaciar",
 		"patterns": [Pattern.SWEEP, Pattern.RUNE_FAN],
-		"facing": [-1, 1],
+		"facing": [1, 1, 1],
+		"drop": 0.087,
 		"fallback": "02_guardian_hueco", "tint": Color(0.62, 0.86, 1.15),
 	},
 	Variant.GLACIAL_ARCANE: {
 		"name": "Archimago Glacial", "folder": "05_glaciar_arcano",
 		"patterns": [Pattern.FIRE_CONE, Pattern.ZONES],
-		"facing": [1, 0],
+		"facing": [1, 1, 0],
 		"fallback": "03_matriarca_ceniza", "tint": Color(0.6, 0.8, 1.2),
 	},
 }
 
-const SPRITE_SIZE := 150.0
-const PATTERN_COOLDOWN := 4.0 # seconds spent chasing between attacks
-const TELEGRAPH_TIME := 0.9
+const SPRITE_SIZE := 185.0
+const PATTERN_COOLDOWN := 3.4 # seconds spent chasing between attacks
+## Long enough to walk out of the biggest area from its middle.
+const TELEGRAPH_TIME := 1.1
 const RECOVER_TIME := 0.55
 const WARN_COLOR := Color(0.95, 0.40, 0.27)
 
-const CHARGE_SPEED := 430.0
-const CHARGE_DURATION := 0.6
+const CHARGE_SPEED := 480.0
+const CHARGE_DURATION := 0.7
+const CHARGE_REACH := 68.0 # half the width of the lane it hits
 const CHARGE_DAMAGE := 3
-const SLAM_RADIUS := 130.0
+const SLAM_RADIUS := 185.0
 const SLAM_DAMAGE := 3
-const SWEEP_RADIUS := 175.0
-const SWEEP_HALF_ANGLE := 1.134 # 65°
+const SWEEP_RADIUS := 230.0
+const SWEEP_HALF_ANGLE := 1.309 # 75°
 const SWEEP_DAMAGE := 3
-const RUNE_COUNT := 3
-const RUNE_SPREAD := 0.524 # 30°
+const RUNE_COUNT := 5
+const RUNE_SPREAD := 0.436 # 25°
 const RUNE_SPEED := 240.0
 const RUNE_DAMAGE := 2
-const CONE_RADIUS := 200.0
-const CONE_HALF_ANGLE := 0.489 # 28°
+const CONE_RADIUS := 270.0
+const CONE_HALF_ANGLE := 0.628 # 36°
 const CONE_DAMAGE := 3
-const ZONE_COUNT := 3
-const ZONE_RADIUS := 70.0
+const ZONE_COUNT := 5
+const ZONE_RADIUS := 85.0
 const ZONE_DAMAGE := 2
 
 var variant: int = Variant.STANDARD
@@ -89,8 +94,12 @@ var display_name := "Coloso Rúnico"
 var pattern_cooldown := PATTERN_COOLDOWN
 
 var _patterns: Array = [Pattern.CHARGE, Pattern.SLAM]
-var _facing: Array = [-1, 0]
+var _facing: Array = [1, -1, 0]
 var _poses: Array[Texture2D] = []
+## Walk frames: "side" looks right, "front" only for dungeon themes.
+var _walk := {"side": [], "front": []}
+var _drop := 0.0
+var _themed := false # no attack poses: it attacks with its walk views
 var _tint := Color.WHITE
 var _state := "chase" # chase, telegraph, charge, recover
 var _pattern_clock := 0.0
@@ -115,6 +124,9 @@ func configure_variant(new_variant: int) -> void:
 	_poses.clear()
 	for file in ["idle.png", "attack_01.png", "attack_02.png"]:
 		_poses.append(load(folder + file) as Texture2D)
+	_walk = {"side": _load_walk(folder), "front": []}
+	_themed = false
+	_drop = float(info.get("drop", 0.0)) * SPRITE_SIZE
 	match variant:
 		Variant.HEAVY, Variant.GLACIAL: # tankier and slower, but hits a wide area
 			hp = int(hp * 1.25)
@@ -129,6 +141,19 @@ func configure_variant(new_variant: int) -> void:
 		_:
 			pass
 
+## A dungeon theme's boss: the side and front walks in `walk_folder` for
+## everything, or `texture` if they are missing. The variant keeps its attacks
+## and stats (configure_variant).
+func use_art(texture: Texture2D, walk_folder: String = "") -> void:
+	if texture == null:
+		return
+	_poses = [texture, texture, texture]
+	_facing = [0, 0, 0] # both pictures look at the camera
+	_walk = {"side": _load_walk(walk_folder + "side_right/"), "front": _load_walk(walk_folder + "front/")}
+	_themed = true
+	_drop = 0.0
+	_tint = Color.WHITE
+
 ## res:// folder with the variant's idle/attack poses: its own, or the
 ## borrowed one while its art is missing.
 static func art_folder(which: int) -> String:
@@ -137,6 +162,19 @@ static func art_folder(which: int) -> String:
 	if info.has("fallback") and not ResourceLoader.exists(folder + "idle.png"):
 		folder = ART_DIR + str(info["fallback"]) + "/"
 	return folder
+
+## Files the boss of `chapter` is drawn with, for the loading screen.
+static func chapter_art_paths(chapter: int) -> Array[String]:
+	var folder := art_folder(int(Variant.get(ChapterCatalog.boss_variant_name(chapter), Variant.STANDARD)))
+	var wanted: Array[String] = []
+	for file in ["idle", "attack_01", "attack_02", "walk_00", "walk_01", "walk_02"]:
+		wanted.append("%s%s.png" % [folder, file])
+	if ChapterCatalog.boss_art(chapter) != "":
+		wanted.append(ChapterCatalog.boss_art(chapter))
+		for view in ["side_right", "front"]:
+			for i in 3:
+				wanted.append("%s%s/walk_%02d.png" % [ChapterCatalog.boss_walk(chapter), view, i])
+	return wanted.filter(func(path: String): return ResourceLoader.exists(path))
 
 ## Color multiplied over the poses: ice blue on borrowed art, else white.
 static func art_tint(which: int) -> Color:
@@ -204,6 +242,9 @@ func _begin_pattern() -> void:
 	if _locked_direction == Vector2.ZERO:
 		_locked_direction = Vector2.RIGHT
 	_look_right = _locked_direction.x >= 0.0
+	var view := _view_towards(_locked_direction * 100.0)
+	if view != "":
+		_view = view
 	SfxPlayer.play("boss/boss_telegraph.wav", false)
 	if _current_pattern == Pattern.ZONES:
 		_spawn_zones() # the zones carry their own warning
@@ -242,7 +283,7 @@ func _execute_pattern() -> void:
 func _process_charge(delta: float) -> void:
 	velocity = _locked_direction * CHARGE_SPEED
 	move_and_slide()
-	_check_contact_damage(delta, CHARGE_DAMAGE, true)
+	_check_contact_damage(delta, CHARGE_DAMAGE, true, CHARGE_REACH)
 	_charge_elapsed += delta
 	if _charge_elapsed >= CHARGE_DURATION:
 		_enter_recover()
@@ -259,9 +300,9 @@ func _process_recover(delta: float) -> void:
 	if _recover_elapsed >= RECOVER_TIME:
 		_state = "chase"
 
-func _check_contact_damage(delta: float, amount: int, is_attack_pattern: bool = false) -> void:
+func _check_contact_damage(delta: float, amount: int, is_attack_pattern: bool = false, reach: float = CONTACT_RANGE) -> void:
 	hit_clock = maxf(0.0, hit_clock - delta)
-	if global_position.distance_to(target.global_position) < CONTACT_RANGE and hit_clock <= 0.0:
+	if global_position.distance_to(target.global_position) < reach and hit_clock <= 0.0:
 		hit_clock = 1.2
 		target.damage(amount)
 		if is_attack_pattern:
@@ -288,7 +329,7 @@ func _fire_runes() -> void:
 		proj.rune = true
 		game_ref.add_child(proj)
 
-## One zone on the player and two around them, so standing still is never safe.
+## One zone on the player and the rest around them, so standing still is never safe.
 func _spawn_zones() -> void:
 	if not is_instance_valid(game_ref):
 		return
@@ -297,7 +338,7 @@ func _spawn_zones() -> void:
 		var zone := EmberfallBossZone.new()
 		var offset := Vector2.ZERO
 		if i > 0:
-			offset = Vector2.from_angle(start_angle + PI * (i - 1)) * randf_range(90.0, 130.0)
+			offset = Vector2.from_angle(start_angle + TAU * (i - 1) / (ZONE_COUNT - 1)) * randf_range(130.0, 175.0)
 		zone.global_position = _locked_target + offset
 		zone.radius = ZONE_RADIUS
 		zone.delay = TELEGRAPH_TIME + 0.4
@@ -315,22 +356,38 @@ func _pose_index() -> int:
 		return 0
 	return 1 + _pattern_index
 
+const BOSS_WALK_FPS := 5.0
+
+## [texture, facing] on screen now: the walk while it chases (and always for
+## a dungeon theme's boss), else the pose of its attack.
+func _current_picture() -> Array:
+	var side: Array = _walk["side"]
+	var walking := _state == "chase" and velocity.length() > 5.0
+	if side.size() == 3 and (walking or _themed):
+		var from_front: bool = _view == "front" and (_walk["front"] as Array).size() == 3
+		var frames: Array = _walk["front"] if from_front else side
+		return [frames[_walk_index(BOSS_WALK_FPS)], 0 if from_front else 1]
+	var pose := _pose_index()
+	return [_poses[pose] if pose < _poses.size() else null, int(_facing[pose])]
+
 func _draw() -> void:
+	if _state == "chase":
+		_update_view()
 	if _state == "telegraph":
 		_draw_telegraph()
 	elif _state == "recover":
 		_draw_aftermath()
-	var pose := _pose_index()
-	var texture: Texture2D = _poses[pose] if pose < _poses.size() else null
+	var picture := _current_picture()
+	var texture: Texture2D = picture[0]
 	draw_set_transform(Vector2(0, SPRITE_SIZE * 0.36), 0.0, Vector2(1.0, 0.3))
 	EmberfallShape.disc(self, Vector2.ZERO, SPRITE_SIZE * 0.32, Color(0, 0, 0, 0.3))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if texture:
-		var facing := 0 if pose == 0 else int(_facing[pose - 1])
-		var flip := (facing < 0 and _look_right) or (facing > 0 and not _look_right) or (facing == 0 and not _look_right and pose == 0)
+		var facing: int = picture[1]
+		var flip := (facing < 0 and _look_right) or (facing > 0 and not _look_right)
 		var glow := 1.0 + hit_flash * (0.6 if GameState.reduce_motion else 2.5)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0 if flip else 1.0, 1.0))
-		draw_texture_rect(texture, Rect2(-SPRITE_SIZE / 2.0, -SPRITE_SIZE * 0.6, SPRITE_SIZE, SPRITE_SIZE), false, _tint * Color(glow, glow, glow))
+		draw_texture_rect(texture, Rect2(-SPRITE_SIZE / 2.0, -SPRITE_SIZE * 0.6 + _drop, SPRITE_SIZE, SPRITE_SIZE), false, _tint * Color(glow, glow, glow))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Name + health bar over the head (the HUD keeps the top of the screen
 	# for the hero's own XP and hearts).
@@ -356,8 +413,8 @@ func _draw_telegraph() -> void:
 	match _current_pattern:
 		Pattern.CHARGE:
 			var end := _locked_direction * CHARGE_SPEED * CHARGE_DURATION
-			draw_line(Vector2.ZERO, end, Color(WARN_COLOR, alpha * 0.5), 40.0)
-			draw_line(Vector2.ZERO, end * progress, Color(WARN_COLOR, alpha), 40.0)
+			draw_line(Vector2.ZERO, end, Color(WARN_COLOR, alpha * 0.4), CHARGE_REACH * 2.0)
+			draw_line(Vector2.ZERO, end * progress, Color(WARN_COLOR, alpha * 0.7), CHARGE_REACH * 2.0)
 		Pattern.SLAM:
 			EmberfallShape.disc(self, Vector2.ZERO, SLAM_RADIUS, Color(1.0, 0.5, 0.1, 0.10))
 			EmberfallShape.disc(self, Vector2.ZERO, SLAM_RADIUS * progress, Color(1.0, 0.5, 0.1, 0.18))

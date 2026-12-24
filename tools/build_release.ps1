@@ -11,6 +11,10 @@
 # -VersionCode / -VersionName actualizan los dos presets de export_presets.cfg.
 # Google Play rechaza un AAB cuyo VersionCode no sea mayor que el anterior.
 #
+# Se niega a compilar si Monetization.REWARDED_UNIT es la unidad de prueba de
+# Google: los anuncios de prueba no pagan. Para una version de prueba interna,
+# pasa -AllowTestAds.
+#
 # Cierra el editor de Godot antes de ejecutarlo: el editor abierto puede
 # reescribir export_presets.cfg. La exportacion tarda unos 10-15 minutos.
 
@@ -20,6 +24,7 @@ param(
     [int]$VersionCode = 0,
     [string]$VersionName = "",
     [string]$Preset = "Android Release",
+    [switch]$AllowTestAds,
     [string]$Output = "build/android/Emberfall.aab",
     [string]$Godot = "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe",
     [string]$JavaHome = "C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot"
@@ -36,6 +41,19 @@ if (-not (Test-Path $KeystorePath)) {
 if (-not (Test-Path $Godot)) {
     Write-Host "No se encontro Godot en $Godot. Pasa -Godot con la ruta del ejecutable." -ForegroundColor Red
     exit 1
+}
+
+# --- Rewarded ad unit ----------------------------------------------------------
+$monetization = [System.IO.File]::ReadAllText((Join-Path $project "scripts\systems\monetization.gd"))
+$unit = [regex]::Match($monetization, '(?m)^const REWARDED_UNIT\s*(?::\s*String\s*)?:?=\s*"(ca-app-pub-\d{16}/\d{10})"')
+$isRealUnit = $unit.Success -and -not $unit.Groups[1].Value.StartsWith("ca-app-pub-3940256099942544/")
+if (-not $isRealUnit) {
+    if (-not $AllowTestAds) {
+        Write-Host "REWARDED_UNIT (scripts\systems\monetization.gd) no es una unidad de anuncio real: los anuncios no pagarian." -ForegroundColor Red
+        Write-Host "Pon ahi la de tu cuenta de AdMob, o usa -AllowTestAds para una version de prueba." -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "ATENCION: version con anuncios de prueba. No la publiques." -ForegroundColor Yellow
 }
 
 # --- Version -----------------------------------------------------------------

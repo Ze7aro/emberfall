@@ -8,22 +8,27 @@ const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 ## component serves both per the same "icon + rarity frame + level/bonus +
 ## empty state" shape.
 
+## A tap: the finger was lifted on the slot without having moved away. Moving
+## is scrolling, and the press bubbles up (MOUSE_FILTER_PASS) to the list.
 signal pressed
 
 const RARITY_BORDERS := EquipmentCatalog.RARITY_COLORS
 const EMPTY_BORDER := Color("3a2b52")
+## Same travel that turns a press into a scroll.
+const TAP_TRAVEL := preload("res://scripts/ui/DragScroll.gd").DEADZONE
 
 var icon_rect: TextureRect
 var bonus_label: Label
 var empty_label: Label
 var upgrade_marker: Label
 var level_label: Label
+var _tap_from := Vector2.INF # Where the press started; INF when it is not a tap.
 
 ## Built in _init (not _ready) so callers can call set_item()/set_empty()
 ## right after `.new()`, before this node is ever added to the tree.
 func _init() -> void:
 	custom_minimum_size = Vector2(60, 60)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_PASS
 	gui_input.connect(_on_gui_input)
 	_build()
 	set_empty()
@@ -105,5 +110,14 @@ func _style(border: Color, equipped: bool) -> StyleBoxFlat:
 	return style
 
 func _on_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		pressed.emit()
+	if event is InputEventMouseMotion:
+		if _tap_from != Vector2.INF and event.global_position.distance_to(_tap_from) > TAP_TRAVEL:
+			_tap_from = Vector2.INF
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_tap_from = event.global_position
+			return
+		var tapped: bool = _tap_from != Vector2.INF and event.global_position.distance_to(_tap_from) <= TAP_TRAVEL
+		_tap_from = Vector2.INF
+		if tapped and not event.canceled:
+			pressed.emit()

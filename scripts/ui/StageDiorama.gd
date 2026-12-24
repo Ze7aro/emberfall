@@ -3,7 +3,6 @@ extends Control
 ## con el fondo, sus decorados alrededor y el jefe que espera al final,
 ## asomando detrás como una sombra. El héroe lo coloca MapSelection encima.
 
-const DECOR_DIR := "res://assets/mundo/decorados/cap%d/"
 ## Suelo, luz y jefe salen de ChapterCatalog y EmberfallBoss.
 ## Cuando un capítulo no tiene un decorado del LAYOUT, prueba estos parecidos
 ## (los del glaciar se llaman distinto).
@@ -45,7 +44,8 @@ func front_layer() -> Control:
 	return _front
 
 func set_chapter(chapter: int) -> void:
-	chapter = clampi(chapter, 1, ChapterCatalog.CHAPTER_COUNT)
+	if not ChapterCatalog.is_known(chapter):
+		chapter = clampi(chapter, 1, ChapterCatalog.CHAPTER_COUNT)
 	if chapter == _chapter:
 		return
 	_chapter = chapter
@@ -59,8 +59,12 @@ func set_chapter(chapter: int) -> void:
 
 	# Jefe: grande, oscuro y teñido con la luz del capítulo.
 	var variant := int(EmberfallBoss.Variant.get(ChapterCatalog.boss_variant_name(chapter), EmberfallBoss.Variant.STANDARD))
-	var boss := _picture(EmberfallBoss.art_folder(variant) + "idle.png", 0.5, 0.58, 200.0)
-	boss.modulate = Color(0.46, 0.42, 0.6, 0.92).lerp(Color(glow_color, 0.92), 0.2) * EmberfallBoss.art_tint(variant)
+	var own_boss := ChapterCatalog.boss_art(chapter)
+	# A theme's boss is a tight crop, not a padded pose: smaller and lower.
+	var boss := _picture(own_boss, 0.5, 0.6, 140.0) if own_boss != "" else _picture(EmberfallBoss.art_folder(variant) + "idle.png", 0.5, 0.58, 200.0)
+	boss.modulate = Color(0.46, 0.42, 0.6, 0.92).lerp(Color(glow_color, 0.92), 0.2) * (Color.WHITE if own_boss != "" else EmberfallBoss.art_tint(variant))
+	if own_boss != "":
+		boss.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_back.add_child(boss)
 
 	var floor_rect := TextureRect.new()
@@ -89,7 +93,7 @@ func set_chapter(chapter: int) -> void:
 	_back.add_child(glow)
 
 	for entry in LAYOUT:
-		var path := _decor_path(ChapterCatalog.decor_folder(chapter), str(entry[0]))
+		var path := _decor_path(chapter, str(entry[0]))
 		if path == "":
 			continue
 		var picture := _picture(path, float(entry[1]), float(entry[2]), float(entry[3]))
@@ -103,7 +107,7 @@ func _layer() -> Control:
 
 ## Los nombres cambian un poco entre capítulos ("roca_1", "circulo_runico_2").
 func _decor_path(chapter: int, file: String) -> String:
-	var folder := DECOR_DIR % chapter
+	var folder := ChapterCatalog.decor_dir(chapter)
 	if ResourceLoader.exists(folder + file):
 		return folder + file
 	var numbered := folder + file.get_basename() + "_1.png"

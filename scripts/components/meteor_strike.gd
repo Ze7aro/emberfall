@@ -1,11 +1,15 @@
 extends Node2D
 class_name EmberfallMeteorStrike
 
-## Lluvia de Meteoros: a ground marker fills in during `telegraph`, then the
-## meteor lands, damages and burns everything in `radius`. The marker is the
-## player's warning too, so it reads the same as a boss telegraph.
+## Lluvia de Meteoros: an arcane circle forms on the ground during
+## `telegraph` (ring drawn clockwise, then its runes, then the activation
+## glow) and only when it is complete does the meteor land, damaging and
+## burning everything in `radius`. The circle sits above the floor and under
+## enemies and the hero; the falling rock is drawn over everything.
 
 var game_ref: Node
+## Ability or weapon the damage is credited to.
+var source_id := "meteor"
 var radius := 50.0
 var damage := 30
 var telegraph := 0.7
@@ -14,16 +18,65 @@ var burn_duration := 2.0
 var cataclysm := false
 var _age := 0.0
 var _landed := false
-## Sprite art: rune marker, rock and a one-shot impact (meteor/marca, roca,
-## impacto). With the impact art the node lives IMPACT_TIME longer after
+## Sprite art: the falling rock and a one-shot impact (meteor/roca,
+## meteor/impacto). With the impact art the node lives IMPACT_TIME longer after
 ## landing, only to draw it; damage still happens once in _land().
 const IMPACT_TIME := 0.36
 var _impact_age := -1.0
 
+## Circle art (assets/habilidades/efectos/emberfall_circulos_reales): three
+## 128 px frames blended by its shader. The ring fills ~97% of the frame.
+const CIRCLE_DIR := "res://assets/habilidades/efectos/emberfall_circulos_reales/arcane_circles/"
+const CIRCLE_SHADER := preload(CIRCLE_DIR + "arcane_circle.gdshader")
+const CIRCLE_BORDER := preload(CIRCLE_DIR + "frame_00.webp")
+const CIRCLE_COMPLETE := preload(CIRCLE_DIR + "frame_01.webp")
+const CIRCLE_ACTIVATED := preload(CIRCLE_DIR + "frame_02.webp")
+const CIRCLE_ART_SIZE := 128.0
+## Absolute z: over the floor and its decor (-100..-98), under enemy shadows
+## (-2), ground effects (-1), enemies and the hero (0).
+const CIRCLE_Z := -3
+## Share of the telegraph for each phase, as in the art's own timing
+## (0.6 + 0.3 + 0.1 s for 1 s; 1.8 + 0.9 + 0.3 s for 3 s).
+const BORDER_SHARE := 0.6
+const DETAILS_SHARE := 0.3
+var circle: Sprite2D
+var _circle_material: ShaderMaterial
+
 func _ready() -> void:
 	z_index = 2
-	add_to_group(EmberfallAreaLayer.GROUP)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_build_circle()
+
+func _build_circle() -> void:
+	_circle_material = ShaderMaterial.new()
+	_circle_material.shader = CIRCLE_SHADER
+	_circle_material.set_shader_parameter("complete_tex", CIRCLE_COMPLETE)
+	_circle_material.set_shader_parameter("activated_tex", CIRCLE_ACTIVATED)
+	circle = Sprite2D.new()
+	circle.texture = CIRCLE_BORDER
+	circle.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	circle.material = _circle_material
+	circle.z_as_relative = false
+	circle.z_index = CIRCLE_Z
+	circle.scale = Vector2.ONE * radius * 2.06 / CIRCLE_ART_SIZE
+	# Cataclismo: the same circle, redder.
+	if cataclysm:
+		circle.modulate = Color(1.0, 0.72, 0.66)
+	add_child(circle)
+	_update_circle(0.0)
+
+## Drives the shader from the meteor's own clock, so it pauses with the run
+## and follows the hourglass speed.
+func _update_circle(progress: float) -> void:
+	if _circle_material == null:
+		return
+	var details_end := BORDER_SHARE + DETAILS_SHARE
+	_circle_material.set_shader_parameter("border_progress", clampf(progress / BORDER_SHARE, 0.0, 1.0))
+	_circle_material.set_shader_parameter("details_opacity", _ease(clampf((progress - BORDER_SHARE) / DETAILS_SHARE, 0.0, 1.0)))
+	_circle_material.set_shader_parameter("activation", _ease(clampf((progress - details_end) / (1.0 - details_end), 0.0, 1.0)))
+
+static func _ease(t: float) -> float:
+	return 4.0 * t * t * t if t < 0.5 else 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0
 
 func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing":
@@ -33,20 +86,23 @@ func _physics_process(delta: float) -> void:
 		_impact_age += delta
 		if _impact_age >= IMPACT_TIME:
 			queue_free()
-	elif not _landed and _age >= telegraph:
-		_land()
+	elif not _landed:
+		_update_circle(clampf(_age / telegraph, 0.0, 1.0))
+		if _age >= telegraph:
+			_land()
 	queue_redraw()
 
 func _land() -> void:
 	_landed = true
-	remove_from_group(EmberfallAreaLayer.GROUP)
+	if is_instance_valid(circle):
+		circle.queue_free()
 	z_index = -1 # The blast stays on the ground, under the enemies.
 	SfxPlayer.play("abilities/area_explosion.wav")
 	if is_instance_valid(game_ref):
 		for enemy in game_ref.enemies:
 			if is_instance_valid(enemy) and not enemy.dead and global_position.distance_to(enemy.global_position) < radius:
-				enemy.apply_burn(burn_duration, maxi(2, damage / 8))
-				game_ref._apply_damage(enemy, damage, true, true, "meteor")
+				enemy.apply_burn(burn_duration, maxi(2, damage / 8), source_id)
+				game_ref._apply_damage(enemy, damage, true, true, source_id)
 		var fire := Color("ff5a3a") if cataclysm else Color("ff8a3d")
 		game_ref.spawn_ring(global_position, fire, radius * 1.15, 0.4, 7.0, true, true)
 		game_ref.spawn_ring(global_position, Color("ffd38a"), radius * 0.6, 0.25, 4.0, false, true)
@@ -59,49 +115,17 @@ func _land() -> void:
 	else:
 		queue_free()
 
-## Same footprint as the damage (a circle of `radius`): a rune marker that
-## fills toward the center, and the rock falling in with a fire trail.
+## The impact after landing; before it, only the rock falling in (the
+## circle under it is its own sprite).
 func _draw() -> void:
 	if _impact_age >= 0.0:
 		var tint := Color(1, 1, 1, EmberfallVfxArt.flash_alpha())
 		EmberfallVfxArt.draw_progress(self, "meteor/impacto", _impact_age / IMPACT_TIME, Vector2.ZERO, Vector2.ONE * radius * (3.0 if cataclysm else 2.6), tint)
 		return
-	var progress := clampf(_age / telegraph, 0.0, 1.0)
-	var fire := Color(1.0, 0.32, 0.22) if cataclysm else Color(1.0, 0.55, 0.2)
-	# Rune marker sprite: same footprint as the damage circle (art fills ~97%).
-	# Slightly see-through so enemies standing on the marker stay readable.
-	var marker_tint := Color(1.0, 0.7, 0.65, 0.8) if cataclysm else Color(1, 1, 1, 0.8)
-	if EmberfallVfxArt.draw_progress(self, "meteor/marca", progress, Vector2.ZERO, Vector2.ONE * radius * 2.06, marker_tint):
-		_draw_cataclysm_ring(progress)
-		_draw_rock(progress, fire)
+	if _landed:
 		return
-	EmberfallShape.disc(self, Vector2.ZERO, radius * progress, Color(fire, 0.16))
-	EmberfallShape.arc(self, Vector2.ZERO, radius, 0.0, TAU, Color(1.0, 0.65, 0.3, 0.2 + progress * 0.2), 7.0)
-	EmberfallShape.arc(self, Vector2.ZERO, radius, 0.0, TAU, Color(1.0, 0.65, 0.3, 0.45 + progress * 0.5), 3.0)
-	# Eight rune ticks around the edge, turning slowly and closing in.
-	for i in 8:
-		var a := TAU * float(i) / 8.0 + _age * 1.5
-		var dir := Vector2.from_angle(a)
-		draw_line(dir * radius * 0.82, dir * radius * (0.82 - 0.12 * progress) , Color(1.0, 0.8, 0.45, 0.4 + 0.5 * progress), 3.5)
-		# Rune blocks close toward the center as the impact becomes imminent.
-		var rune_at := dir * radius * (0.92 - progress * 0.10)
-		var rune_size := 4.0 + progress * 2.0
-		draw_rect(Rect2(rune_at - Vector2.ONE * rune_size * 0.5, Vector2.ONE * rune_size), Color(1.0, 0.8, 0.45, 0.45 + 0.5 * progress))
-	_draw_cataclysm_ring(progress)
-	_draw_rock(progress, fire)
-
-## Ground tint, blended once with every other area (EmberfallAreaLayer).
-func paint_area(canvas: CanvasItem) -> void:
 	var progress := clampf(_age / telegraph, 0.0, 1.0)
-	var fire := Color(1.0, 0.32, 0.22) if cataclysm else Color(1.0, 0.55, 0.2)
-	EmberfallShape.disc(canvas, Vector2.ZERO, radius, Color(fire, 0.4 + 0.6 * progress))
-
-func _draw_cataclysm_ring(progress: float) -> void:
-	if cataclysm:
-		# Second rune ring outside, turning the other way.
-		for i in 12:
-			var a := TAU * float(i) / 12.0 - _age * 1.0
-			EmberfallShape.arc(self, Vector2.ZERO, radius * 1.08, a, 0.28, Color(EmberfallFx.GOLD, 0.25 + 0.5 * progress), 2.0)
+	_draw_rock(progress, Color(1.0, 0.32, 0.22) if cataclysm else Color(1.0, 0.55, 0.2))
 
 ## The rock: big trail of fire behind it, dark core with a hot rim (or the
 ## meteor/roca sprite over the same glow and trail).

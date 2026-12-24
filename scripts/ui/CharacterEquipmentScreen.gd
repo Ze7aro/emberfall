@@ -1,6 +1,7 @@
 extends Control
 
 const UiTheme := preload("res://scripts/ui/UiTheme.gd")
+const DragScroll := preload("res://scripts/ui/DragScroll.gd")
 
 ## Unified hero + equipment screen. Two states live in the same scene
 ## (EQUIPMENT / HERO_SELECTION); switching between them is a Tween, never a
@@ -9,10 +10,8 @@ const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 signal change_hero_mode_requested
 signal hero_focused(hero_id: StringName)
 signal hero_selection_requested(hero_id: StringName)
-signal locked_hero_pressed(hero_id: StringName)
 signal equipment_slot_pressed(slot_type: String)
 signal inventory_item_pressed(item_id: String)
-signal equip_item_requested(item_id: String)
 signal selection_cancelled
 
 @export_enum("inventory", "character") var initial_section: String = "inventory"
@@ -53,6 +52,9 @@ var _inventory_grid: GridContainer
 var _essence_label: Label
 var _sort_button: Button
 var _detail: EquipmentDetailPanel
+## Dragging over the slots scrolls the page and the backpack.
+var _page_drag: DragScroll
+var _backpack_drag: DragScroll
 ## Backpack order; kept while the game is open.
 const SORT_MODES := ["rarity", "type", "level"]
 const SORT_LABELS := {"rarity": "RAREZA", "type": "CASILLERO", "level": "NIVEL"}
@@ -60,6 +62,8 @@ static var _sort_mode := "rarity"
 var _carousel_area: Control
 var _carousel_indicators: HBoxContainer
 var _selected_hero_name: Label
+## The hero's base hearts and shield, without upgrades or equipment.
+var _selected_hero_hearts: HeartsRow
 var _hero_name_label: Label
 var _select_button: Button
 var _back_button: Button
@@ -126,7 +130,7 @@ func _load_characters() -> Array:
 			"texture": data.texture_path, "sprite_folder": data.sprite_folder,
 			"cost": data.cost, "currency": data.currency, "requirement": data.requirement,
 			"attack_name": data.attack_name, "attack_color": data.attack_color,
-			"hp_modifier": data.hp_modifier, "damage_modifier": data.damage_modifier,
+			"hp_modifier": data.hp_modifier, "start_shield": data.start_shield, "damage_modifier": data.damage_modifier,
 		})
 	return result
 
@@ -154,6 +158,8 @@ func _build_equipment_state() -> Control:
 	scroll.offset_top = UiTheme.CONTENT_TOP
 	scroll.offset_bottom = -124
 	state.add_child(scroll)
+	_page_drag = DragScroll.new(scroll)
+	state.add_child(_page_drag)
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 12)
@@ -378,6 +384,8 @@ func _build_inventory_panel() -> Control:
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 214)
 	panel.add_child(scroll)
+	_backpack_drag = DragScroll.new(scroll)
+	panel.add_child(_backpack_drag)
 	_inventory_grid = GridContainer.new()
 	_inventory_grid.columns = 4
 	_inventory_grid.add_theme_constant_override("h_separation", 8)
@@ -391,12 +399,17 @@ func _build_inventory_panel() -> Control:
 	return panel
 
 func _on_equipment_slot_pressed(equipment_type: String) -> void:
+	if _page_drag.blocks_tap():
+		return
 	equipment_slot_pressed.emit(equipment_type)
 	var item := GameState.get_equipped_item_for_type(equipment_type)
 	if not item.is_empty():
 		open_item_detail(str(item.get("uid", "")))
 
 func _on_inventory_item_pressed(uid: String) -> void:
+	# A tap that only stops the moving list opens nothing.
+	if _backpack_drag.blocks_tap():
+		return
 	inventory_item_pressed.emit(uid)
 	open_item_detail(uid)
 
@@ -601,6 +614,11 @@ func _build_selection_state() -> Control:
 	_selected_hero_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_selected_hero_name.add_theme_font_size_override("font_size", 16)
 	col.add_child(_selected_hero_name)
+	_selected_hero_hearts = HeartsRow.new()
+	_selected_hero_hearts.heart_size = 22.0
+	_selected_hero_hearts.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_selected_hero_hearts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_selected_hero_hearts)
 	col.add_child(_build_weapon_info())
 
 	var buttons_row := HBoxContainer.new()
@@ -695,15 +713,6 @@ func _cost_text(hero: Dictionary) -> String:
 	var currency := str(hero.get("currency", "gold"))
 	return "%d %s" % [cost, "ORO" if currency == "gold" else "ESMERALDAS"]
 
-## What a locked card shows as its real unlock condition — progress gate
-## takes priority over price, since paying doesn't help until it's met.
-func _card_condition_text(hero: Dictionary) -> String:
-	if GameState.owns_character(StringName(str(hero.get("id", "")))):
-		return ""
-	if not _requirement_met(hero):
-		return _requirement_text(hero)
-	return _cost_text(hero)
-
 func _layout_carousel(animate: bool) -> void:
 	if not is_instance_valid(_hero_portrait) or _carousel_area.size.x <= 0.0:
 		return
@@ -726,6 +735,8 @@ func _update_selection_info() -> void:
 	var id := StringName(str(hero.get("id", "")))
 	var owned := GameState.owns_character(id)
 	_selected_hero_name.text = str(hero.get("name", ""))
+	var base_hp := maxi(2, EmberfallPlayer.BASE_MAX_HP + int(hero.get("hp_modifier", 0)))
+	_selected_hero_hearts.set_hearts(base_hp, base_hp, int(hero.get("start_shield", 0)))
 	_refresh_weapon_info(str(id))
 	if owned:
 		_select_button.text = "SELECCIONAR"

@@ -214,8 +214,14 @@ static func base_value(stat: String, rarity: String) -> float:
 	var values: Array = STATS.get(stat, {}).get("values", [0, 0, 0, 0])
 	return float(values[rarity_index(rarity)])
 
-static func value_at(base: float, level: int) -> float:
+static func value_at(base: float, level: int, stat: String = "") -> float:
+	if stat in FLAT_STATS:
+		return base
 	return base * (1.0 + LEVEL_GROWTH * float(clampi(level, 1, MAX_LEVEL) - 1))
+
+## Stats that don't grow with the item's level: armor health stays at its
+## rarity value (at most +2 hearts), so hearts can't pile up.
+const FLAT_STATS := ["health"]
 
 ## A fresh level-1 item from a recipe, with its secondary stats rolled.
 ## `rarity` defaults to the recipe's own.
@@ -298,12 +304,12 @@ static func item_stats(item: Dictionary) -> Dictionary:
 	var result := {}
 	var main: Dictionary = item.get("main", {})
 	if not main.is_empty():
-		result[str(main["stat"])] = value_at(float(main["base"]), level)
+		result[str(main["stat"])] = value_at(float(main["base"]), level, str(main["stat"]))
 	for sub in item.get("subs", []):
 		var stat := str(sub["stat"])
 		if stat == "regen": # Old saves may still contain this removed affix.
 			continue
-		result[stat] = float(result.get(stat, 0.0)) + value_at(float(sub["base"]), level)
+		result[stat] = float(result.get(stat, 0.0)) + value_at(float(sub["base"]), level, stat)
 	return result
 
 ## Removes the retired regeneration affix from saved gear and replaces it
@@ -355,7 +361,7 @@ static func main_short(item: Dictionary) -> String:
 	var main: Dictionary = item.get("main", {})
 	if main.is_empty():
 		return ""
-	var value := value_at(float(main["base"]), int(item.get("level", 1)))
+	var value := value_at(float(main["base"]), int(item.get("level", 1)), str(main["stat"]))
 	var shown := int(round(value))
 	return ("+%d%%" if bool(STATS.get(str(main["stat"]), {}).get("pct", false)) else "+%d") % shown
 
@@ -380,7 +386,7 @@ static func main_value(item: Dictionary) -> float:
 	var main: Dictionary = item.get("main", {})
 	if main.is_empty():
 		return 0.0
-	return value_at(float(main["base"]), int(item.get("level", 1)))
+	return value_at(float(main["base"]), int(item.get("level", 1)), str(main["stat"]))
 
 ## Signed difference for the compare view: "+3", "-2%", "+0.5/min".
 static func delta_text(stat: String, delta: float) -> String:

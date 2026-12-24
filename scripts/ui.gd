@@ -26,6 +26,10 @@ var _banish_hint: Label
 ## Owned abilities, always visible under the timer (actives row, passives
 ## row). Rebuilt only when `_build_signature` changes, not every frame.
 var _build_bar: VBoxContainer
+## Stats list under the build bar (GameState.show_run_stats).
+var _stats_list: VBoxContainer
+var _stats_signature := ""
+var _stats_clock := 0.0
 var _build_signature := ""
 ## "Descartar" arms this; the next card tapped is banished instead of picked.
 var _banish_mode := false
@@ -93,6 +97,10 @@ func setup(owner: Node) -> void:
 	_build_bar.add_theme_constant_override("separation", 3)
 	_build_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_build_bar)
+	_stats_list = VBoxContainer.new()
+	_stats_list.add_theme_constant_override("separation", 1)
+	_stats_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_stats_list)
 	var markers: Control = preload("res://scripts/ui/OffscreenMarkers.gd").new()
 	add_child(markers)
 	markers.setup(world, top + XP_BAR_HEIGHT + 140.0)
@@ -120,7 +128,7 @@ func setup(owner: Node) -> void:
 		debug_column.offset_top = top + XP_BAR_HEIGHT + 90
 		debug_column.add_theme_constant_override("separation", 4)
 		add_child(debug_column)
-		for entry in [["ACTIVA", "active"], ["PASIVA", "passive"], ["NV PJ", "hero_level"], ["CAMBIAR", "swap"]]:
+		for entry in [["ACTIVA", "active"], ["PASIVA", "passive"], ["NV PJ", "hero_level"], ["CAMBIAR", "swap"], ["MINIJEFE", "miniboss"], ["JEFE", "boss"]]:
 			var debug_button := Button.new()
 			debug_button.text = str(entry[0])
 			debug_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -131,7 +139,7 @@ func setup(owner: Node) -> void:
 			if action == "swap":
 				debug_button.pressed.connect(_open_swap_panel)
 			else:
-				debug_button.pressed.connect(func(): world.debug_action(action))
+				debug_button.pressed.connect(func(): world.debug.run(action))
 			debug_column.add_child(debug_button)
 
 	_announce_label = Label.new()
@@ -204,7 +212,7 @@ func _toggle_pause() -> void:
 		SfxPlayer.play_ui("ui/resume.wav")
 		GameState.change_screen("playing")
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not is_instance_valid(world):
 		return
 	pause_button.visible = GameState.screen == "playing"
@@ -219,13 +227,18 @@ func _process(_delta: float) -> void:
 		_confirm_exit = false
 	if GameState.screen not in ["playing", "level_up"]:
 		return
+	_refresh_stats(delta)
 	if is_instance_valid(_tutorial_hint) and is_instance_valid(world.player) and world.player.velocity.length_squared() > 400.0:
 		_tutorial_hint.queue_free()
 		_tutorial_hint = null
 	level_label.text = "NV. %d" % world.level
 	xp_bar.value = float(world.xp) / float(world.XP_PER_LEVEL) * 100.0
-	hearts.set_hearts(world.player.hp, world.player.max_hp)
+	# Leaves room for the level on the right; many hearts shrink instead.
+	hearts.max_width = get_viewport().get_visible_rect().size.x - 130.0
+	hearts.set_hearts(world.player.hp, world.player.max_hp, world.shield_charges())
 	timer_label.text = "%02d:%02d  ·  %d BAJAS" % [int(world.elapsed) / 60, int(world.elapsed) % 60, world.kills]
+	if world.dungeon_gem_cap() > 0:
+		timer_label.text += "  ·  %d / %d GEMAS" % [world.dungeon_gems_this_run(), world.dungeon_gem_cap()]
 	var boost := GameState.run_boost_seconds_left()
 	if boost > 0:
 		timer_label.text += "  ·  ×2 %02d:%02d" % [boost / 60, boost % 60]
@@ -368,11 +381,6 @@ func _build_power_card(option: String) -> Control:
 		stack.add_child(_card_label("%s + %s" % [AbilityCatalog.display_name(base_id), AbilityCatalog.display_name(paired)], 8, UiTheme.PURPLE))
 	else:
 		stack.add_child(_card_label("NV. %d → %d" % [current_level, current_level + 1], 11, UiTheme.PURPLE))
-	# Put the evolution recipe directly under the level line, where it is
-	# visible before the longer ability description.
-	if not is_evolution and AbilityCatalog.has_evolution(option):
-		var partner := AbilityCatalog.evolution_partner(option)
-		stack.add_child(_card_label("Evolución: NV. %d/%d + %s NV. %d/%d" % [current_level, AbilityCatalog.MAX_LEVEL, AbilityCatalog.display_name(partner), world.passive_level(partner), AbilityCatalog.passive_max_level(partner)], 8, Color(GOLD, 0.75)))
 	var desc_text := AbilityCatalog.description(option)
 	if AbilityCatalog.is_weapon(option) and current_level > 0:
 		desc_text = AbilityCatalog.weapon_level_text(current_level + 1)
@@ -382,6 +390,17 @@ func _build_power_card(option: String) -> Control:
 	desc.max_lines_visible = 5
 	desc.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	stack.add_child(desc)
+	# "EVO:" with the partners' icons, under the description, once the player
+	# has made that evolution in some run (like Vampire Survivors).
+	if not is_evolution:
+		var partners: Array[String] = world.evolution_hint(option)
+		if not partners.is_empty():
+			stack.add_child(_evo_hint_row(partners))
+			# Keeps the row off the card's bottom frame.
+			var bottom_gap := Control.new()
+			bottom_gap.custom_minimum_size = Vector2(0, 10)
+			bottom_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			stack.add_child(bottom_gap)
 	# The whole card is the button.
 	var pick := Button.new()
 	pick.flat = true
@@ -390,6 +409,85 @@ func _build_power_card(option: String) -> Control:
 	pick.pressed.connect(_on_card_pressed.bind(option))
 	card.add_child(pick)
 	return card
+
+func _evo_hint_row(partners: Array[String]) -> Control:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 4)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var evo_label := _card_label("EVO:", 9, GOLD)
+	evo_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(evo_label)
+	for id in partners:
+		var icon := _ability_icon(id, false, 22.0)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Owned partners are lit; missing ones are dimmed.
+		var owned: bool = world.skills.has(id) or world.passive_level(id) > 0
+		icon.modulate = Color.WHITE if owned else Color(1, 1, 1, 0.45)
+		row.add_child(icon)
+	return row
+
+## Stats list on the left (Nordic Ashes style). Rebuilt only when a value
+## changes, checked twice a second. It sits lower, away from the build bar,
+## and in grey (icons too) so it reads as background information.
+const STATS_TOP_SHARE := 0.32
+## Gap between the stats list and the screen's left edge.
+const STATS_LEFT := 4.0
+const STATS_TEXT_COLOR := Color(0.72, 0.72, 0.76, 0.8)
+static var _grey_material: ShaderMaterial
+
+static func _grey() -> ShaderMaterial:
+	if _grey_material == null:
+		var shader := Shader.new()
+		shader.code = """shader_type canvas_item;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV) * COLOR;
+	float g = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+	COLOR = vec4(vec3(g * 0.9 + 0.08), c.a * 0.8);
+}"""
+		_grey_material = ShaderMaterial.new()
+		_grey_material.shader = shader
+	return _grey_material
+
+func _refresh_stats(delta: float) -> void:
+	_stats_list.visible = GameState.show_run_stats
+	if not _stats_list.visible:
+		return
+	var below_bar := _build_bar.position.y + _build_bar.size.y + 16.0
+	_stats_list.position = Vector2(STATS_LEFT, maxf(below_bar, get_viewport().get_visible_rect().size.y * STATS_TOP_SHARE))
+	_stats_clock -= delta
+	if _stats_clock > 0.0:
+		return
+	_stats_clock = 0.5
+	var rows: Array[Dictionary] = world.run_stat_rows()
+	var signature := str(rows)
+	if signature == _stats_signature:
+		return
+	_stats_signature = signature
+	for child in _stats_list.get_children():
+		child.queue_free()
+	for entry in rows:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var icon := TextureRect.new()
+		icon.texture = UpgradeCatalog.icon(str(entry["id"]))
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(18, 18)
+		icon.material = _grey()
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(icon)
+		var value := Label.new()
+		value.text = str(entry["text"])
+		value.add_theme_font_size_override("font_size", 11)
+		value.add_theme_color_override("font_color", STATS_TEXT_COLOR)
+		value.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+		value.add_theme_constant_override("shadow_offset_x", 1)
+		value.add_theme_constant_override("shadow_offset_y", 1)
+		value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(value)
+		_stats_list.add_child(row)
 
 func _card_label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
@@ -563,15 +661,15 @@ func _build_swap_content() -> void:
 	box.add_theme_constant_override("separation", 8)
 	_swap_panel.add_child(box)
 	box.add_child(_card_label("CAMBIAR", 20, UiTheme.PURPLE))
-	var actives: Array = world.debug_swappable(true)
-	var passives: Array = world.debug_swappable(false)
+	var actives: Array = world.debug.swappable(true)
+	var passives: Array = world.debug.swappable(false)
 	box.add_child(_card_label("1. Tocá la que sale" if not (actives + passives).is_empty() else "Todavía no tenés habilidades para cambiar", 12, UiTheme.ACCENT))
 	for group: Array in [actives, passives]:
 		if not group.is_empty():
 			box.add_child(_swap_grid(group, true))
 	if _swap_out != "":
 		box.add_child(_card_label("2. Tocá la que entra por %s" % AbilityCatalog.display_name(_swap_out), 12, UiTheme.ACCENT))
-		box.add_child(_swap_grid(world.debug_swap_candidates(_swap_out), false))
+		box.add_child(_swap_grid(world.debug.swap_candidates(_swap_out), false))
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(spacer)
@@ -619,7 +717,7 @@ func _on_swap_cell(id: String, is_owned: bool) -> void:
 	if is_owned:
 		_swap_out = id
 		_build_swap_content()
-	elif world.debug_swap(_swap_out, id):
+	elif world.debug.swap(_swap_out, id):
 		GameState.change_screen("playing")
 
 func show_pause_panel() -> void:
@@ -738,18 +836,21 @@ func _fit_pause_panel() -> void:
 	pause_panel.offset_top = -height / 2.0
 	pause_panel.offset_bottom = height / 2.0
 
-## Run-so-far numbers plus the top damage sources, so the pause doubles as
+## Run-so-far numbers plus the abilities doing the most damage (only the
+## run's own, like the result screen), so the pause doubles as
 ## a quick check of how the build is performing.
 func _pause_stats() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	var seconds := int(world.elapsed)
 	var line := "%d:%02d  ·  %d BAJAS  ·  NV.%d  ·  +%d ORO" % [seconds / 60, seconds % 60, world.kills, world.level, world.gold_this_run()]
+	if world.dungeon_gem_cap() > 0:
+		line += "  ·  +%d GEMAS" % world.dungeon_gems_this_run()
 	box.add_child(_card_label(line, 12, UiTheme.TEXT))
 	var damage: Dictionary = world.damage_by_source
-	if damage.is_empty():
+	var ids: Array = world.skills.keys().filter(func(id): return int(damage.get(id, 0)) > 0)
+	if ids.is_empty():
 		return box
-	var ids: Array = damage.keys()
 	ids.sort_custom(func(a, b): return int(damage[a]) > int(damage[b]))
 	var total := 0
 	for id in ids:
@@ -757,7 +858,7 @@ func _pause_stats() -> Control:
 	var parts := PackedStringArray()
 	for i in mini(3, ids.size()):
 		var id := str(ids[i])
-		var label := RunResultScreen.EXTRA_SOURCES.get(id, {}).get("name", AbilityCatalog.display_name(id, world.is_evolved(id))) as String
+		var label := AbilityCatalog.display_name(id, world.is_evolved(id))
 		parts.append("%s %d%%" % [label, int(round(100.0 * int(damage[id]) / maxf(1.0, float(total))))])
 	box.add_child(_card_label("DAÑO: " + "  ·  ".join(parts), 10, UiTheme.TEXT_MUTED))
 	return box

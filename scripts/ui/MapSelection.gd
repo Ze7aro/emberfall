@@ -10,6 +10,12 @@ signal start_map_requested(data: Dictionary)
 ## Returns true if the given map dictionary should be playable. Screens that
 ## embed this component override it (e.g. gate by stage/dungeon progress).
 var unlock_check: Callable = func(_data: Dictionary) -> bool: return true
+## Optional, for maps that are unlocked but can't be played right now: returns
+## "" or the start button's label (e.g. "VUELVE MAÑANA"), which disables it.
+var wait_check: Callable = func(_data: Dictionary) -> String: return ""
+## Optional overrides for the line under the title and the rewards box.
+var subtitle_text: Callable
+var rewards_text: Callable
 
 var _map_id: StringName = &"void_crypts"
 var _map_data: Dictionary = {}
@@ -20,9 +26,9 @@ var _lock_icon: TextureRect
 var _rewards: Label
 var _modifier: Label
 var _maps: Array[Dictionary] = [
-	{"id": &"void_crypts", "name": "CRIPTAS DEL VACÍO", "chapter": 1, "level": 1, "rewards": "Oro · Gema · Cofre", "preview": "res://assets/ui/escenarios/game_bg.png", "required": 0},
-	{"id": &"verdant_ruins", "name": "RUINAS VERDANTES", "chapter": 1, "level": 2, "rewards": "Oro · Cofre · Reliquia", "preview": "res://assets/ui/escenarios/world_map.png", "required": 1},
-	{"id": &"ember_forge", "name": "FORJA DE EMBER", "chapter": 2, "level": 1, "rewards": "Oro · Gema · Núcleo", "preview": "res://assets/ui/escenarios/game_bg.png", "required": 3}
+	{"id": &"void_crypts", "name": "CRIPTAS DEL VACÍO", "chapter": 1, "level": 1, "rewards": "Oro · Gema · Cofre", "required": 0},
+	{"id": &"verdant_ruins", "name": "RUINAS VERDANTES", "chapter": 1, "level": 2, "rewards": "Oro · Cofre · Reliquia", "required": 1},
+	{"id": &"ember_forge", "name": "FORJA DE EMBER", "chapter": 2, "level": 1, "rewards": "Oro · Gema · Núcleo", "required": 3}
 ]
 var _map_index := 0
 var _start_button: Button
@@ -222,17 +228,19 @@ func set_map(data: Dictionary) -> void:
 	if not is_instance_valid(_title):
 		return
 	_title.text = UiTheme.title_text(str(data.get("name", "MAPA")))
-	_chapter.text = "Capítulo %s · Nivel %s" % [str(data.get("chapter", 1)), str(data.get("level", 1))]
+	_chapter.text = str(subtitle_text.call(data)) if subtitle_text.is_valid() else "Capítulo %s · Nivel %s" % [str(data.get("chapter", 1)), str(data.get("level", 1))]
+	_chapter.visible = _chapter.text != ""
 	_rewards.visible = show_rewards
-	_rewards.text = "Recompensas: %d oro · %d esmeraldas" % [int(data.get("gold_reward", 0)), int(data.get("gems_reward", 0))]
+	_rewards.text = str(rewards_text.call(data)) if rewards_text.is_valid() else "Recompensas: %d oro · %d gemas" % [int(data.get("gold_reward", 0)), int(data.get("gems_reward", 0))]
 	var modifier_label := str(data.get("modifier_label", ""))
 	_modifier.text = modifier_label
 	_modifier.visible = modifier_label != ""
 	_info_panel.visible = show_rewards or _modifier.visible
 	_diorama.set_chapter(int(data.get("chapter", 1)))
 	var unlocked: bool = unlock_check.call(data)
-	_start_button.disabled = not unlocked
-	_set_start_text(start_label if unlocked else "BLOQUEADO")
+	var waiting: String = str(wait_check.call(data)) if unlocked else ""
+	_start_button.disabled = not unlocked or waiting != ""
+	_set_start_text(waiting if waiting != "" else (start_label if unlocked else "BLOQUEADO"))
 	# Bloqueada: la escena queda en penumbra en vez de taparse con un velo.
 	var tint := Color.WHITE if unlocked else Color(0.3, 0.28, 0.4)
 	_diorama.modulate = tint
@@ -242,11 +250,12 @@ func set_map(data: Dictionary) -> void:
 		_hero_sprite.visible = unlocked
 	_refresh_dots()
 
-func set_maps(list: Array[Dictionary]) -> void:
+## `start_index`: the map shown first (Inicio passes the last unlocked stage).
+func set_maps(list: Array[Dictionary], start_index := 0) -> void:
 	_maps = list
-	_map_index = 0
+	_map_index = clampi(start_index, 0, maxi(0, _maps.size() - 1))
 	if not _maps.is_empty():
-		set_map(_maps[0])
+		set_map(_maps[_map_index])
 
 func show_previous_map() -> void:
 	_map_index = posmod(_map_index - 1, _maps.size())

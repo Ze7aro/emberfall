@@ -22,6 +22,7 @@ extends Resource
 ## Real per-hero identity (HERO-01): every launch hero gets exactly one clear
 ## advantage and one clear limitation instead of sharing identical stats.
 @export var hp_modifier := 0 # flat max-HP change, in half-heart units (2 = +1 full heart)
+@export var start_shield := 0 # hits absorbed at the start of each run, before losing hearts; it doesn't recharge
 @export var damage_modifier := 1.0 # multiplies this hero's own basic-attack damage
 @export var attack_speed_modifier := 1.0 # multiplies the basic-attack interval; < 1.0 = fires faster
 @export var move_speed_modifier := 1.0 # multiplies movement speed

@@ -1,6 +1,9 @@
 extends CharacterBody2D
 class_name EmberfallPlayer
 
+## Where the hero stands, relative to the body center (the node's origin).
+const FEET_OFFSET := Vector2(0, 19)
+
 signal died
 const BASE_MAX_HP := 6 # 3 hearts, 2 half-heart units each
 const DEFAULT_SPRITE_FOLDER := "variante_01_baculo (Vaelor)"
@@ -19,6 +22,7 @@ var _facing_right := true
 var _attack_anim_time := 0.0
 var _camera: Camera2D
 var _hit_shake_time := 0.0
+var _hit_shake_strength := 3.0
 
 ## Continuous aim direction, not just the 2-way body-sprite facing: updated
 ## whenever the player actually moves, and read as a fallback by anything
@@ -43,7 +47,7 @@ func setup(owner: Node) -> void:
 	var circle := CircleShape2D.new()
 	circle.radius = 14.0
 	feet.shape = circle
-	feet.position = Vector2(0, 19)
+	feet.position = FEET_OFFSET
 	add_child(feet)
 	var hero_data := GameState.get_character_data(GameState.selected_character_id)
 	max_hp += GameState.permanent_health + GameState.get_equipped_bonus("health")
@@ -108,20 +112,24 @@ func _physics_process(delta: float) -> void:
 ## Walk while moving, idle on the last frame faced otherwise; an attack in
 ## progress takes priority over both until its short duration elapses.
 func _update_animation(input: Vector2, delta: float) -> void:
-	if _attack_anim_time > 0.0:
-		_attack_anim_time = maxf(0.0, _attack_anim_time - delta)
-		return
 	if absf(input.x) > 0.05:
 		_facing_right = input.x > 0.0
 		projectile_origin.position.x = absf(projectile_origin.position.x) * (1.0 if _facing_right else -1.0)
+	if _attack_anim_time > 0.0:
+		_sprite.flip_h = not _facing_right
+		_attack_anim_time = maxf(0.0, _attack_anim_time - delta)
+		return
+	_sprite.flip_h = false
 	var moving := input.length_squared() > 0.01
 	var target := ("walk_right" if _facing_right else "walk_left") if moving else ("idle_right" if _facing_right else "idle_left")
 	if _sprite.animation != target:
 		_sprite.play(target)
 
-## Called by game_world when the hero's own weapon fires.
+## Called by game_world when the hero's own weapon fires. The attack art only
+## faces right: it is mirrored while the hero faces left.
 func play_attack() -> void:
 	_attack_anim_time = 2.0 / CharacterAnimations.ATTACK_FPS
+	_sprite.flip_h = not _facing_right
 	_sprite.play("attack")
 
 func _tick_regen(delta: float) -> void:
@@ -147,8 +155,11 @@ func damage(amount: int) -> void:
 	if game and game.try_block():
 		invulnerable = 0.6
 		return
+	if game:
+		amount = game.incoming_damage(amount)
 	invulnerable = 1.2 + (game.invuln_bonus() if game else 0.0)
 	_hit_shake_time = 0.0 if GameState.reduce_motion else 0.10
+	_hit_shake_strength = 3.0
 	GameState.vibrate(60)
 	if game:
 		game.note_damage_taken(mini(amount, hp))
@@ -158,6 +169,23 @@ func damage(amount: int) -> void:
 		died.emit()
 	queue_redraw()
 
+## A stronger, longer shake for big moments (a boss landing). Off with
+## "Menos movimiento".
+func shake(time: float, strength: float) -> void:
+	if GameState.reduce_motion:
+		return
+	_hit_shake_time = maxf(_hit_shake_time, time)
+	_hit_shake_strength = maxf(strength, 1.0)
+
+## Keeps the camera over a closed map (daily-dungeon arenas).
+func set_camera_bounds(bounds: Rect2) -> void:
+	if not is_instance_valid(_camera):
+		return
+	_camera.limit_left = int(bounds.position.x)
+	_camera.limit_top = int(bounds.position.y)
+	_camera.limit_right = int(bounds.end.x)
+	_camera.limit_bottom = int(bounds.end.y)
+
 ## A 3px, 0.1s nudge confirms that the hero was hit without the prolonged
 ## camera shake that becomes tiring in a top-down mobile survival game.
 func _update_hit_shake(delta: float) -> void:
@@ -165,7 +193,7 @@ func _update_hit_shake(delta: float) -> void:
 		return
 	_hit_shake_time = maxf(0.0, _hit_shake_time - delta)
 	if _hit_shake_time > 0.0:
-		_camera.offset = Vector2(randf_range(-3.0, 3.0), randf_range(-3.0, 3.0))
+		_camera.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _hit_shake_strength
 	else:
 		_camera.offset = Vector2.ZERO
 

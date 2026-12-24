@@ -9,10 +9,10 @@ signal closed
 
 const WIDTH := 340.0
 const ART := {
-	"hourglass": "icons/hourglass.png", "coin": "shop/gold_stack.png", "energy": "icons/energy.png",
+	"hourglass": "acelerador_run.png", "coin": "shop/gold_stack.png", "energy": "icons/energy.png",
 	"essence": "shop/essence_small.png", "gems": "icons/gem.png",
 }
-const UNITS := {"hourglass": "reloj ×2", "coin": "monedas", "energy": "energía", "essence": "esencia", "gems": "gemas"}
+const UNITS := {"hourglass": "runa ×2", "coin": "monedas", "energy": "energía", "essence": "esencia", "gems": "gemas"}
 
 var _box: VBoxContainer
 
@@ -73,7 +73,7 @@ func _day(index: int, claimed: bool, today: bool) -> Control:
 	column.add_child(_label("DÍA %d" % (index + 1), 12, UiTheme.GOLD if today else UiTheme.TEXT_MUTED))
 	var art := TextureRect.new()
 	art.texture = load("res://assets/ui/" + str(ART[reward.kind])) as Texture2D
-	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	art.texture_filter = UiTheme.filter_for(art.texture, 44.0)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	art.custom_minimum_size = Vector2(0, 44)

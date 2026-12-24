@@ -85,7 +85,7 @@ func _ready() -> void:
 	_ability_note.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
 	ability_header.add_child(_ability_note)
 	column.add_child(ability_header)
-	_ability_grid = _make_grid()
+	_ability_grid = UiTheme.icon_grid(COLUMNS)
 	column.add_child(_ability_grid)
 
 	root.add_child(_build_detail_panel())
@@ -94,20 +94,9 @@ func _ready() -> void:
 	_refresh()
 
 func _open_codex() -> void:
-	var node := get_parent()
-	while node:
-		if node.has_method("navigate_to"):
-			node.navigate_to(&"codex")
-			return
-		node = node.get_parent()
-
-func _make_grid() -> GridContainer:
-	var grid := GridContainer.new()
-	grid.columns = COLUMNS
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	return grid
+	var main_layout := UiTheme.main_layout(self)
+	if main_layout:
+		main_layout.navigate_to(&"codex")
 
 func _build_detail_panel() -> Control:
 	var panel := PanelContainer.new()
@@ -144,7 +133,7 @@ func _build_detail_panel() -> Control:
 	return panel
 
 func _refresh() -> void:
-	_gold_label.text = "ORO DISPONIBLE: %d" % GameState.gold
+	_gold_label.text = "ORO DISPONIBLE: %s" % UiTheme.amount_text(GameState.gold)
 	_tiles.clear()
 	for child in _upgrade_tree.get_children():
 		child.queue_free()

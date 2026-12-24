@@ -21,15 +21,16 @@ func _ready() -> void:
 		_build_resume_card()
 	map_selection.unlock_check = func(data: Dictionary) -> bool:
 		return GameState.is_stage_unlocked(int(data.get("index", 1)))
-	map_selection.set_maps(_build_stages())
+	# Always opens on the furthest stage unlocked, not on the first one.
+	map_selection.set_maps(_build_stages(), GameState.last_unlocked_stage() - 1)
 	map_selection.previous_map_requested.connect(map_selection.show_previous_map)
 	map_selection.next_map_requested.connect(map_selection.show_next_map)
 	map_selection.start_map_requested.connect(_on_start_map_requested)
 	_build_missions_side()
 
-## RUN-RESUME: the saved run, in the free left end of the shortcut row so the
-## stage card below keeps all its room (its column has ~28 px to spare at
-## 390×844). Shows where it was left and REANUDAR; abandoning goes through
+## RUN-RESUME: the saved run, between the left column of shortcuts and the
+## two on the right, so the stage card below keeps all its room (its column
+## has ~28 px to spare at 390×844). Shows where it was left and REANUDAR; abandoning goes through
 ## the confirmations of JUGAR ("ABANDONAR Y JUGAR") or of the run's pause.
 func _build_resume_card() -> void:
 	var summary := GameState.resumable_run_summary()
@@ -41,10 +42,10 @@ func _build_resume_card() -> void:
 	style.content_margin_left = 8; style.content_margin_right = 8
 	style.content_margin_top = 5; style.content_margin_bottom = 6
 	card.add_theme_stylebox_override("panel", style)
-	# From the left edge to just before the hourglass (the row is right-anchored).
+	# From the left column to just before Avisos (the right pair is right-anchored).
 	card.anchor_left = 0.0; card.anchor_right = 1.0
-	card.offset_left = 16; card.offset_right = -254
-	card.offset_top = UiTheme.CONTENT_TOP + 4.0; card.offset_bottom = UiTheme.CONTENT_TOP + 76.0
+	card.offset_left = SIDE_MARGIN + SIDE_SIZE + 12.0; card.offset_right = -(SIDE_MARGIN + SIDE_STEP + SIDE_SIZE + 10.0)
+	card.offset_top = SIDE_TOP; card.offset_bottom = SIDE_TOP + 72.0
 	add_child(card)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
@@ -74,46 +75,55 @@ func _build_resume_card() -> void:
 	resume.add_theme_font_size_override("font_size", 15)
 	UiTheme.apply_primary(resume)
 	resume.pressed.connect(func():
-		var main_layout := _find_main_layout()
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout and main_layout.has_method("resume_run"):
 			main_layout.resume_run()
 	)
 	column.add_child(resume)
 
-## Floating shortcuts under the HUD: Reloj, Misiones, Avisos, Ajustes y Regalo.
+## Floating shortcuts just under the HUD: Regalo, Misiones and Runa in a
+## column on the left; Avisos and Ajustes in a row on the right. Both start
+## at the same height.
+const SIDE_TOP := UiTheme.CONTENT_TOP - 34.0
+const SIDE_SIZE := 50.0
+const SIDE_MARGIN := 16.0
+## Horizontal step on the right row; vertical step on the left column (the
+## caption hangs 18 px under each ring).
+const SIDE_STEP := 58.0
+const SIDE_ROW_STEP := 72.0
+
 func _build_missions_side() -> void:
-	var top := UiTheme.CONTENT_TOP + 8.0
-	_side_button(Vector2(74, top), "res://assets/ui/icons/mail.png", "Avisos", func():
-		var main_layout := _find_navigator()
+	var top := SIDE_TOP
+	_side_button(Vector2(SIDE_MARGIN + SIDE_STEP, top), "res://assets/ui/icons/mail.png", "Avisos", func():
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout:
 			main_layout.open_modal(&"notifications")
 			GameState.mark_notifications_read()
 	, func() -> bool: return GameState.unread_notification_count() > 0, GameState.notifications_changed, true)
-	_side_button(Vector2(132, top), "res://assets/ui/icons/missions.png", "Misiones", func():
-		var main_layout := _find_navigator()
+	_side_button(Vector2(SIDE_MARGIN, top + SIDE_ROW_STEP), "res://assets/ui/icons/missions.png", "Misiones", func():
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout:
 			main_layout.open_modal(&"missions")
-	, func() -> bool: return GameState.has_claimable_missions(), GameState.missions_changed, true)
-	_side_button(Vector2(16, top), "res://assets/ui/icons/engranajes.png", "Ajustes", func():
-		var main_layout := _find_navigator()
+	, func() -> bool: return GameState.has_claimable_missions(), GameState.missions_changed)
+	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/engranajes.png", "Ajustes", func():
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout:
 			main_layout.open_modal(&"settings")
 	, func() -> bool: return false, GameState.notifications_changed, true)
 
-	# Second row: the first one is full when there is a run to resume.
-	_side_button(Vector2(16, top + 78.0), "res://assets/ui/icons/gift.png", "Regalo", func():
-		var main_layout := _find_navigator()
+	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/gift.png", "Regalo", func():
+		var main_layout := UiTheme.main_layout(self)
 		if main_layout:
 			main_layout.open_modal(&"login")
-	, GameState.can_claim_login, GameState.login_changed, true)
-	var side := _side_button(Vector2(190, top), "res://assets/ui/icons/hourglass.png", "Reloj", _open_hourglass
-	, func() -> bool: return false, GameState.notifications_changed, true)
+	, GameState.can_claim_login, GameState.login_changed)
+	var side := _side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/ui/acelerador_run.png", "Runa", _open_hourglass
+	, func() -> bool: return false, GameState.notifications_changed)
 	var caption: Label = side.get_node("Caption")
 	var ring: StyleBoxFlat = (side.get_node("Ring") as Panel).get_theme_stylebox("panel")
 	# How many are left, or the countdown while one is running.
 	var refresh := func() -> void:
 		var left := GameState.hourglass_seconds_left()
-		caption.text = "%02d:%02d" % [left / 60, left % 60] if left > 0 else "Reloj (%d)" % GameState.hourglasses
+		caption.text = "%02d:%02d" % [left / 60, left % 60] if left > 0 else "Runa (%d)" % GameState.hourglasses
 		caption.add_theme_color_override("font_color", UiTheme.GOLD if left > 0 else UiTheme.TEXT)
 		ring.border_color = Color(UiTheme.GOLD, 1.0) if left > 0 else Color(UiTheme.GOLD, 0.6)
 		ring.bg_color = Color(0.34, 0.22, 0.05, 0.92) if left > 0 else Color(0.06, 0.04, 0.12, 0.85)
@@ -123,12 +133,12 @@ func _build_missions_side() -> void:
 
 ## Asks before using an hourglass; without any, offers the way to the shop.
 func _open_hourglass() -> void:
-	var main_layout := _find_navigator()
+	var main_layout := UiTheme.main_layout(self)
 	if main_layout == null:
 		return
 	var payload := {
-		"title": "RELOJ DE ARENA",
-		"lines": ["La campaña va al doble de velocidad", "durante 20 minutos, aunque salgas del juego.", "No afecta a las mazmorras."],
+		"title": "RUNA DE ACELERACIÓN",
+		"lines": ["Con la runa, la campaña corre ×2: cada partida", "dura la mitad y rinde lo mismo, a velocidad normal.", "Dura 20 minutos, aunque salgas del juego.", "No afecta a las mazmorras."],
 		"cancel": "VOLVER",
 		"friendly": true,
 	}
@@ -186,7 +196,7 @@ func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press
 	side.add_child(caption)
 	var icon := TextureRect.new()
 	icon.texture = load(icon_path) as Texture2D
-	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.texture_filter = UiTheme.filter_for(icon.texture, SIDE_SIZE)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -227,14 +237,6 @@ func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press
 	side.add_child(button)
 	return side
 
-func _find_navigator() -> Node:
-	var node := get_parent()
-	while node:
-		if node.has_method("navigate_to"):
-			return node
-		node = node.get_parent()
-	return null
-
 func _build_stages() -> Array[Dictionary]:
 	var stages: Array[Dictionary] = []
 	for i in GameState.STAGE_COUNT:
@@ -249,21 +251,12 @@ func _build_stages() -> Array[Dictionary]:
 			# Shown as "Capítulo N · Nivel S": the sub-chapter inside the chapter.
 			"level": ChapterCatalog.subchapter_of_stage(index),
 			# Stage card art: the chapter's own floor, so it shows where you'll fight.
-			"preview": ChapterCatalog.floor_path(chapter),
 			"gold_reward": 40 + index * 20,
 			"gems_reward": 1 + index / 2,
 		})
 	return stages
 
 func _on_start_map_requested(data: Dictionary) -> void:
-	var main_layout := _find_main_layout()
+	var main_layout := UiTheme.main_layout(self)
 	if main_layout:
 		main_layout.start_run(data)
-
-func _find_main_layout() -> Node:
-	var node := get_parent()
-	while node:
-		if node.has_method("start_run"):
-			return node
-		node = node.get_parent()
-	return null

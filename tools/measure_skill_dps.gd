@@ -2,7 +2,7 @@ extends SceneTree
 ## Mide el daño real de habilidades activas en escenarios fijos, para
 ## comparar balances antes y después de un cambio.
 ##
-##   godot --headless --fixed-fps 60 --path . --script tools/measure_skill_dps.gd [-- --skills=daggers,shard --seconds=30]
+##   godot --headless --fixed-fps 60 --path . --script tools/measure_skill_dps.gd [-- --skills=daggers,shard --configs=L5,EVO --seconds=30]
 ##
 ## --fixed-fps 60 es necesario: hace que cada cuadro avance 1/60 s sin esperar
 ## al reloj real, así 60 s simulados tardan lo que tarde la CPU.
@@ -16,6 +16,8 @@ extends SceneTree
 ##   solo   1 enemigo con vida enorme a 150 px: DPS bruto a un objetivo.
 ##   horda1 15 enemigos de 50 de vida (≈ minuto 1): daño útil y bajas.
 ##   horda5 35 enemigos de 130 de vida (≈ minuto 5): daño útil y bajas.
+## --skills=armas mide las 14 armas de los héroes (cada una con su héroe).
+##
 ## El daño útil no cuenta el exceso sobre la vida que le quedaba al enemigo.
 ##
 ## No altera el progreso: apaga la escritura de GameState. Aun así, la carga
@@ -24,22 +26,9 @@ extends SceneTree
 
 const STAGE_ONE := {"id": &"stage_01", "type": "stage", "index": 1, "name": "MEDICIÓN", "chapter": 1, "level": 1, "gold_reward": 0, "gems_reward": 0}
 
-## Configuraciones por habilidad: niveles 1 a 5, y la evolución con su
-## pasiva al máximo (es lo que exige el juego para evolucionar). `sources`
-## suma además el daño de estados que la habilidad aplica (veneno, quemadura).
-const SKILLS := {
-	"daggers": {"passive": "cooldown"},
-	"shard": {"passive": "proj_speed"},
-	"poison_bomb": {"passive": "area", "sources": ["poison"]},
-	"slash": {"passive": "crit"},
-	"chain": {"passive": "amount"},
-	"orbital": {"passive": "might"},
-	"boomerang": {"passive": "armor"},
-	"meteor": {"passive": "cooldown"},
-	"familiar": {"passive": "magnet"},
-	"fire": {"passive": "vitality", "sources": ["burn"]},
-	"blizzard": {"passive": "duration"},
-}
+## Configuraciones: niveles 1 a 5, y EVO es la evolución con su pasiva al
+## máximo (es lo que exige el juego para evolucionar).
+const SKILLS := ["daggers", "shard", "poison_bomb", "slash", "chain", "orbital", "boomerang", "meteor", "familiar", "fire", "blizzard"]
 
 const SCENARIOS := [
 	{"id": "solo", "count": 1, "hp": 1000000},
@@ -53,7 +42,8 @@ const CHASER := 0
 
 var _state: Node
 var _seconds := 30.0
-var _skill_ids: Array = SKILLS.keys()
+var _skill_ids: Array = SKILLS.duplicate()
+var _configs: Array = ["L1", "L2", "L3", "L4", "L5", "EVO"]
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -61,21 +51,27 @@ func _initialize() -> void:
 			_seconds = maxf(1.0, float(arg.get_slice("=", 1)))
 		elif arg.begins_with("--skills="):
 			_skill_ids = Array(arg.get_slice("=", 1).split(",", false))
+		elif arg.begins_with("--configs="):
+			_configs = Array(arg.get_slice("=", 1).split(",", false))
 	_run.call_deferred()
 
 func _run() -> void:
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
+	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
 	_state.reduce_motion = true # sin hit-stop: no toca Engine.time_scale
 	root.size = Vector2i(390, 844) # pantalla de referencia del juego (headless arranca cuadrado)
 	print("Medición de habilidades: %d s simulados por corrida, viewport %s" % [int(_seconds), str(root.get_visible_rect().size)])
 	print("")
 	print("%-8s %-6s %-7s %10s %8s %9s %8s" % ["habilidad", "config", "escena", "daño útil", "DPS", "bajas/min", "máx.proj"])
+	var catalog: GDScript = load("res://scripts/data/ability_catalog.gd")
+	if _skill_ids == ["armas"]:
+		_skill_ids = catalog.WEAPON_EVOLUTIONS.keys().map(func(hero): return "arma:" + hero)
 	for id in _skill_ids:
-		if not SKILLS.has(id):
+		if not SKILLS.has(id) and not catalog.is_weapon(id):
 			print("Habilidad desconocida: %s" % id)
 			continue
-		for config in ["L1", "L2", "L3", "L4", "L5", "EVO"]:
+		for config in _configs:
 			for scenario in SCENARIOS:
 				var result: Dictionary = await _measure(id, config, scenario)
 				if result.is_empty():
@@ -89,6 +85,8 @@ func _measure(id: String, config: String, scenario: Dictionary) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1217
 	_state.begin_stage(STAGE_ONE)
+	if id.begins_with("arma:"):
+		_state.selected_character_id = StringName(id.get_slice(":", 1))
 	var world_script: GDScript = load("res://scripts/game_world.gd")
 	if world_script == null or not world_script.can_instantiate():
 		printerr("game_world.gd no compila; se aborta la medición.")
@@ -109,7 +107,7 @@ func _measure(id: String, config: String, scenario: Dictionary) -> Dictionary:
 	world.passives = {}
 	world.evolved.clear()
 	if config == "EVO":
-		var passive: String = SKILLS[id].passive
+		var passive: String = load("res://scripts/data/ability_catalog.gd").evolution_partner(id)
 		world.passives[passive] = load("res://scripts/data/ability_catalog.gd").passive_max_level(passive)
 		world.evolved.append(id)
 	world.skill_timers = {}
@@ -160,9 +158,10 @@ func _measure(id: String, config: String, scenario: Dictionary) -> Dictionary:
 	return result
 
 func _skill_damage(world: Node, id: String) -> int:
-	var total := int(world.damage_by_source.get(id, 0))
-	for source in SKILLS[id].get("sources", []):
-		total += int(world.damage_by_source.get(source, 0))
+	# Solo hay una habilidad en el mundo: todo el daño es suyo.
+	var total := 0
+	for source in world.damage_by_source:
+		total += int(world.damage_by_source[source])
 	return total
 
 func _clear_drops(world: Node) -> void:

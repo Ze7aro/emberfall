@@ -25,6 +25,9 @@ const CONTACT_RANGE := 48.0 # matches the distance check in _check_contact
 var poison_timer := 0.0
 var poison_tick_clock := 0.0
 var poison_damage := 0
+## Who the poison / burn damage is credited to (ability or weapon id).
+var poison_source := "poison"
+var burn_source := "burn"
 ## Frasco Tóxico nivel 5: each poison tick while the enemy is still being
 ## re-poisoned adds a stack (up to the cap), and each stack multiplies the tick.
 var poison_stacks := 1
@@ -66,10 +69,10 @@ func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype:
 	_add_feet_collision()
 	_add_layers()
 	if is_boss:
-		hp = int(600.0 * difficulty)
+		hp = int(900.0 * difficulty)
 		move_speed = 52.0
 		contact_damage = 2 # 1 full heart per hit, regardless of difficulty
-		gold_value = 120
+		gold_value = 20
 	else:
 		match archetype:
 			Archetype.FAST:
@@ -92,7 +95,7 @@ func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype:
 				hp = int(30.0 * difficulty)
 				move_speed = 68.0 + difficulty * 10.0
 				contact_damage = 1
-		gold_value = 6
+		gold_value = 1
 	max_hp = hp
 
 ## move_and_slide plus a simple detour: after bumping into a prop the enemy
@@ -136,8 +139,8 @@ func _add_feet_collision() -> void:
 func make_elite(tier: int) -> void:
 	elite_tier = tier
 	# A mini-boss is a tougher elite, but the campaign boss must take at least
-	# twice as long to defeat (base boss: 600x difficulty; mini-boss: 300x).
-	var hp_mult := 4.0 if tier >= 2 else 8.0
+	# twice as long to defeat (base boss: 900x difficulty; mini-boss: 450x).
+	var hp_mult := 6.0 if tier >= 2 else 8.0
 	hp = int(hp * hp_mult)
 	max_hp = hp
 	contact_damage += 1
@@ -150,8 +153,8 @@ func to_snapshot() -> Dictionary:
 	return {
 		"pos": [global_position.x, global_position.y], "arch": archetype, "elite": elite_tier, "boss": is_boss,
 		"hp": hp, "max_hp": max_hp, "speed": move_speed, "contact": contact_damage, "gold": gold_value,
-		"hit_clock": hit_clock, "poison": [poison_timer, poison_tick_clock, poison_damage, poison_stacks, poison_stack_cap],
-		"burn": [burn_timer, burn_tick_clock, burn_damage], "freeze": freeze_timer, "frozen_once": _was_frozen,
+		"hit_clock": hit_clock, "poison": [poison_timer, poison_tick_clock, poison_damage, poison_stacks, poison_stack_cap, poison_source],
+		"burn": [burn_timer, burn_tick_clock, burn_damage, burn_source], "freeze": freeze_timer, "frozen_once": _was_frozen,
 		"shock": shock_timer, "shoot": _shoot_clock,
 		"charge": [_charge_clock, _charging, _charger_elapsed, _charger_direction.x, _charger_direction.y],
 	}
@@ -165,12 +168,14 @@ func apply_snapshot(data: Dictionary) -> void:
 	contact_damage = maxi(0, RunSnapshot.i(data.get("contact"), contact_damage))
 	gold_value = maxi(0, RunSnapshot.i(data.get("gold"), gold_value))
 	hit_clock = maxf(0.0, RunSnapshot.f(data.get("hit_clock"), 0.0))
-	var poison := RunSnapshot.arr(data.get("poison"), 5)
+	var poison := RunSnapshot.arr(data.get("poison"), 6)
 	poison_timer = maxf(0.0, RunSnapshot.f(poison[0], 0.0)); poison_tick_clock = RunSnapshot.f(poison[1], 0.0); poison_damage = maxi(0, RunSnapshot.i(poison[2], 0))
 	# Saves from before stacking have no [3]/[4]: one stack, cap 1.
 	poison_stack_cap = clampi(RunSnapshot.i(poison[4], 1), 1, 5)
 	poison_stacks = clampi(RunSnapshot.i(poison[3], 1), 1, poison_stack_cap)
-	var burn := RunSnapshot.arr(data.get("burn"), 3)
+	poison_source = RunSnapshot.s(poison[5], "poison")
+	var burn := RunSnapshot.arr(data.get("burn"), 4)
+	burn_source = RunSnapshot.s(burn[3], "burn")
 	burn_timer = maxf(0.0, RunSnapshot.f(burn[0], 0.0)); burn_tick_clock = RunSnapshot.f(burn[1], 0.0); burn_damage = maxi(0, RunSnapshot.i(burn[2], 0))
 	freeze_timer = maxf(0.0, RunSnapshot.f(data.get("freeze"), 0.0))
 	# Already counted for the weapon challenge: re-freezing must not count twice.
@@ -183,18 +188,22 @@ func apply_snapshot(data: Dictionary) -> void:
 	_charger_elapsed = RunSnapshot.f(charge[2], 0.0)
 	_charger_direction = Vector2(RunSnapshot.f(charge[3], 1.0), RunSnapshot.f(charge[4], 0.0))
 
-func apply_poison(duration: float, damage_per_tick: int, stack_cap: int = 1) -> void:
+func apply_poison(duration: float, damage_per_tick: int, stack_cap: int = 1, source: String = "poison") -> void:
 	if poison_timer <= 0.0:
 		poison_stacks = 1
 		poison_stack_cap = 1
 	poison_timer = maxf(poison_timer, duration)
-	poison_damage = maxi(poison_damage, damage_per_tick)
+	if damage_per_tick >= poison_damage:
+		poison_damage = damage_per_tick
+		poison_source = source
 	poison_stack_cap = maxi(poison_stack_cap, stack_cap)
 	_poison_refreshed = true
 
-func apply_burn(duration: float, damage_per_tick: int) -> void:
+func apply_burn(duration: float, damage_per_tick: int, source: String = "burn") -> void:
 	burn_timer = maxf(burn_timer, duration)
-	burn_damage = maxi(burn_damage, damage_per_tick)
+	if damage_per_tick >= burn_damage:
+		burn_damage = damage_per_tick
+		burn_source = source
 
 func apply_freeze(duration: float) -> void:
 	if not _was_frozen:
@@ -269,7 +278,7 @@ func _visual_state() -> int:
 	if velocity.length_squared() > 25.0:
 		state = int((Time.get_ticks_msec() / 1000.0 + _walk_phase) * WALK_FPS) % WALK_CYCLE.size() + 1
 	state = state * 3 + (0 if velocity.x < -5.0 else (2 if velocity.x > 5.0 else 1))
-	state = state * 3 + (0 if absf(velocity.x) > absf(velocity.y) * 1.2 else (2 if absf(velocity.y) > absf(velocity.x) * 1.2 else 1))
+	state = state * 3 + ["side", "", "front"].find(_moving_view())
 	state = state * 2 + int(freeze_timer > 0.0)
 	state = state * 2 + int(burn_timer > 0.0)
 	return state * 8 + int(ceilf(hit_flash * 5.0))
@@ -365,7 +374,7 @@ func _tick_status(delta: float) -> void:
 		poison_tick_clock -= delta
 		if poison_tick_clock <= 0.0:
 			poison_tick_clock = 1.0
-			_status_damage(poison_damage * poison_stacks, "status/poison_tick.wav", "poison")
+			_status_damage(poison_damage * poison_stacks, "status/poison_tick.wav", poison_source)
 			if _poison_refreshed and poison_stacks < poison_stack_cap:
 				poison_stacks += 1
 			_poison_refreshed = false
@@ -374,7 +383,7 @@ func _tick_status(delta: float) -> void:
 		burn_tick_clock -= delta
 		if burn_tick_clock <= 0.0:
 			burn_tick_clock = 1.0
-			_status_damage(burn_damage, "status/burn_tick.wav", "burn")
+			_status_damage(burn_damage, "status/burn_tick.wav", burn_source)
 
 ## Damage from poison/burn ticks bypasses combat multipliers (crit, boost_damage)
 ## since it's a flat damage-over-time effect, but still grants kill rewards.
@@ -413,24 +422,27 @@ const ARCHETYPE_FOLDERS := {
 	Archetype.CHASER: "chaser", Archetype.FAST: "fast", Archetype.TANK: "tank",
 	Archetype.SHOOTER: "shooter", Archetype.CHARGER: "charger",
 }
-## Which way each art faces (-1 left, 1 right, 0 front): it is flipped when
-## the enemy walks the other way.
-const ART_FACING := {"fast": -1, "charger": 1}
+## Which way the art faces (-1 left, 1 right, 0 front): it is flipped when the
+## enemy walks the other way. All the classic art looks right.
+const CLASSIC_FACING := 1
 const WALK_FPS := 7.0
 const WALK_CYCLE := [0, 1, 2, 1]
-## Static references ensure these dynamically selected mini-boss textures are
-## included in exported builds (paths assembled inside _draw are not scanned).
-const MINIBOSS_IDLE_TEXTURES: Array[Texture2D] = [
-	preload("res://assets/personajes/jefes/01_coloso_runico/idle.png"),
-	preload("res://assets/personajes/jefes/02_guardian_hueco/idle.png"),
-	preload("res://assets/personajes/jefes/03_matriarca_ceniza/idle.png"),
+## Mini-bosses of chapters 1-3 walk with their chapter boss's frames, which
+## look right.
+const MINIBOSS_WALKS: Array[String] = [
+	"res://assets/personajes/jefes/01_coloso_runico/",
+	"res://assets/personajes/jefes/02_guardian_hueco/",
+	"res://assets/personajes/jefes/03_matriarca_ceniza/",
 ]
+## How far down each of those pictures the feet are (0 top, 1 bottom).
+const MINIBOSS_FEET: Array[float] = [0.875, 0.955, 0.955]
 static var _walk_cache := {}
 static var _art_cache := {}
 var _walk_phase := randf() * 10.0
 var _face_left := false
-## Chapter rosters have a side view and a front view: "side" while walking
-## mostly sideways, "front" while walking mostly up or down.
+## Chapter rosters have a side view and a front view: "front" while walking
+## mostly down, "side" otherwise. Nobody has a back view, and walking up with
+## the front one looks like walking backwards.
 var _view := "side"
 var _last_draw_state := -1
 
@@ -449,7 +461,7 @@ static func walk_art(folder: String, chapter: int) -> Dictionary:
 	var key := "%s/%d" % [folder, chapter]
 	if _art_cache.has(key):
 		return _art_cache[key]
-	var art := {"side": [], "front": [], "facing": int(ART_FACING.get(folder, 0)), "pixel": false}
+	var art := {"side": [], "front": [], "facing": CLASSIC_FACING, "pixel": false}
 	var roster := ChapterCatalog.roster_folder(chapter, folder)
 	if roster != "":
 		art["side"] = _load_walk(roster + "side_right/")
@@ -458,7 +470,7 @@ static func walk_art(folder: String, chapter: int) -> Dictionary:
 		art["pixel"] = ChapterCatalog.is_pixel_art(chapter)
 	if (art["side"] as Array).is_empty():
 		art["front"] = []
-		art["facing"] = int(ART_FACING.get(folder, 0))
+		art["facing"] = CLASSIC_FACING
 		art["pixel"] = false
 		for cap in [chapter, 1, 2, 3]:
 			var frames := _load_walk("%s%s/cap%d/" % [ENEMY_ART_DIR, folder, cap])
@@ -467,14 +479,52 @@ static func walk_art(folder: String, chapter: int) -> Dictionary:
 				break
 	art["side_size"] = _biggest_side(art["side"])
 	art["front_size"] = _biggest_side(art["front"])
+	art["side_top"] = _empty_top(art["side"])
+	art["front_top"] = _empty_top(art["front"])
 	_art_cache[key] = art
 	return art
+
+## Every art folder of a chapter, as walk_art() and the mini-boss use them.
+const ART_FOLDERS: Array[String] = ["chaser", "fast", "tank", "shooter", "charger", "elite"]
+
+## Files a run in `chapter` will draw its enemies with, for the loading screen.
+static func chapter_art_paths(chapter: int) -> Array[String]:
+	var bases: Array[String] = [MINIBOSS_WALKS[clampi(chapter, 1, MINIBOSS_WALKS.size()) - 1]]
+	for folder in ART_FOLDERS:
+		var roster := ChapterCatalog.roster_folder(chapter, folder)
+		if roster != "" and ResourceLoader.exists(roster + "side_right/walk_00.png"):
+			bases.append(roster + "side_right/")
+			bases.append(roster + "front/")
+			continue
+		for cap in [chapter, 1, 2, 3]:
+			var base := "%s%s/cap%d/" % [ENEMY_ART_DIR, folder, cap]
+			if ResourceLoader.exists(base + "walk_00.png"):
+				bases.append(base)
+				break
+	var paths: Array[String] = []
+	for base in bases:
+		for i in 3:
+			var path := base + "walk_%02d.png" % i
+			if path not in paths and ResourceLoader.exists(path):
+				paths.append(path)
+	return paths
+
+static func has_walk_art(folder: String, chapter: int) -> bool:
+	return _art_cache.has("%s/%d" % [folder, chapter])
 
 static func _biggest_side(frames: Array) -> float:
 	var biggest := 1.0
 	for f: Texture2D in frames:
 		biggest = maxf(biggest, maxf(f.get_width(), f.get_height()))
 	return biggest
+
+## Empty rows above the tallest of `frames`, so the health bar sits on the head.
+static func _empty_top(frames: Array) -> float:
+	var top := INF
+	for f: Texture2D in frames:
+		var image := f.get_image()
+		top = minf(top, float(image.get_used_rect().position.y) if image else 0.0)
+	return top if top < INF else 0.0
 
 static func _load_walk(base: String) -> Array:
 	if _walk_cache.has(base):
@@ -533,7 +583,9 @@ func uses_own_art() -> bool:
 	return not _current_frames().is_empty()
 
 func faces_left() -> bool:
-	var facing := _current_facing()
+	return _needs_flip(_current_facing())
+
+func _needs_flip(facing: int) -> bool:
 	return facing != 0 and ((_face_left and facing > 0) or (not _face_left and facing < 0))
 
 func _art_folder() -> String:
@@ -597,26 +649,34 @@ func _draw_overlay(canvas: CanvasItem) -> void:
 func _wears_boss_pose() -> bool:
 	return elite_tier >= 2 and (ChapterCatalog.roster_folder(_chapter(), "elite") == "" or _current_frames().is_empty())
 
-const BOSS_POSE_SCALE := 0.62
+## Of visual_size(): bigger than any élite, a bit smaller than a boss.
+const BOSS_POSE_SCALE := 1.05
 
 ## Top edge of the sprite on screen; the health bar sits right above it.
 func _sprite_top() -> float:
 	var size := visual_size()
 	if _wears_boss_pose():
-		return -size * BOSS_POSE_SCALE * 0.6
+		return _miniboss_top(size)
 	var frames := _current_frames()
 	if frames.is_empty():
 		return -size / 2.0
-	return size * 0.45 - _tallest(frames) * _walk_scale(frames, size)
+	var art := _own_art()
+	var empty: float = art["front_top"] if is_same(frames, art["front"]) else art["side_top"]
+	return size * 0.45 - (_tallest(frames) - empty) * _walk_scale(frames, size)
+
+func _miniboss_top(size: float) -> float:
+	return size * (0.45 - BOSS_POSE_SCALE * MINIBOSS_FEET[clampi(_chapter(), 1, MINIBOSS_FEET.size()) - 1])
 
 func _draw() -> void:
 	var size := visual_size()
 	_update_view()
 	var frames := _current_frames()
 	if _wears_boss_pose():
-		var chapter := clampi(_chapter(), 1, MINIBOSS_IDLE_TEXTURES.size())
+		var walk := _load_walk(MINIBOSS_WALKS[clampi(_chapter(), 1, MINIBOSS_WALKS.size()) - 1])
 		var boss_size := size * BOSS_POSE_SCALE
-		draw_texture_rect(MINIBOSS_IDLE_TEXTURES[chapter - 1], Rect2(-boss_size / 2.0, -boss_size * 0.6, boss_size, boss_size), false)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0 if _needs_flip(1) else 1.0, 1.0))
+		draw_texture_rect(walk[_walk_index(WALK_FPS)], Rect2(-boss_size / 2.0, _miniboss_top(size), boss_size, boss_size), false)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
 	if not frames.is_empty():
 		_draw_walk(frames, size)
@@ -633,22 +693,38 @@ func _draw() -> void:
 	tint = Color(tint.r + flash, tint.g + flash, tint.b + flash, tint.a)
 	draw_texture_rect(_shared_texture, Rect2(-size / 2, -size / 2, size, size), false, tint)
 
-## Side view while walking clearly sideways, front view while walking clearly
-## up or down; in between it keeps the last one so it doesn't flicker.
+## Which view and side the enemy shows, from the way it walks.
 func _update_view() -> void:
-	var ax := absf(velocity.x)
-	var ay := absf(velocity.y)
+	var view := _moving_view()
+	if view != "":
+		_view = view
+	if absf(velocity.x) > 5.0:
+		_face_left = velocity.x < 0.0
+
+## Side view while walking up or clearly sideways, front view while walking
+## clearly down; "" (keep the last one) in between, so it doesn't flicker.
+func _moving_view() -> String:
+	return _view_towards(velocity)
+
+static func _view_towards(way: Vector2) -> String:
+	var ax := absf(way.x)
+	var ay := absf(way.y)
 	if ax < 5.0 and ay < 5.0:
-		return
-	if ax > ay * 1.2:
-		_view = "side"
-	elif ay > ax * 1.2:
-		_view = "front"
+		return ""
+	if way.y < 0.0 or ax > ay * 1.2:
+		return "side"
+	return "front" if ay > ax * 1.2 else ""
 
 ## Longest side among `frames` (one of this enemy's own two sets).
 func _tallest(frames: Array) -> float:
 	var art := _own_art()
 	return art["front_size"] if is_same(frames, art["front"]) else art["side_size"]
+
+## Which of the three walk frames goes now; the first one when standing.
+func _walk_index(fps: float) -> int:
+	if velocity.length() <= 5.0:
+		return 0
+	return WALK_CYCLE[int((Time.get_ticks_msec() / 1000.0 + _walk_phase) * fps) % WALK_CYCLE.size()]
 
 func _walk_scale(frames: Array, size: float) -> float:
 	return size * 1.15 / _tallest(frames)
@@ -662,12 +738,7 @@ func _draw_walk(frames: Array, size: float) -> void:
 	var wanted_filter := CanvasItem.TEXTURE_FILTER_NEAREST if art["pixel"] else CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	if texture_filter != wanted_filter:
 		texture_filter = wanted_filter
-	var t := Time.get_ticks_msec() / 1000.0 + _walk_phase
-	var moving := velocity.length() > 5.0
-	var index: int = WALK_CYCLE[int(t * WALK_FPS) % WALK_CYCLE.size()] if moving else 0
-	var tex: Texture2D = frames[mini(index, frames.size() - 1)]
-	if absf(velocity.x) > 5.0:
-		_face_left = velocity.x < 0.0
+	var tex: Texture2D = frames[mini(_walk_index(WALK_FPS), frames.size() - 1)]
 	var flip := faces_left()
 	var drawn := tex.get_size() * k
 	var tint := Color.WHITE
