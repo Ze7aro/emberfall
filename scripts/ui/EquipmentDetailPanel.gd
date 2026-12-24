@@ -127,7 +127,6 @@ func _rebuild() -> void:
 		_body.add_child(_set_box(set_id))
 
 	_body.add_child(_buttons(item, equipped, cost))
-	_body.add_child(_label("Tienes %d de oro y %d de Esencia" % [GameState.gold, GameState.essence], 12, UiTheme.TEXT_MUTED))
 
 ## Set name, pieces equipped and its 2- and 4-piece bonuses (lit when active).
 func _set_box(set_id: String) -> Control:

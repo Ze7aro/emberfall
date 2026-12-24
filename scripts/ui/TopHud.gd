@@ -69,10 +69,10 @@ func set_energy(current: int, maximum: int) -> void:
 	_energy_bar.set_amount(current, maximum)
 
 func set_gold(value: int) -> void:
-	_gold_label.text = _compact_number(value)
+	_gold_label.text = UiTheme.amount_text(value)
 
 func set_gems(value: int) -> void:
-	_gems_label.text = _compact_number(value)
+	_gems_label.text = UiTheme.amount_text(value)
 
 func set_energy_countdown(_seconds_left: int) -> void:
 	pass
@@ -264,9 +264,3 @@ func _label(font_size: int) -> Label:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
-func _compact_number(value: int) -> String:
-	for unit in [[1_000_000_000, "B"], [1_000_000, "M"], [1_000, "K"]]:
-		if value >= unit[0]:
-			var scaled := float(value) / float(unit[0])
-			return ("%d%s" % [int(scaled), unit[1]]) if scaled >= 100.0 else ("%.1f%s" % [scaled, unit[1]])
-	return str(value)

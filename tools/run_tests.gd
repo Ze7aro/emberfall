@@ -20,7 +20,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_state = root.get_node("GameState")
 	_state.persistence_enabled = false
-	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
+	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "ofertas_gratis_diarias", "toque_en_casillero", "cantidad_visible", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
 			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "guardado_fallido", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras"]
 	var part := _part()
@@ -925,11 +925,86 @@ func _test_ad_offers() -> void:
 	_expect(_state.is_ad_offer_pending(id), "la oferta con anuncio empieza pendiente")
 	_expect(_state.grant_ad_offer(id), "ver el anuncio la entrega")
 	_expect(_state.gold == before + int(_state.COIN_OFFERS[1].amount), "entrega la cantidad del catálogo")
-	_expect(not _state.grant_ad_offer(id), "el anuncio solo sirve una vez")
+	_expect(not _state.grant_ad_offer(id), "el anuncio solo sirve una vez por día")
 	_expect(_state.gold == before + int(_state.COIN_OFFERS[1].amount), "y no vuelve a entregar")
 	_state.gold = before
 	if not had:
 		_state.claimed_free_offers.erase(key)
+
+## Las ofertas gratis y las de anuncio vuelven al cambiar el día local.
+func _test_ofertas_gratis_diarias() -> void:
+	var claimed: Array = _state.claimed_free_offers
+	var before := {"gold": _state.gold, "energy": _state.energy, "day": _state.free_offers_day}
+	var ads := [str(_state.COIN_OFFERS[1].id), str(_state.ENERGY_OFFERS[1].id)]
+	_state.claimed_free_offers = []
+	_state._check_period_resets()
+	var today: int = _state._local_day()
+	_expect(_state.free_offers_day == today, "las ofertas quedan anotadas en el día de hoy")
+	for day in 2:
+		_state.energy = 0
+		_expect(_state.buy_coin_offer(0) and _state.buy_energy_offer(0), "día %d: monedas y energía gratis" % day)
+		_expect(not _state.buy_coin_offer(0) and not _state.buy_energy_offer(0), "día %d: una sola vez" % day)
+		for id in ads:
+			_expect(_state.is_ad_offer_pending(id) and _state.grant_ad_offer(id) and not _state.is_ad_offer_pending(id), "día %d: %s con anuncio, una vez" % [day, id])
+		_state._check_period_resets()
+		_expect(_state.claimed_free_offers.size() == 4, "el mismo día no se reinician")
+		_state.load_data(_through_json(_state.save_payload()))
+		_state._check_period_resets()
+		_expect(_state.claimed_free_offers.size() == 4 and _state.free_offers_day == today, "ni al cerrar y abrir el juego")
+		_state.free_offers_day = today - 1
+		_state._check_period_resets()
+		_expect(_state.claimed_free_offers.is_empty() and _state.free_offers_day == today, "al día siguiente vuelven las cuatro")
+	# El reloj del teléfono atrasado no las regala ni las traba.
+	_state.claimed_free_offers = ["coin_0"]
+	_state.free_offers_day = today + 5
+	_state._check_period_resets()
+	_expect(_state.claimed_free_offers == ["coin_0"] and _state.free_offers_day == today, "atrasar el reloj no las reinicia ni las deja trabadas")
+	# Un guardado de antes, sin el día anotado, las recupera al abrir.
+	var old: Dictionary = _through_json(_state.save_payload())
+	old.erase("free_offers_day")
+	_state.load_data(old)
+	_state._check_period_resets()
+	_expect(_state.claimed_free_offers.is_empty(), "un guardado anterior recupera las ofertas")
+	_state.claimed_free_offers = claimed
+	_state.free_offers_day = before.day
+	_state.gold = before.gold
+	_state.energy = before.energy
+
+func _slot_event(slot: EquipmentSlot, at: Vector2, down: Variant = null) -> void:
+	var event: InputEventMouse = InputEventMouseMotion.new() if down == null else InputEventMouseButton.new()
+	if down != null:
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+	event.global_position = at
+	slot.gui_input.emit(event)
+
+## El detalle se abre al soltar el dedo, y arrastrar no cuenta como toque.
+func _test_toque_en_casillero() -> void:
+	var slot := EquipmentSlot.new()
+	var taps := [0]
+	slot.pressed.connect(func(): taps[0] += 1)
+	_slot_event(slot, Vector2(100, 100), true)
+	_expect(taps[0] == 0, "apoyar el dedo no abre nada")
+	_slot_event(slot, Vector2(103, 104))
+	_slot_event(slot, Vector2(103, 104), false)
+	_expect(taps[0] == 1, "soltarlo en el lugar abre el detalle")
+	_slot_event(slot, Vector2(100, 100), true)
+	_slot_event(slot, Vector2(100, 160))
+	_slot_event(slot, Vector2(100, 160), false)
+	_expect(taps[0] == 1, "arrastrar no abre el detalle")
+	_slot_event(slot, Vector2(100, 100), true)
+	_slot_event(slot, Vector2(100, 160))
+	_slot_event(slot, Vector2(100, 100))
+	_slot_event(slot, Vector2(100, 100), false)
+	_expect(taps[0] == 1, "tampoco si vuelve al punto de partida")
+	_slot_event(slot, Vector2(100, 100), false)
+	_expect(taps[0] == 1, "ni soltar sin haber apoyado")
+	slot.free()
+
+func _test_cantidad_visible() -> void:
+	var theme: GDScript = load("res://scripts/ui/UiTheme.gd")
+	for pair in [[0, "0"], [1085, "1085"], [99999, "99999"], [100000, "100K"], [199999, "199K"], [999999, "999K"], [1190000, "1.1M"], [250000000, "250M"]]:
+		_expect(theme.amount_text(pair[0]) == pair[1], "%d se muestra como %s" % pair)
 
 # --- Misiones ------------------------------------------------------------------
 

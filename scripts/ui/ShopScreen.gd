@@ -17,6 +17,7 @@ func _ready() -> void:
 	Monetization.purchase_finished.connect(_on_store_finished)
 	Monetization.rewarded_finished.connect(_on_store_finished)
 	Monetization.prices_updated.connect(_rebuild)
+	GameState.free_offers_changed.connect(_rebuild)
 	GameState.energy_countdown_changed.connect(_refresh_ad_button.unbind(1)) # Every second.
 	_rebuild()
 
@@ -128,7 +129,10 @@ func _product_card(offer: Dictionary, kind: String, index: int) -> Control:
 		var tag := Label.new(); tag.text = "GRATIS"; tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; tag.add_theme_font_size_override("font_size", 13); tag.add_theme_font_override("font", UiTheme.bold_font()); tag.add_theme_color_override("font_color", UiTheme.ACCENT); box.add_child(tag)
 	var art := Label.new(); art.text = str(offer.art); art.custom_minimum_size = Vector2(0, 62); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_font_size_override("font_size", 14); art.add_theme_color_override("font_color", KIND_COLORS[kind]); box.add_child(_art_node(str(offer.get("id", "")), art, 62))
 	var amount := Label.new(); amount.text = str(offer.amount); amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.clip_text = true; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", KIND_COLORS[kind]); box.add_child(amount)
-	var unit := Label.new(); unit.text = kind.to_lower() if kind != "RUNA DE ACELERACIÓN" else ("runa" if int(offer.amount) == 1 else "runas"); unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
+	if kind == "RUNA DE ACELERACIÓN":
+		amount.text = "%d runas" % int(offer.amount) # One line; the other kinds name the unit below.
+	else:
+		var unit := Label.new(); unit.text = kind.to_lower(); unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
 	box.add_theme_constant_override("separation", 2)
 	var is_usd := offer.has("usd")
 	var is_free := not is_usd and int(offer.cost) == 0
@@ -138,7 +142,7 @@ func _product_card(offer: Dictionary, kind: String, index: int) -> Control:
 	if not already_claimed and not is_free and not is_usd:
 		_gem_icon(buy)
 	if is_usd:
-		# First purchase through a rewarded ad (when the offer has one), then USD.
+		# Once a day through a rewarded ad (when the offer has one), then USD.
 		buy.text = "VER ANUNCIO" if GameState.is_ad_offer_pending(str(offer.id)) else Monetization.price_text(str(offer.id))
 	buy.disabled = already_claimed
 	buy.custom_minimum_size = Vector2(0, 36)
@@ -169,8 +173,7 @@ func _hourglass_single_card() -> Control:
 	var box := VBoxContainer.new(); box.add_theme_constant_override("separation", 2); card.add_child(box)
 	_ad_note = Label.new(); _ad_note.name = "FreeNote"; _ad_note.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED; _ad_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _ad_note.clip_text = true; box.add_child(_ad_note)
 	var art := Label.new(); art.text = "x1"; art.custom_minimum_size = Vector2(0, 62); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_color_override("font_color", GOLD); box.add_child(_art_node("reloj_arena_1", art, 62))
-	var amount := Label.new(); amount.text = "1"; amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", GOLD); box.add_child(amount)
-	var unit := Label.new(); unit.text = "runa"; unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; unit.add_theme_font_size_override("font_size", 12); unit.add_theme_color_override("font_color", UiTheme.TEXT_MUTED); box.add_child(unit)
+	var amount := Label.new(); amount.text = "1 runa"; amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", GOLD); box.add_child(amount)
 	_ad_button = Button.new(); _ad_button.name = "Buy"; _ad_button.custom_minimum_size = Vector2(0, 36); _ad_button.clip_text = true
 	UiTheme.apply_primary(_ad_button, 6.0)
 	if _ad_card_free:
@@ -239,7 +242,7 @@ func _gem_icon(button: Button) -> void:
 	button.add_theme_constant_override("icon_max_width", 20)
 	button.add_theme_constant_override("h_separation", 4)
 
-## Real-money offer: its first claim may be a rewarded ad, after that it is a
+## Real-money offer: some are claimed once a day for a rewarded ad, then it is a
 ## store purchase. The result arrives in _on_store_finished.
 func _buy_store_offer(offer_id: String, button: Button) -> void:
 	if Monetization.is_busy():

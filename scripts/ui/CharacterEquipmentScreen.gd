@@ -1,6 +1,7 @@
 extends Control
 
 const UiTheme := preload("res://scripts/ui/UiTheme.gd")
+const DragScroll := preload("res://scripts/ui/DragScroll.gd")
 
 ## Unified hero + equipment screen. Two states live in the same scene
 ## (EQUIPMENT / HERO_SELECTION); switching between them is a Tween, never a
@@ -51,6 +52,9 @@ var _inventory_grid: GridContainer
 var _essence_label: Label
 var _sort_button: Button
 var _detail: EquipmentDetailPanel
+## Dragging over the slots scrolls the page and the backpack.
+var _page_drag: DragScroll
+var _backpack_drag: DragScroll
 ## Backpack order; kept while the game is open.
 const SORT_MODES := ["rarity", "type", "level"]
 const SORT_LABELS := {"rarity": "RAREZA", "type": "CASILLERO", "level": "NIVEL"}
@@ -154,6 +158,8 @@ func _build_equipment_state() -> Control:
 	scroll.offset_top = UiTheme.CONTENT_TOP
 	scroll.offset_bottom = -124
 	state.add_child(scroll)
+	_page_drag = DragScroll.new(scroll)
+	state.add_child(_page_drag)
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 12)
@@ -378,6 +384,8 @@ func _build_inventory_panel() -> Control:
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 214)
 	panel.add_child(scroll)
+	_backpack_drag = DragScroll.new(scroll)
+	panel.add_child(_backpack_drag)
 	_inventory_grid = GridContainer.new()
 	_inventory_grid.columns = 4
 	_inventory_grid.add_theme_constant_override("h_separation", 8)
@@ -391,12 +399,17 @@ func _build_inventory_panel() -> Control:
 	return panel
 
 func _on_equipment_slot_pressed(equipment_type: String) -> void:
+	if _page_drag.blocks_tap():
+		return
 	equipment_slot_pressed.emit(equipment_type)
 	var item := GameState.get_equipped_item_for_type(equipment_type)
 	if not item.is_empty():
 		open_item_detail(str(item.get("uid", "")))
 
 func _on_inventory_item_pressed(uid: String) -> void:
+	# A tap that only stops the moving list opens nothing.
+	if _backpack_drag.blocks_tap():
+		return
 	inventory_item_pressed.emit(uid)
 	open_item_detail(uid)
 

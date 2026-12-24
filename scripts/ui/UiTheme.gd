@@ -651,3 +651,14 @@ static func smooth(node: Node) -> void:
 		node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	elif node is AnimatedSprite2D or node is Sprite2D:
 		node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+## How an amount of gold or gems reads everywhere: exact up to 99999, then short
+## and always rounded down, so it never shows more than there is.
+static func amount_text(value: int) -> String:
+	if value < 100_000:
+		return str(value)
+	for unit in [[1_000_000_000, "B"], [1_000_000, "M"], [1_000, "K"]]:
+		if value >= unit[0]:
+			var tenths: int = value * 10 / int(unit[0])
+			return "%d%s" % [tenths / 10, unit[1]] if tenths >= 1000 else "%d.%d%s" % [tenths / 10, tenths % 10, unit[1]]
+	return str(value)

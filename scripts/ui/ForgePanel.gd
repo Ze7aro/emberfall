@@ -2,6 +2,7 @@ class_name ForgePanel
 extends Control
 
 const UiTheme := preload("res://scripts/ui/UiTheme.gd")
+const DragScroll := preload("res://scripts/ui/DragScroll.gd")
 
 ## The Forge: 3 identical items (same item and rarity) fuse into one of the
 ## next rarity; Épico+ needs 2 to become Legendario. The copy with the
@@ -15,6 +16,7 @@ var _icon_for_item: Callable
 var _selected_uid := ""
 var _input_row: HBoxContainer
 var _result_slot: EquipmentSlot
+var _drag: DragScroll
 var _result_text: Label
 var _status: Label
 var _merge_button: Button
@@ -106,6 +108,8 @@ func _init(icon_for_item: Callable) -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	body.add_child(scroll)
+	_drag = DragScroll.new(scroll)
+	add_child(_drag)
 	var center := CenterContainer.new()
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(center)
@@ -233,7 +237,9 @@ func _refresh_groups() -> void:
 		slot.set_item(_icon(first), rarity, count_text, str(first.get("uid", "")) == _selected_uid or _group_has(copies, _selected_uid), ready, best)
 		if not ready:
 			slot.modulate = Color(1, 1, 1, 0.7)
-		slot.pressed.connect(select.bind(str(first.get("uid", ""))))
+		slot.pressed.connect(func():
+			if not _drag.blocks_tap():
+				select(str(first.get("uid", ""))))
 		_grid.add_child(slot)
 	if keys.is_empty():
 		var empty := Label.new()

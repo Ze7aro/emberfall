@@ -133,7 +133,7 @@ func _build_detail_panel() -> Control:
 	return panel
 
 func _refresh() -> void:
-	_gold_label.text = "ORO DISPONIBLE: %d" % GameState.gold
+	_gold_label.text = "ORO DISPONIBLE: %s" % UiTheme.amount_text(GameState.gold)
 	_tiles.clear()
 	for child in _upgrade_tree.get_children():
 		child.queue_free()

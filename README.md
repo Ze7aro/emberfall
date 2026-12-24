@@ -82,12 +82,12 @@ Los paquetes están en `COIN_OFFERS`, `ENERGY_OFFERS` y `ESSENCE_OFFERS` de `Gam
 
 | Producto | Contenido | Precio de referencia |
 |---|---|---|
-| `recarga_oro_baja` | 500 monedas (la primera vez, con anuncio) | USD 0,99 |
+| `recarga_oro_baja` | 500 monedas (una vez por día, con anuncio) | USD 0,99 |
 | `recarga_oro_media` | 1.200 monedas | USD 1,99 |
 | `bolsa_oro_media` | 3.200 monedas | USD 4,99 |
 | `cofre_oro_medio` | 7.000 monedas | USD 9,99 |
 | `cofre_oro_grande` | 15.000 monedas | USD 19,99 |
-| `recarga_energia_media` | 60 de energía (la primera vez, con anuncio) | USD 0,99 |
+| `recarga_energia_media` | 60 de energía (una vez por día, con anuncio) | USD 0,99 |
 | `recarga_energia_grande` | 150 de energía | USD 1,99 |
 | `recarga_esencia_baja` | 200 de Esencia | USD 0,99 |
 | `recarga_esencia_media` | 500 de Esencia | USD 1,99 |
@@ -97,6 +97,8 @@ Los paquetes están en `COIN_OFFERS`, `ENERGY_OFFERS` y `ESSENCE_OFFERS` de `Gam
 | `bolsa_gemas_media` | 450 gemas | USD 4,99 |
 | `cofre_gemas_medio` | 950 gemas | USD 9,99 |
 | `cofre_gemas_grande` | 2.000 gemas | USD 19,99 |
+
+Las ofertas gratis (100 monedas y 20 de energía) y las que se piden con un anuncio vuelven a estar disponibles al cambiar el día local del teléfono (`free_offers_day`).
 
 Las gemas (`GEM_OFFERS`) son la primera sección de la tienda. Con ellas se compran los baúles y las runas de aceleración:
 

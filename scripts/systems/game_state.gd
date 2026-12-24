@@ -9,6 +9,8 @@ signal essence_changed(value: int)
 signal hourglass_changed
 ## The daily gift was claimed, or a new day made the next one available.
 signal login_changed
+## A new day: the free and ad offers can be claimed again.
+signal free_offers_changed
 signal run_finished(victory: bool)
 signal level_changed(value: int)
 signal experience_changed(current: int, needed: int)
@@ -231,6 +233,13 @@ func _check_period_resets() -> void:
 	var now := Time.get_unix_time_from_system()
 	hourglass_ad_at = minf(hourglass_ad_at, now)
 	login_last_day = mini(login_last_day, _local_day())
+	free_offers_day = mini(free_offers_day, _local_day())
+	if free_offers_day < _local_day():
+		free_offers_day = _local_day()
+		if not claimed_free_offers.is_empty():
+			claimed_free_offers = []
+			free_offers_changed.emit()
+			_autosave()
 	if can_claim_login() != _login_was_claimable:
 		_login_was_claimable = not _login_was_claimable
 		login_changed.emit()
@@ -758,7 +767,7 @@ func mark_tutorial_completed() -> void:
 ## them for display and buys by index, never by raw amount/cost.
 ## "usd" marks a real-money offer, sold by the Monetization autoload: it
 ## cannot be bought with gems (cost -1) and buy_*_offer() refuses it.
-## "ad_first" additionally offers the first purchase through a rewarded ad.
+## "ad_first" additionally gives it once a day for a rewarded ad.
 const COIN_OFFERS := [
 	{"id": "recarga_oro_gratis", "amount": 100, "cost": 0, "art": "COINS"},
 	{"id": "recarga_oro_baja", "amount": 500, "cost": -1, "usd": "0,99", "ad_first": true, "art": "STACK"},
@@ -802,10 +811,12 @@ const CHEST_TIERS := [
 	{"id": "baul_epico", "title": "BAÚL ÉPICO", "cost": 400, "rarities": ["RARO", "ÉPICO"], "art": "EPIC",
 		"weights": {"rare": 72, "epic": 28}},
 ]
-## One-time "GRATIS" (cost 0) offers — without this they had no claimed-once
-## guard, so the free-coins/free-energy buttons could be tapped indefinitely
-## for unlimited currency. Keys are "coin_<index>"/"energy_<index>".
+## Offers already claimed today: the "GRATIS" ones ("coin_<index>",
+## "energy_<index>") and those paid with an ad (ad_offer_key()). Emptied when
+## the local day changes, see _check_period_resets().
 var claimed_free_offers: Array = []
+## Local day (_local_day()) those claims belong to.
+var free_offers_day := -1
 
 func _is_free_offer_available(key: String) -> bool:
 	return not claimed_free_offers.has(key)
@@ -902,11 +913,11 @@ func store_offer_ids() -> Array[String]:
 				ids.append(str(offer.id))
 	return ids
 
-## Key in claimed_free_offers marking an offer's one-time "watch an ad" claim.
+## Key in claimed_free_offers marking an offer's "watch an ad" claim of the day.
 func ad_offer_key(kind: String, index: int) -> String:
 	return "ad_%s_%d" % [kind, index]
 
-## Whether this offer's first claim is still through a rewarded ad.
+## Whether today's claim of this offer through a rewarded ad is still there.
 func is_ad_offer_pending(offer_id: String) -> bool:
 	var found := find_store_offer(offer_id)
 	if found.is_empty() or not bool(found.offer.get("ad_first", false)):
@@ -2033,7 +2044,7 @@ func save_payload() -> Dictionary:
 		"selected_map_id": str(selected_map_id), "notifications": notifications,
 		"highest_stage_cleared": highest_stage_cleared, "dungeons_cleared": dungeons_cleared, "first_clears": first_clears,
 		"dungeon_levels": dungeon_levels, "dungeon_entry_day": dungeon_entry_day,
-		"claimed_free_offers": claimed_free_offers,
+		"claimed_free_offers": claimed_free_offers, "free_offers_day": free_offers_day,
 		"processed_purchases": processed_purchases, "purchase_log": purchase_log, "cloud": cloud_state,
 		"owned_characters": owned_characters.map(func(id): return str(id)),
 		"equipment_inventory": equipment_inventory, "equipped_by_type": equipped_by_type,
@@ -2253,6 +2264,7 @@ func load_data(data: Dictionary) -> void:
 	cloud_state = stored_cloud if stored_cloud is Dictionary and stored_cloud.get("ids", []) is Array else {}
 	var stored_claimed_free_offers = data.get("claimed_free_offers", [])
 	claimed_free_offers = (stored_claimed_free_offers as Array).filter(func(v): return v is String) if stored_claimed_free_offers is Array else []
+	free_offers_day = _safe_int(data.get("free_offers_day", -1), -1)
 	var stored_owned = data.get("owned_characters", [])
 	owned_characters = (stored_owned as Array).filter(func(id): return id is String or id is StringName).map(func(id): return StringName(str(id))) if stored_owned is Array else []
 	if owned_characters.is_empty():
