@@ -3,8 +3,8 @@ extends Control
 const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 const DragScroll := preload("res://scripts/ui/DragScroll.gd")
 
-## Progreso: the tree of permanent upgrades bought with gold (UpgradeCatalog)
-## and the list of abilities with their unlock goals (AbilityCatalog.UNLOCKS).
+## Progreso: the tree of permanent upgrades bought with gold (UpgradeCatalog),
+## three branches side by side (damage, defense, life), and the list of abilities with their unlock goals (AbilityCatalog.UNLOCKS).
 ## Tapping any tile shows it in the detail panel at the bottom, where the
 ## purchase happens, so a stray tap while scrolling never spends gold. The
 ## list scrolls by dragging anywhere, tiles included (DragScroll).
@@ -12,13 +12,17 @@ const DragScroll := preload("res://scripts/ui/DragScroll.gd")
 const GOLD := Color("e8b84a")
 const COLUMNS := 4
 const TILE_SIZE := Vector2(82, 114)
-const TILE_GAP := 6
-## Room between tree rows for the branches.
-const BRANCH_HEIGHT := 26
+## Tree: gap between branches, their header, and the height of a row (tile,
+## level text and room for the lines).
+const BRANCH_GAP := 8.0
+const BRANCH_HEADER := 24.0
+const ROW_HEIGHT := 78.0
+const NODE_MAX := 50.0
+const LEVEL_HEIGHT := 15.0
 const LOCKED := Color("4a3f5c")
 
 var _gold_label: Label
-var _upgrade_tree: VBoxContainer
+var _upgrade_tree: Control
 var _ability_grid: GridContainer
 var _ability_note: Label
 var _detail_icon: Control
@@ -74,10 +78,10 @@ func _ready() -> void:
 	scroll.add_child(column)
 
 	column.add_child(UiTheme.section_title("MEJORAS"))
-	_upgrade_tree = VBoxContainer.new()
-	_upgrade_tree.add_theme_constant_override("separation", BRANCH_HEIGHT)
+	_upgrade_tree = Control.new()
+	_upgrade_tree.mouse_filter = Control.MOUSE_FILTER_PASS
 	_upgrade_tree.draw.connect(_draw_branches)
-	_upgrade_tree.sort_children.connect(_upgrade_tree.queue_redraw)
+	_upgrade_tree.resized.connect(_layout_tree)
 	column.add_child(_upgrade_tree)
 	var ability_header := UiTheme.section_title("HABILIDADES")
 	_ability_note = Label.new()
@@ -137,14 +141,13 @@ func _refresh() -> void:
 	_tiles.clear()
 	for child in _upgrade_tree.get_children():
 		child.queue_free()
-	for ids: Array in UpgradeCatalog.TREE:
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", TILE_GAP)
-		row.sort_children.connect(_upgrade_tree.queue_redraw)
-		for id: String in ids:
-			row.add_child(_upgrade_tile(id))
-		_upgrade_tree.add_child(row)
+	var rows := 0
+	for branch: Dictionary in UpgradeCatalog.BRANCHES:
+		for id: String in branch["nodes"]:
+			rows = maxi(rows, int(branch["nodes"][id][1]) + 1)
+			_upgrade_tree.add_child(_upgrade_node(id, branch))
+	_upgrade_tree.custom_minimum_size.y = BRANCH_HEADER + rows * ROW_HEIGHT
+	_layout_tree()
 	for child in _ability_grid.get_children():
 		child.queue_free()
 	var unlocked := 0
@@ -155,44 +158,109 @@ func _refresh() -> void:
 	_ability_note.text = "%d/%d" % [unlocked, AbilityCatalog.ACTIVES.size()]
 	_refresh_detail()
 
-func _upgrade_tile(id: String) -> Control:
-	var entry := UpgradeCatalog.entry(id)
+## A tile of the tree: icon inside the shape of its branch and the level
+## below. The name and the price are in the detail panel.
+func _upgrade_node(id: String, branch: Dictionary) -> Control:
+	var button := Button.new()
+	button.flat = true
+	button.focus_mode = Control.FOCUS_NONE
+	# PASS: presses that turn into drags must reach the ScrollContainer.
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
+	for state in ["normal", "hover", "pressed"]:
+		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	var key := "up:" + id
+	button.pressed.connect(_select.bind(key))
+	button.draw.connect(_draw_node.bind(button, id, branch))
+	var locked := not GameState.is_upgrade_unlocked(id)
+	var icon := _icon_node(UpgradeCatalog.icon(id), str(UpgradeCatalog.entry(id)["name"]), 30.0, locked)
+	button.add_child(icon)
+	_tiles[key] = {"button": button, "icon": icon}
+	return button
+
+## Places the tiles for the current width: every branch gets its columns, all
+## of the same size.
+func _layout_tree() -> void:
+	var columns := 0
+	for branch: Dictionary in UpgradeCatalog.BRANCHES:
+		columns += int(branch["columns"])
+	var gaps := BRANCH_GAP * (UpgradeCatalog.BRANCHES.size() - 1)
+	var cell := (_upgrade_tree.size.x - gaps) / columns
+	var side := minf(cell - 2.0, NODE_MAX)
+	var left := 0.0
+	for branch: Dictionary in UpgradeCatalog.BRANCHES:
+		for id: String in branch["nodes"]:
+			if not _tiles.has("up:" + id):
+				continue
+			var node: Array = branch["nodes"][id]
+			var button: Button = _tiles["up:" + id]["button"]
+			button.position = Vector2(left + (float(node[0]) + 0.5) * cell - side / 2.0, BRANCH_HEADER + int(node[1]) * ROW_HEIGHT)
+			button.size = Vector2(side, side + LEVEL_HEIGHT)
+			var icon: Control = _tiles["up:" + id]["icon"]
+			icon.position = Vector2.ONE * (side - icon.custom_minimum_size.x) / 2.0
+		left += int(branch["columns"]) * cell + BRANCH_GAP
+	_upgrade_tree.queue_redraw()
+
+## Square, hexagon or pentagon, filled more the closer it is to done.
+func _draw_node(button: Button, id: String, branch: Dictionary) -> void:
 	var level := GameState.get_upgrade_level(id)
 	var max_level := UpgradeCatalog.max_level(id)
-	var maxed := level >= max_level
 	var locked := not GameState.is_upgrade_unlocked(id)
-	var affordable := not maxed and not locked and GameState.gold >= UpgradeCatalog.cost(id, level)
-	var border := GOLD if maxed else (UiTheme.ACCENT_DIM if affordable else LOCKED)
-	var footer := "MÁX" if maxed else "%d/%d" % [level, max_level]
-	return _tile("up:" + id, UpgradeCatalog.icon(id), str(entry["name"]), footer, border, locked)
+	var affordable := not locked and level < max_level and GameState.gold >= UpgradeCatalog.cost(id, level)
+	var color: Color = branch["color"]
+	var side := button.size.x
+	var shape := _shape(int(branch["sides"]), side)
+	var strength := 0.62 if level >= max_level else (0.38 if level > 0 else 0.12)
+	button.draw_colored_polygon(shape, UiTheme.BG_DEEP.lerp(color, 0.05 if locked else strength))
+	shape.append(shape[0])
+	var border := color.darkened(0.6) if locked else (color if level > 0 or affordable else color.darkened(0.35))
+	var width := 2.0
+	if level >= max_level:
+		border = GOLD
+	if "up:" + id == _selected:
+		border = Color.WHITE
+		width = 3.0
+	button.draw_polyline(shape, border, width, true)
+	var text := "MÁX" if level >= max_level else "%d/%d" % [level, max_level]
+	var text_color := GOLD if level >= max_level else (UiTheme.TEXT_MUTED if locked else UiTheme.TEXT)
+	button.draw_string(UiTheme.bold_font(), Vector2(0, side + LEVEL_HEIGHT - 3.0), tr(text), HORIZONTAL_ALIGNMENT_CENTER, side, 12, text_color)
 
-## Branches from each tile to its neighbours in the row above: gold between
-## two owned upgrades, cyan into one that can be bought, dim while locked.
+static func _shape(sides: int, side: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	if sides == 4:
+		return PackedVector2Array([Vector2(2, 2), Vector2(side - 2, 2), Vector2(side - 2, side - 2), Vector2(2, side - 2)])
+	for i in sides:
+		points.append(Vector2.ONE * side / 2.0 + Vector2.UP.rotated(TAU * i / sides) * side / 2.0)
+	return points
+
+## Branch names and the lines from each tile to the ones it hangs from, in
+## the colour of the branch once they lead somewhere open.
 func _draw_branches() -> void:
-	var to_tree := _upgrade_tree.get_global_transform().affine_inverse()
-	# Lit branches last, so they cover the dim ones where they meet.
-	for pass_lit: bool in [false, true]:
-		for r in range(1, UpgradeCatalog.TREE.size()):
-			for id: String in UpgradeCatalog.TREE[r]:
-				var open := GameState.is_upgrade_unlocked(id)
-				var child := to_tree * (_tiles["up:" + id]["button"] as Control).get_global_rect()
-				var to := Vector2(child.get_center().x, child.position.y)
-				for above: String in UpgradeCatalog.TREE[r - 1]:
-					var lit := open and GameState.get_upgrade_level(above) > 0
-					var parent := to_tree * (_tiles["up:" + above]["button"] as Control).get_global_rect()
-					var from := Vector2(parent.get_center().x, parent.end.y)
-					# The tip of the tree hangs from its whole row.
-					var near: bool = absf(from.x - to.x) < TILE_SIZE.x or UpgradeCatalog.TREE[r].size() == 1
-					if lit != pass_lit or not near:
+	var font := UiTheme.bold_font()
+	var columns := 0
+	for branch: Dictionary in UpgradeCatalog.BRANCHES:
+		columns += int(branch["columns"])
+	var cell := (_upgrade_tree.size.x - BRANCH_GAP * (UpgradeCatalog.BRANCHES.size() - 1)) / columns
+	var left := 0.0
+	for branch: Dictionary in UpgradeCatalog.BRANCHES:
+		var width := int(branch["columns"]) * cell
+		_upgrade_tree.draw_string(font, Vector2(left, 14), tr(str(branch["name"])), HORIZONTAL_ALIGNMENT_CENTER, width, 13, branch["color"])
+		left += width + BRANCH_GAP
+		# Lit lines last, so they cover the dim ones where they meet.
+		for pass_lit: bool in [false, true]:
+			for id: String in branch["nodes"]:
+				var child: Button = _tiles["up:" + id]["button"]
+				var to := child.position + Vector2(child.size.x / 2.0, 0)
+				for above: String in branch["nodes"][id][2]:
+					var lit := GameState.get_upgrade_level(above) > 0
+					if lit != pass_lit:
 						continue
-					var bend := Vector2(0, BRANCH_HEIGHT * 0.6)
+					var parent: Button = _tiles["up:" + above]["button"]
+					var from := parent.position + Vector2(parent.size.x / 2.0, parent.size.y)
+					var bend := Vector2(0, (ROW_HEIGHT - parent.size.y) * 0.8)
 					var points := PackedVector2Array()
 					for i in 13:
 						points.append(from.bezier_interpolate(from + bend, to - bend, to, i / 12.0))
-					var color := LOCKED
-					if lit:
-						color = GOLD if GameState.get_upgrade_level(id) > 0 else UiTheme.ACCENT_DIM
-					_upgrade_tree.draw_polyline(points, color, 4.0 if lit else 3.0, true)
+					_upgrade_tree.draw_polyline(points, branch["color"] if lit else LOCKED, 3.0 if lit else 2.0, true)
 
 func _ability_tile(id: String) -> Control:
 	var open := GameState.is_ability_unlocked(id)
@@ -290,6 +358,9 @@ func _style_tile(key: String) -> void:
 	if tile.is_empty() or not is_instance_valid(tile["button"]):
 		return
 	var button: Button = tile["button"]
+	if key.begins_with("up:"):
+		button.queue_redraw()
+		return
 	var style := UiTheme.slot(key == _selected, 4)
 	style.border_color = UiTheme.ACCENT if key == _selected else tile["border"]
 	button.add_theme_stylebox_override("normal", style)
@@ -344,12 +415,10 @@ func _refresh_detail() -> void:
 			_detail_desc.text = "%s\nPara desbloquear: %s (%d/%d)" % [AbilityCatalog.description(id), str(requirement.get("text", "")), mini(int(progress[0]), int(progress[1])), int(progress[1])]
 		_detail_button.visible = false
 
-## What is still missing above a locked upgrade; only the first few by name.
+## The upgrades a locked one hangs from that still have no level.
 func _missing_text(id: String) -> String:
 	var names := GameState.missing_upgrades_for(id).map(func(other): return str(UpgradeCatalog.entry(other)["name"]))
-	if names.size() <= 3:
-		return "Primero consigue: %s" % ", ".join(names)
-	return "Primero consigue: %s y %d más" % [", ".join(names.slice(0, 3)), names.size() - 3]
+	return "Primero consigue: %s" % ", ".join(names)
 
 func _on_buy_pressed() -> void:
 	if not _selected.begins_with("up:"):

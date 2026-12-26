@@ -147,6 +147,12 @@ func _rift_for_summon() -> ArenaRift:
 			best = rift
 	return best
 
+## The boss is coming: whoever was still to come out of a rift no longer does.
+func cancel_summons() -> void:
+	for rift in _rifts:
+		if is_instance_valid(rift):
+			rift.pending.clear()
+
 func _rift_point() -> Vector2:
 	var hero: Vector2 = game.player.position if is_instance_valid(game.player) else Vector2.ZERO
 	var best := clamp_inside(hero + Vector2.from_angle(randf() * TAU) * RIFT_MIN_DISTANCE, 70.0)

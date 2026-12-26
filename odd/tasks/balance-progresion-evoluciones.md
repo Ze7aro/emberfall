@@ -37,7 +37,7 @@ En Emberfall la evolución exige la pasiva al máximo, que ya suma por su cuenta
 
 ## Decisiones y supuestos
 
-- Experiencia: la gema celeste da 15/10/10/8/6/5/4/3/3/2/2/1/1/1 % hasta el nivel 14, 0,5 % del 15 al 19 y 0,25 % desde el 20. Con 2000 gemas se llega al nivel 21. Supuesto reversible: la intención era frenar el final sin tocar los primeros minutos (las misiones piden el nivel 8 y los desafíos de armas, el 15 y el 20).
+- Experiencia: la gema celeste da 15/10/10/8/6/5/4/3/3/2/2/1/1/1 % hasta el nivel 14, 0,5 % del 15 al 19 y 0,25 % desde el 20. Con 2000 gemas se llega al nivel 21. Supuesto reversible: la intención era frenar el final sin tocar los primeros minutos (las misiones piden el nivel 8 y los desafíos de armas, el 15 y el 20). Ajustado el 2026-12-26 a pedido del usuario: 1,5 % del 12 al 14, 0,75 % del 15 al 19 y 0,4 % desde el 20, más gemas doradas (3 %) tras el mini-jefe; objetivo, cerca del nivel 25.
 - Oro: la moneda común vale 1, el élite 3, el mini-jefe 5 y el jefe 20, en la misma proporción que antes. Los cofres (15/30), Saltar (5) y el pago de la pantalla no cambian. Ganancia de oro: las fracciones se acumulan (`_gold_fraction`, se guarda con la partida).
 - Magos: son los 6 héroes de báculo (Vaelor, Azyren, Orven, Zerath, Halvek y Eldren). `hp_modifier = -4` deja 1 corazón de base. Las mejoras permanentes y el equipo suman encima. `start_shield = 1`. Supuesto reversible: el escudo es de un solo uso por partida (no se recarga) y la Égida se gasta antes que él.
 - Amplitud: la Luna Rota (Zerath) sigue evolucionando con Amplitud, aunque Amplitud ya no le suma disparos.
@@ -88,6 +88,24 @@ Máximo de vida (1 corazón = 2 unidades):
 - En el HUD de 390 px entran unos 11 corazones antes de chocar con el nivel. Con 20 la fila pasa por debajo de "NV." (comprobado en captura).
 - Aplicado: Vitalidad permanente hasta 6 niveles (+3; se devuelve el oro de los niveles 7–10 con `RETIRED`), vida de la armadura sin crecer por nivel (tope +2) y pasiva Vitalidad de ½ corazón por nivel (+2,5). Total: ~10,5 corazones (Theron 11,5, magos 8,5 + escudo). Entra en el HUD y deja la vida en ~3,5 veces la base.
 
+## Árbol en tres ramas (0.13.0)
+
+- Pedido: rojo = daño, celeste = defensa y utilidad, verde = curación, según el dibujo del usuario, más Cazaélites, daño por elemento, crítico e imán divididos, y Vitalidad convertida en Escudos.
+- 29 mejoras (15, 8 y 6) en `UpgradeCatalog.BRANCHES`. Cada una pide un nivel en las que tiene conectadas arriba; las ramas no dependen entre sí. Revivir pasa de 2200 a 4400 de oro porque ya no exige todo el árbol.
+- Corazones de base: +2 para todos (magos 3, Sylven 4, el resto 5, Theron 6), así se conservan las diferencias. Escudos da hasta 3 golpes absorbidos; se conserva el escudo propio de los magos.
+- Guardados: Vitalidad por encima de 3 se devuelve en oro; Imán y Cazajefes copian su nivel a la mitad nueva una sola vez (`upgrades_version`, `SPLIT`).
+- Pendiente: probar en el teléfono; medir si +2 corazones de base facilita demasiado las primeras etapas.
+
 ## Próximo paso
 
 Probar en el teléfono el ritmo de nivel, la economía de oro y la primera partida con Vaelor.
+
+## Jefes del glaciar y runas (0.14.0)
+
+- Capítulos 4 y 5: jefe con vida ×2,5 y ×3, ataques de área sobre media arena y menos espera entre ataques. Mini-jefes con vida ×2,5 y un golpe de medio círculo (`half_swipe.gd`).
+- En todos los capítulos, al aparecer el jefe se van los demás enemigos, sin recompensa, y no salen más.
+- Imanes: 0,4 % → 0,15 % cada uno. La interfaz pasó a la capa 2, encima de la nieve.
+- Cofre del mini-jefe: una runa mayor a elegir entre 3 (`RUNES`), en lugar de los dos bonos al azar. Subir de nivel con todo al máximo: una runa chica a elegir, en lugar de 20 de oro. Ninguna runa se puede cambiar, saltear ni descartar (0.14.1).
+- `run_tests.gd` ahora falla si una prueba no está en la lista: había cuatro que no corrían.
+- Evidencia: 3308 comprobaciones, 0 fallidas; traducciones completas; capturas en 390x844 y 600x800.
+- Pendiente: probar en el teléfono la dificultad de los jefes y el peso de las runas.

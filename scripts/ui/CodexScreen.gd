@@ -204,7 +204,7 @@ func _weapon_tile(hero_id: String) -> Control:
 	var evolution := AbilityCatalog.evolution_info(id)
 	return _tile(GOLD if evolved_seen else color, _picture(AbilityCatalog.icon(id, evolved_seen), 46.0, Color.WHITE), AbilityCatalog.display_name(id), UiTheme.TEXT, func():
 		var text := "Arma de %s. La pueden usar todos los héroes.
-Niveles: %s." % [hero_name, ", ".join(PackedStringArray([2, 3, 4, 5].map(func(l): return AbilityCatalog.weapon_level_text(l).to_lower())))]
+Niveles: %s." % [hero_name, ", ".join(PackedStringArray([2, 3, 4, 5].map(func(l): return AbilityCatalog.weapon_level_text(l, id).to_lower())))]
 		if not evolution.is_empty():
 			var partner := AbilityCatalog.display_name(str(evolution["passive"]))
 			if evolved_seen:

@@ -162,6 +162,13 @@ const WEAPON_LEVEL_TEXT := {
 	4: "Atraviesa 1 enemigo más y +20% de alcance",
 	5: "+30% de daño y ataca 20% más rápido",
 }
+## What the same levels mean for weapons that swing or shoot in pairs.
+const MELEE_LEVEL_TEXT := {
+	3: "+1 golpe",
+	4: "Golpea a 1 enemigo más y +20% de alcance",
+}
+const GUNS_LEVEL_TEXT := {3: "+1 disparo por pistola"}
+const FISTS_LEVEL_TEXT := {3: "+1 golpe por puño"}
 
 ## Each hero's weapon unlocks for every hero once its challenge is met
 ## playing that hero. `stat` is a per-hero stat in GameState.hero_stats:
@@ -217,6 +224,19 @@ const WEAPON_EVOLUTIONS := {
 	"variante_13": {"passive": "cooldown", "name": "PUÑO DEL TRUENO", "trait": "chain", "power": 0.4, "desc": "Los golpes lanzan rayos a 2 enemigos"},
 	"variante_14": {"passive": "area", "name": "VENDAVAL DE ACERO", "trait": "quake", "power": 1.5, "desc": "Cada 3 ataques, cortes en cruz alrededor"},
 }
+
+## Element of each ability and weapon, for the permanent upgrades that raise
+## one (game_world.element_multiplier). Burns and poison count as fire and
+## poison whoever causes them.
+const ELEMENTS := {
+	"fire": "fire", "meteor": "fire", "blizzard": "ice", "poison_bomb": "poison", "chain": "electric",
+	"arma:variante_01": "fire", "arma:variante_02": "ice", "arma:variante_03": "poison",
+}
+## Weapons that only get an element with their evolution.
+const EVOLVED_ELEMENTS := {"arma:variante_09": "electric", "arma:variante_11": "fire", "arma:variante_13": "electric"}
+
+static func element(id: String, evolved: bool) -> String:
+	return str(ELEMENTS.get(id, EVOLVED_ELEMENTS.get(id, "") if evolved else ""))
 
 ## Weapon art in ICON_DIR (docs/PROMPTS_ARMAS.md): [normal, golden]. While
 ## a file is missing the hero's projectile sprite stands in.
@@ -289,7 +309,14 @@ static func weapon_stats(level: int) -> Dictionary:
 		"interval": 0.8 if level >= 5 else 1.0,
 	}
 
-static func weapon_level_text(level: int) -> String:
+static func weapon_level_text(level: int, id := "") -> String:
+	var hero := weapon_hero(id) if is_weapon(id) else null
+	if hero != null and hero.is_melee() and hero.paired and FISTS_LEVEL_TEXT.has(level):
+		return FISTS_LEVEL_TEXT[level]
+	if hero != null and hero.is_melee() and MELEE_LEVEL_TEXT.has(level):
+		return MELEE_LEVEL_TEXT[level]
+	if hero != null and hero.paired and GUNS_LEVEL_TEXT.has(level):
+		return GUNS_LEVEL_TEXT[level]
 	return str(WEAPON_LEVEL_TEXT.get(level, ""))
 
 ## Actives and weapons both take an active slot.

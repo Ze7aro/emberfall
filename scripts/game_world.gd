@@ -26,9 +26,9 @@ const WAVE_EVENTS := [
 ]
 ## Chance per regular kill for each small drop (rolled once, in this order).
 const DROP_POTION := 0.008
-const DROP_MAGNET := 0.004
+const DROP_MAGNET := 0.0015
 const DROP_BOMB := 0.003
-const DROP_GOLD_MAGNET := 0.004
+const DROP_GOLD_MAGNET := 0.0015
 const POTION_HEAL := 1 # half a heart
 const MAX_ABILITY_LEVEL := AbilityCatalog.MAX_LEVEL
 const SkillProjectileScript := preload("res://scripts/components/skill_projectile.gd")
@@ -97,6 +97,7 @@ var _kills_by_type := {}
 var _frozen_count := 0
 var _poison_kills := 0
 var _elite_kills := 0
+var _miniboss_kills := 0
 ## Equipment dropped by élites and bosses this run, as [{id, rarity}]; it is
 ## added to the backpack when the run ends, won or lost.
 var _loot: Array = []
@@ -127,10 +128,10 @@ var _fire_aura: EmberfallPersistentAura
 var _perpetual_winter: EmberfallFrostZone
 var _familiars: Array[EmberfallSpectralFamiliar] = []
 var aegis_charges := 0
-## Hits the hero's own shield still absorbs (CharacterData.start_shield). It
-## doesn't recharge.
+## Hits the hero's own shield still absorbs: CharacterData.start_shield plus
+## the permanent upgrade Escudos. It doesn't recharge.
 var hero_shield := 0
-const HERO_SHIELD_MAX := 3
+const HERO_SHIELD_MAX := 4
 var _aegis_bubble: EmberfallAegisBubble
 var _aegis_clock := 0.0
 var _cataclysm_clock := 0.0
@@ -204,6 +205,9 @@ func _ready() -> void:
 		for id in RunSnapshot.strings(saved_world.get("effects")):
 			_effects[id] = true
 		_run_upgrades = RunSnapshot.int_map(saved_world.get("upgrades"))
+		for half: String in UpgradeCatalog.SPLIT:
+			if not _run_upgrades.has(half):
+				_run_upgrades[half] = _up(UpgradeCatalog.SPLIT[half])
 	else:
 		_equip = GameState.equipment_totals()
 		_effects = GameState.equipped_effects()
@@ -243,7 +247,7 @@ func _ready() -> void:
 		_revives_left = _up("revival")
 		_gold_at_start = GameState.gold
 		var hero := GameState.get_character_data(GameState.selected_character_id)
-		hero_shield = clampi(hero.start_shield, 0, HERO_SHIELD_MAX) if hero != null else 0
+		hero_shield = clampi((hero.start_shield if hero != null else 0) + _up("health"), 0, HERO_SHIELD_MAX)
 		_grant_hero_weapon()
 		for i in 4:
 			spawn_enemy()
@@ -324,16 +328,18 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(pickup) and pickup.tick(player, delta):
 			_collect_pickup(pickup)
 	spawn_clock += delta
-	if spawn_clock >= spawn_interval * _stage_spawn_interval_mult():
+	if not _boss_on_field() and spawn_clock >= spawn_interval * _stage_spawn_interval_mult():
 		spawn_clock = 0.0
 		spawn_enemy()
 		if elapsed > 60.0:
 			spawn_enemy()
 		# The ramp follows the run clock (an hourglass ramps it twice as fast).
 		spawn_interval = maxf(0.55, spawn_interval * pow(0.995, clock_speed()))
+	var xp_radius := pickup_radius()
+	var gold_radius := pickup_radius("magnet_gold")
 	for orb in orbs:
 		if is_instance_valid(orb):
-			orb.tick(player, pickup_radius(), delta)
+			orb.tick(player, gold_radius if orb.is_gold or orb.is_gems else xp_radius, delta)
 	update_powers(delta)
 	_tick_empower(delta)
 	ground.follow(player.global_position)
@@ -350,6 +356,7 @@ var _recycle_clock := 0.0
 ## which calls _create_boss() when it lands or comes out of its rift. On the
 ## open maps it rises near the hero while a ring closes around both.
 func spawn_boss() -> void:
+	_clear_field()
 	if _arena != null:
 		if not _arena.boss_arriving():
 			GameState.set_boss_encounter(true)
@@ -360,6 +367,25 @@ func spawn_boss() -> void:
 	var spot := center + Vector2.from_angle(randf() * TAU) * BossRing.BOSS_DISTANCE
 	_ring.attach_boss(_create_boss(spot))
 	announced.emit("¡El jefe cerró el paso!", DANGER)
+
+func _boss_on_field() -> bool:
+	return boss_spawned or (_arena != null and _arena.boss_arriving())
+
+## The boss fights alone: everyone else vanishes, without rewards, and nobody
+## new comes while it is there (_boss_on_field).
+func _clear_field() -> void:
+	for enemy in enemies.duplicate():
+		if not is_instance_valid(enemy) or enemy.dead or enemy.is_boss:
+			continue
+		if view_rect.size == Vector2.ZERO or view_rect.has_point(enemy.global_position):
+			_spawn_death_fx(enemy)
+		enemy.dead = true
+		enemy.queue_free()
+	for child in get_children():
+		if child is EmberfallBossProjectile:
+			child.queue_free()
+	if _arena != null:
+		_arena.cancel_summons()
 
 ## Open maps: the circle the hero and the boss can't leave.
 const BossRing := preload("res://scripts/components/boss_ring.gd")
@@ -1151,8 +1177,12 @@ func _apply_damage(enemy: EmberfallEnemy, amount: int, apply_multiplier: bool = 
 	var final_amount := float(amount)
 	if apply_multiplier:
 		final_amount *= damage_multiplier()
-	if enemy.is_boss or enemy.elite_tier > 0:
+	if enemy.is_boss or enemy.elite_tier >= 2:
 		final_amount *= boss_damage_multiplier()
+	elif enemy.elite_tier == 1:
+		final_amount *= elite_damage_multiplier()
+	var element_source := source if source != "" else damage_source
+	final_amount *= element_multiplier(AbilityCatalog.element(element_source, is_evolved(element_source)))
 	final_amount *= enemy.consume_shock()
 	if _empowered:
 		_empowered = false
@@ -1482,7 +1512,7 @@ func _spawn_enemy_at(at: Vector2, archetype: int, elite_tier: int = 0) -> Emberf
 # --- Élites, wave events and special drops -------------------------------------
 
 func _tick_events() -> void:
-	if boss_spawned or (_arena != null and _arena.boss_arriving()):
+	if _boss_on_field():
 		return
 	if elapsed >= _next_elite_time:
 		_next_elite_time = elapsed + randf_range(ELITE_INTERVAL_MIN, ELITE_INTERVAL_MAX)
@@ -1603,8 +1633,7 @@ func _collect_pickup(pickup: EmberfallPickup) -> void:
 			_detonate_bomb(at)
 	pickup.queue_free()
 
-## What élite and mini-boss chests give: stats for the rest of the run, in
-## percentage points. An epic chest gives EPIC_BONUS_SCALE times as much.
+## What élite chests give: stats for the rest of the run, in percentage points.
 const CHEST_BONUSES := {
 	"damage": {"label": "Daño", "value": 4.0, "color": Color("ff8a6a")},
 	"move_speed": {"label": "Velocidad de movimiento", "value": 3.0, "color": Color("8ff0a8")},
@@ -1618,23 +1647,73 @@ const CHEST_BONUSES := {
 	"pickup": {"label": "Área de recolección", "value": 10.0, "color": Color("7ff5c8")},
 }
 const CHEST_BONUS_COUNT := 2
-const EPIC_BONUS_SCALE := 2.0
-## Totals from the chests opened this run: {bonus id: percentage points}.
+## Runes: one of three to choose, for the rest of the run. "big" are the ones
+## in a mini-boss's chest, "small" the ones of a level gained with everything
+## at its maximum (about what an élite chest gives; no extra projectile there,
+## since those levels never end). Percentage points, except "amount".
+const RUNES := {
+	"damage": {"name": "Daño", "big": 15.0, "small": 4.0, "icon": "damage"},
+	"cooldown": {"name": "Enfriamiento", "big": 15.0, "small": 3.0, "icon": "cooldown"},
+	"move_speed": {"name": "Velocidad de movimiento", "big": 15.0, "small": 3.0, "icon": "speed"},
+	"attack_speed": {"name": "Velocidad de ataque", "big": 15.0, "small": 3.0, "icon": "weapon_damage"},
+	"crit_chance": {"name": "Probabilidad crítica", "big": 15.0, "small": 3.0, "icon": "crit"},
+	"crit_damage": {"name": "Daño crítico", "big": 30.0, "small": 10.0, "icon": "crit_damage"},
+	"amount": {"name": "Proyectiles", "big": 1.0, "small": 0.0, "icon": "amount"},
+	"proj_speed": {"name": "Velocidad de proyectil", "big": 20.0, "small": 5.0, "icon": "proj_speed"},
+}
+const RUNE_BIG := "runa_mayor:"
+const RUNE_SMALL := "runa:"
+## Mini-boss chests opened whose rune is still to be chosen.
+var pending_runes := 0
+## Totals from the chests and runes of this run: {bonus id: percentage points}.
 var run_bonuses: Dictionary = {}
 
 func _bonus(id: String) -> float:
 	return float(run_bonuses.get(id, 0.0)) / 100.0
 
-## Chest: two different random bonuses and some gold, never abilities; a text
-## floating over the hero says what came out.
+static func is_rune(option: String) -> bool:
+	return option.begins_with(RUNE_BIG) or option.begins_with(RUNE_SMALL)
+
+static func is_big_rune(option: String) -> bool:
+	return option.begins_with(RUNE_BIG)
+
+static func rune_stat(option: String) -> String:
+	return option.get_slice(":", 1)
+
+static func rune_value(option: String) -> float:
+	return float(RUNES.get(rune_stat(option), {}).get("big" if is_big_rune(option) else "small", 0.0))
+
+static func rune_exists(option: String) -> bool:
+	return is_rune(option) and rune_value(option) > 0.0
+
+## "+15%", "-15%" (time between attacks) or "+1".
+static func rune_value_text(option: String) -> String:
+	if rune_stat(option) == "amount":
+		return "+%d" % int(rune_value(option))
+	return "%s%d%%" % ["-" if rune_stat(option) == "cooldown" else "+", int(rune_value(option))]
+
+## Three different runes; the ones whose stat is at its limit stay out.
+func _roll_runes(big: bool) -> Array[String]:
+	var pool: Array[String] = []
+	for stat: String in RUNES:
+		var option := (RUNE_BIG if big else RUNE_SMALL) + stat
+		if not rune_exists(option) or (stat == "cooldown" and cooldown_multiplier() <= 0.4) \
+				or (stat == "attack_speed" and attack_speed_multiplier() <= 0.4) or (stat == "crit_chance" and crit_chance() >= 1.0):
+			continue
+		pool.append(option)
+	pool.shuffle()
+	return pool.slice(0, 3)
+
+## Chest: gold and, from an élite, two different random bonuses (a text over
+## the hero says which); from a mini-boss, a big rune to choose. Never abilities.
 func _open_chest(epic: bool) -> void:
 	SfxPlayer.play("economy/chest_open.wav", false)
 	var ids: Array = CHEST_BONUSES.keys()
 	ids.shuffle()
 	var lines: Array = []
-	for id: String in ids.slice(0, CHEST_BONUS_COUNT):
+	for id: String in ids.slice(0, 0 if epic else CHEST_BONUS_COUNT):
 		var info: Dictionary = CHEST_BONUSES[id]
-		var value := float(info["value"]) * (EPIC_BONUS_SCALE if epic else 1.0)
+		var value := float(info["value"])
 		run_bonuses[id] = float(run_bonuses.get(id, 0.0)) + value
 		lines.append({"text": "+%d%% %s" % [int(value), tr(str(info["label"]))], "color": info["color"]})
 	_refresh_powers()
@@ -1643,6 +1722,9 @@ func _open_chest(epic: bool) -> void:
 	_chests_opened += 1
 	lines.append({"text": tr("+%d de oro" % gold), "color": GOLD})
 	_show_floating_text(lines)
+	if epic:
+		pending_runes += 1
+		_open_pending_level_up()
 
 ## Only one at a time: a second chest replaces the text of the first.
 var _floating_text: Node2D
@@ -1690,6 +1772,8 @@ func weapon_range(id: String) -> float:
 	var hero_data := AbilityCatalog.weapon_hero(id)
 	var range_scale := hero_data.attack_range_scale if hero_data != null else 1.0
 	var stats := AbilityCatalog.weapon_stats(skill_level(id))
+	if hero_data != null and hero_data.is_melee():
+		return hero_data.melee_reach * float(stats["range"])
 	return PROJECTILE_SPEED * PROJECTILE_BASE_LIFETIME * range_scale * float(stats["range"])
 
 ## Whether a world position is inside the visible screen, `inset` px in from
@@ -1706,6 +1790,16 @@ var _weapon_bursts := {}
 ## Gap between the shots of one volley; shortened when needed so a volley
 ## always ends before the weapon's next attack.
 const WEAPON_BURST_GAP := 0.07
+## Same for swings and for paired guns, slow enough to see each one.
+const MELEE_BURST_GAP := 0.2
+const GUNS_BURST_GAP := 0.1
+## Share of the damage a swing deals to every enemy after the first.
+const MELEE_CLEAVE := 0.5
+## An enemy that steps back during the windup is still hit.
+const MELEE_BODY_MARGIN := 16.0
+## Direction of the last weapon attack, and whether it already set the pose.
+var _weapon_aim := Vector2.ZERO
+var _weapon_posed := false
 
 ## A weapon fires once its interval has passed and an enemy is in range;
 ## with nobody in range it stays ready and fires as soon as one shows up.
@@ -1720,8 +1814,8 @@ func _tick_weapon(id: String) -> void:
 	skill_timers[id] = interval
 	if _fire_weapon(id, hero_data, stats, interval):
 		skill_timers[id] = 0.0
-		if id == own_weapon_id():
-			player.play_attack()
+		if id == own_weapon_id() and not _weapon_posed:
+			player.play_attack(_weapon_aim)
 
 ## Hero weapon: aimed at the nearest enemy in range. Grows with its own
 ## level plus passives (Fuerza, Enfriamiento, Velocidad de proyectil,
@@ -1742,8 +1836,10 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 	living_enemies.sort_custom(func(a, b):
 		return player.global_position.distance_squared_to(a.global_position) < player.global_position.distance_squared_to(b.global_position)
 	)
+	_weapon_aim = player.global_position.direction_to(living_enemies[0].global_position)
+	_weapon_posed = false
 	var bonus_damage := _up("damage") + int(round(_eq("damage")))
-	var base_damage := (BASIC_ATTACK_BASE_DAMAGE + bonus_damage * 2) * float(stats["damage"])
+	var base_damage := (BASIC_ATTACK_BASE_DAMAGE + bonus_damage * 2) * float(stats["damage"]) * (1.0 + _up("weapon_damage") * 0.05)
 	var evo_trait := AbilityCatalog.weapon_trait(id) if is_evolved(id) else ""
 	if evo_trait != "":
 		base_damage *= AbilityCatalog.weapon_evo_damage(id)
@@ -1764,6 +1860,13 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 		return true
 
 	var shot_count := weapon_shot_count(stats, evo_trait)
+	var burst_gap := WEAPON_BURST_GAP
+	if hero_data.is_melee():
+		burst_gap = MELEE_BURST_GAP
+	elif hero_data.paired:
+		burst_gap = GUNS_BURST_GAP
+	if hero_data.paired:
+		shot_count *= 2 # one per hand
 	var shot := {
 		"id": id,
 		"hero": hero_data,
@@ -1773,11 +1876,13 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 		"frames": _shot_frame_names(hero_data, attack_count),
 		"pierce": 999 if evo_trait == "pierce" else int(stats["pierce"]),
 		"evolved": evo_trait != "",
+		"attack": attack_count,
+		"index": 0,
 	}
 	_fire_weapon_shot(shot)
 	if shot_count > 1:
 		shot["left"] = shot_count - 1
-		shot["gap"] = minf(WEAPON_BURST_GAP, interval * 0.8 / float(shot_count - 1))
+		shot["gap"] = minf(burst_gap, interval * 0.8 / float(shot_count - 1))
 		shot["clock"] = 0.0
 		_weapon_bursts[id] = shot
 	else:
@@ -1806,16 +1911,32 @@ func _tick_weapon_bursts(delta: float) -> void:
 		if int(shot["left"]) <= 0:
 			_weapon_bursts.erase(id)
 
-## One projectile of a weapon attack, aimed at the current best target.
+## One projectile (or swing) of a weapon attack, aimed at the current best target.
 func _fire_weapon_shot(shot: Dictionary) -> bool:
 	var target := _weapon_target(float(shot["range"]))
 	if target == null:
 		return false
 	var hero_data: CharacterData = shot["hero"]
+	var index := int(shot["index"])
+	shot["index"] = index + 1
+	var second_hand := hero_data.paired and index % 2 == 1
+	_weapon_aim = player.global_position.direction_to(target.global_position)
+	if (hero_data.is_melee() or hero_data.paired) and str(shot["id"]) == own_weapon_id():
+		player.play_attack(_weapon_aim, second_hand)
+		_weapon_posed = true
+	var shot_damage := int(shot["damage"])
+	if hero_data.paired:
+		# The two halves add up to the whole, also with odd numbers.
+		shot_damage = maxi(1, floori(shot_damage / 2.0) if second_hand else ceili(shot_damage / 2.0))
+	if hero_data.is_melee():
+		_start_melee_swing(shot.merged({"damage": shot_damage}, true), target, index)
+		return true
 	SfxPlayer.play("combat/basic_melee.wav" if hero_data.attack_range_scale < 1.0 else "combat/basic_projectile.wav")
 	var projectile := EmberfallProjectile.new()
 	projectile.position = player.projectile_origin.global_position if is_instance_valid(player.projectile_origin) else player.position
-	projectile.setup(target.position, int(shot["damage"]), hero_data.attack_color, hero_data.attack_sprite_folder, float(shot["range_scale"]), shot["frames"])
+	if hero_data.paired:
+		projectile.position = player.gun_position(_weapon_aim, second_hand)
+	projectile.setup(target.position, shot_damage, hero_data.attack_color, hero_data.attack_sprite_folder, float(shot["range_scale"]), shot["frames"])
 	projectile.speed = PROJECTILE_SPEED * proj_speed_multiplier()
 	projectile.set_meta("hit_enemies", [])
 	projectile.set_meta("collision_from", projectile.global_position)
@@ -1829,6 +1950,50 @@ func _fire_weapon_shot(shot: Dictionary) -> bool:
 	add_child(projectile)
 	projectiles.append(projectile)
 	return true
+
+## Raises the weapon; the blow lands a moment later (_land_melee_swing).
+func _start_melee_swing(shot: Dictionary, target: EmberfallEnemy, index: int) -> void:
+	var hero_data: CharacterData = shot["hero"]
+	var swing := EmberfallMeleeSwing.new()
+	swing.game_ref = self
+	swing.hero = hero_data
+	swing.target = target
+	swing.direction = _weapon_aim
+	swing.reach = float(shot["range"])
+	swing.shot = shot
+	swing.evolved = bool(shot["evolved"])
+	swing.frame_names = _shot_frame_names(hero_data, int(shot["attack"]) + index)
+	add_child(swing)
+
+## Hits the closest enemies inside the arc: the first takes the full damage,
+## the others MELEE_CLEAVE of it.
+func _land_melee_swing(shot: Dictionary, direction: Vector2) -> void:
+	SfxPlayer.play("combat/basic_melee.wav")
+	var hero_data: CharacterData = shot["hero"]
+	var id := str(shot["id"])
+	var origin := player.global_position
+	var reach := float(shot["range"]) + MELEE_BODY_MARGIN
+	var half_arc := deg_to_rad(hero_data.melee_arc) * 0.5
+	var in_arc: Array = enemies.filter(func(e):
+		if not is_instance_valid(e) or e.dead:
+			return false
+		var offset: Vector2 = e.global_position - origin
+		return offset.length() <= reach and (offset.length() < 1.0 or absf(direction.angle_to(offset)) <= half_arc))
+	in_arc.sort_custom(func(a, b): return origin.distance_squared_to(a.global_position) < origin.distance_squared_to(b.global_position))
+	var full_damage := int(shot["damage"])
+	var hits := mini(in_arc.size(), hero_data.melee_targets + int(shot["pierce"]))
+	for i in hits:
+		# An evolution effect of an earlier hit may have finished it.
+		if not is_instance_valid(in_arc[i]) or in_arc[i].dead:
+			continue
+		var enemy: EmberfallEnemy = in_arc[i]
+		var at := enemy.global_position
+		var hit_damage := full_damage if i == 0 else maxi(1, int(round(full_damage * MELEE_CLEAVE)))
+		if not _apply_damage(enemy, hit_damage, false, true, id):
+			_apply_hero_guaranteed_status(enemy, hero_data, id)
+		if is_evolved(id):
+			_weapon_evo_hit(id, enemy, at, hit_damage, origin.direction_to(at))
+		_spawn_impact_flash(at, hero_data.attack_color)
 
 ## Nearest on-screen enemy within `attack_range` whose remaining HP isn't
 ## already covered by the weapon shots flying at it; when every candidate is
@@ -2054,6 +2219,8 @@ func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 		_spread_contagion(enemy.global_position)
 	if enemy.elite_tier > 0:
 		_elite_kills += 1
+		if enemy.elite_tier >= 2:
+			_miniboss_kills += 1
 	var bestiary_key := BestiaryCatalog.key_for(enemy)
 	_kills_by_type[bestiary_key] = int(_kills_by_type.get(bestiary_key, 0)) + 1
 	_spawn_death_fx(enemy)
@@ -2066,6 +2233,8 @@ func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 		_drop_coins(enemy.global_position + Vector2(-24, 0), enemy.gold_value)
 	elif randf() < 0.15:
 		_drop_coins(enemy.global_position, enemy.gold_value * pays)
+	elif _miniboss_kills > 0 and not enemy.is_boss and randf() < GOLDEN_GEM_CHANCE:
+		spawn_xp(enemy.global_position, 2, pays)
 	elif _elite_kills > 0 and not enemy.is_boss and randf() < ORANGE_GEM_CHANCE:
 		spawn_xp(enemy.global_position, 1, pays)
 	else:
@@ -2116,6 +2285,8 @@ const ORB_CAP := 120
 const GEM_TIER_VALUE := [1, 6, 12]
 ## Once the first élite of the run falls, regular kills may drop orange gems.
 const ORANGE_GEM_CHANCE := 0.08
+## Once the mini-boss falls, they may drop golden ones too.
+const GOLDEN_GEM_CHANCE := 0.03
 
 ## `copies`: one orb worth that many gems (the hourglass's double pay).
 func spawn_xp(at: Vector2, gem_tier: int = 0, copies := 1) -> void:
@@ -2160,14 +2331,22 @@ func passive_level(id: String) -> int:
 func _up(id: String) -> int:
 	return int(_run_upgrades.get(id, 0))
 
-func pickup_radius() -> float:
-	return (80.0 + passive_level("magnet") * 35.0 + _up("magnet") * 20.0 + (60.0 if is_evolved("familiar") else 0.0)) * (1.0 + _eq("magnet") / 100.0 + _bonus("pickup"))
+## `upgrade`: "magnet" for experience, "magnet_gold" for gold and gems.
+func pickup_radius(upgrade := "magnet") -> float:
+	return (80.0 + passive_level("magnet") * 35.0 + _up(upgrade) * 20.0 + (60.0 if is_evolved("familiar") else 0.0)) * (1.0 + _eq("magnet") / 100.0 + _bonus("pickup"))
 
 func damage_multiplier() -> float:
 	return 1.0 + passive_level("might") * 0.10 + _up("damage") * 0.03 + _eq("damage_pct") / 100.0 + _bonus("damage")
 
 func boss_damage_multiplier() -> float:
 	return 1.0 + _up("boss_damage") * 0.10
+
+func elite_damage_multiplier() -> float:
+	return 1.0 + _up("elite_damage") * 0.10
+
+## `element` as in AbilityCatalog.ELEMENTS; "" is damage without one.
+func element_multiplier(element: String) -> float:
+	return 1.0 + _up(element + "_damage") * 0.08 if element != "" else 1.0
 
 func xp_multiplier() -> float:
 	return 1.0 + _up("growth") * 0.04 + _eq("xp") / 100.0 + _bonus("xp")
@@ -2202,7 +2381,7 @@ func crit_chance() -> float:
 	return passive_level("crit") * 0.08 + _up("crit") * 0.03 + _eq("crit") / 100.0 + _bonus("crit_chance")
 
 func crit_multiplier() -> float:
-	return 1.5 + passive_level("crit") * 0.2 + _bonus("crit_damage")
+	return 1.5 + passive_level("crit") * 0.2 + _up("crit_damage") * 0.10 + _bonus("crit_damage")
 
 ## Basic attack: Enfriamiento, like every ability, plus the chests' attack
 ## speed bonus, which is only for this.
@@ -2210,7 +2389,7 @@ func attack_speed_multiplier() -> float:
 	return maxf(0.4, cooldown_multiplier() - _bonus("attack_speed"))
 
 func cooldown_multiplier() -> float:
-	return maxf(0.4, 1.0 - passive_level("cooldown") * 0.06 - _up("cooldown") * 0.03 - _eq("cooldown") / 100.0)
+	return maxf(0.4, 1.0 - passive_level("cooldown") * 0.06 - _up("cooldown") * 0.03 - _eq("cooldown") / 100.0 - _bonus("cooldown"))
 
 func area_multiplier() -> float:
 	return 1.0 + passive_level("area") * 0.10 + _up("area") * 0.05 + _eq("area") / 100.0 + _bonus("area")
@@ -2220,7 +2399,7 @@ func duration_multiplier() -> float:
 
 ## Amplitud: extra projectiles for the abilities, never for the basic attack.
 func amount_bonus() -> int:
-	return passive_level("amount") + _up("amount")
+	return passive_level("amount") + _up("amount") + int(run_bonuses.get("amount", 0.0))
 
 ## Rebote (permanent): extra bolts for Cadena Eléctrica, extra wall bounces
 ## for Esquirla Errante.
@@ -2228,7 +2407,7 @@ func bounce_bonus() -> int:
 	return _up("bounce")
 
 func proj_speed_multiplier() -> float:
-	return 1.0 + passive_level("proj_speed") * 0.15 + _up("proj_speed") * 0.08 + _eq("proj_speed") / 100.0
+	return 1.0 + passive_level("proj_speed") * 0.15 + _up("proj_speed") * 0.08 + _eq("proj_speed") / 100.0 + _bonus("proj_speed")
 
 # --- Evolution hint and stats list (HUD) -----------------------------------------
 
@@ -2260,6 +2439,7 @@ const PLAYER_BASE_SPEED := 220.0
 ## Rows of the stats list on the left of the HUD (Nordic Ashes style): the
 ## run's passives and chests plus permanent upgrades and equipment, as the
 ## formulas above already add them. Only stats that differ from the base.
+## Maestría and the elements stay out: the list has to fit on the screen.
 ## Each row: {id (upgrade icon), text}.
 func run_stat_rows() -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
@@ -2270,15 +2450,19 @@ func run_stat_rows() -> Array[Dictionary]:
 	_stat_row(rows, "amount", float(amount_bonus()), "count")
 	_stat_row(rows, "proj_speed", proj_speed_multiplier() - 1.0, "pct")
 	_stat_row(rows, "crit", crit_chance(), "chance")
+	_stat_row(rows, "crit_damage", crit_multiplier() - 1.5, "pct")
 	_stat_row(rows, "armor", armor_block_chance(), "chance")
 	_stat_row(rows, "regen", regen_per_second() * 30.0, "regen")
 	_stat_row(rows, "magnet", pickup_radius() / 80.0 - 1.0, "pct")
+	if _up("magnet_gold") != _up("magnet"):
+		_stat_row(rows, "magnet_gold", pickup_radius("magnet_gold") / 80.0 - 1.0, "pct")
 	if is_instance_valid(player):
 		_stat_row(rows, "speed", player.speed / PLAYER_BASE_SPEED * speed_multiplier() - 1.0, "pct")
 	_stat_row(rows, "growth", xp_multiplier() - 1.0, "pct")
 	_stat_row(rows, "greed", gold_multiplier() - 1.0, "pct")
 	_stat_row(rows, "luck", luck_multiplier() - 1.0, "pct")
 	_stat_row(rows, "boss_damage", boss_damage_multiplier() - 1.0, "pct")
+	_stat_row(rows, "elite_damage", elite_damage_multiplier() - 1.0, "pct")
 	return rows
 
 func _stat_row(rows: Array[Dictionary], id: String, value: float, kind: String) -> void:
@@ -2312,12 +2496,12 @@ static func _short_number(value: float, comma: bool) -> String:
 
 ## Every level is the same length: what changes is the share of it that a gem
 ## fills (blue_gem_percent). Large enough that a +4 % bonus still counts when a
-## gem is worth 0.25 %.
+## gem is worth 0.4 %.
 const XP_PER_LEVEL := 10000
 ## Percentage of the level a blue gem fills: [up to this level, %]. From
 ## there on, BLUE_GEM_LAST_PERCENT.
-const BLUE_GEM_PERCENT := [[1, 15.0], [3, 10.0], [4, 8.0], [5, 6.0], [6, 5.0], [7, 4.0], [9, 3.0], [11, 2.0], [14, 1.0], [19, 0.5]]
-const BLUE_GEM_LAST_PERCENT := 0.25
+const BLUE_GEM_PERCENT := [[1, 15.0], [3, 10.0], [4, 8.0], [5, 6.0], [6, 5.0], [7, 4.0], [9, 3.0], [11, 2.0], [14, 1.5], [19, 0.75]]
+const BLUE_GEM_LAST_PERCENT := 0.4
 
 static func blue_gem_percent(hero_level: int) -> float:
 	for step in BLUE_GEM_PERCENT:
@@ -2344,25 +2528,18 @@ func _gain_xp(amount: int) -> void:
 		pending_levels += 1
 
 func _open_pending_level_up() -> void:
-	if pending_levels > 0 and GameState.screen != "level_up":
+	if pending_levels + pending_runes > 0 and GameState.screen != "level_up":
 		_present_level_up()
 
-## AUD-07: once every slot is full and maxed there may be nothing left to
-## offer — showing that screen would leave the player stuck looking at zero
-## choices forever. Auto-resolve each such pending level with a small gold
-## bonus instead, and only actually open the screen once there's a real
-## choice to offer.
+## Opens the next choice: first the runes of mini-boss chests, then the levels.
+## With nothing left to learn or improve, a level offers small runes.
 func _present_level_up() -> void:
-	current_level_up_options = _roll_level_up_options()
-	if current_level_up_options.is_empty():
-		GameState.gold += 20
-		GameState.gold_changed.emit(GameState.gold)
-		pending_levels = maxi(0, pending_levels - 1)
-		if pending_levels > 0:
-			_present_level_up()
-		elif GameState.screen == "level_up":
-			GameState.change_screen("playing")
-		return
+	if pending_runes > 0:
+		current_level_up_options = _roll_runes(true)
+	else:
+		current_level_up_options = _roll_level_up_options()
+		if current_level_up_options.is_empty():
+			current_level_up_options = _roll_runes(false)
 	if GameState.screen != "level_up":
 		GameState.change_screen("level_up")
 		SfxPlayer.play("progression/level_up.wav", false)
@@ -2452,6 +2629,9 @@ func choose_power(option_id: String) -> void:
 	call_deferred("_unlock_choice")
 	if AbilityCatalog.is_evolution(option_id):
 		_apply_evolution(AbilityCatalog.evolution_source(option_id))
+	elif is_rune(option_id):
+		SfxPlayer.play("progression/power_selected.wav", false)
+		run_bonuses[rune_stat(option_id)] = float(run_bonuses.get(rune_stat(option_id), 0.0)) + rune_value(option_id)
 	else:
 		SfxPlayer.play("progression/power_selected.wav", false)
 		_apply_upgrade(option_id)
@@ -2483,7 +2663,7 @@ const SKIP_GOLD := 5
 
 ## Saltar: no pick this level, a small heal and some gold instead.
 func skip_level_up() -> void:
-	if _choice_locked or GameState.screen != "level_up":
+	if _choice_locked or GameState.screen != "level_up" or _choosing_rune():
 		return
 	_choice_locked = true
 	call_deferred("_unlock_choice")
@@ -2492,18 +2672,28 @@ func skip_level_up() -> void:
 	_finish_level_choice()
 
 func _finish_level_choice() -> void:
-	pending_levels = maxi(0, pending_levels - 1)
-	if pending_levels == 0:
+	if _choosing_big_rune():
+		pending_runes = maxi(0, pending_runes - 1)
+	else:
+		pending_levels = maxi(0, pending_levels - 1)
+	if pending_levels + pending_runes == 0:
 		GameState.change_screen("playing")
 		GameState.save_in_background() # the pick is part of the run from now on
 	else:
 		_present_level_up()
 
+## Runes can't be rerolled, skipped or banished: one of the three is taken.
+func _choosing_rune() -> bool:
+	return not current_level_up_options.is_empty() and is_rune(current_level_up_options[0])
+
+func _choosing_big_rune() -> bool:
+	return not current_level_up_options.is_empty() and is_big_rune(current_level_up_options[0])
+
 func _unlock_choice() -> void:
 	_choice_locked = false
 
 func reroll_power_choices() -> bool:
-	if rerolls <= 0 or GameState.screen != "level_up":
+	if rerolls <= 0 or GameState.screen != "level_up" or _choosing_rune():
 		return false
 	rerolls -= 1
 	current_level_up_options = _roll_level_up_options()
@@ -2512,7 +2702,7 @@ func reroll_power_choices() -> bool:
 ## Descartar: that option never comes back this run; its card is replaced
 ## by a fresh one (evolutions can't be banished).
 func banish_option(option_id: String) -> bool:
-	if banishes <= 0 or GameState.screen != "level_up" or AbilityCatalog.is_evolution(option_id) or option_id not in current_level_up_options:
+	if banishes <= 0 or GameState.screen != "level_up" or AbilityCatalog.is_evolution(option_id) or is_rune(option_id) or option_id not in current_level_up_options:
 		return false
 	banishes -= 1
 	banished.append(option_id)

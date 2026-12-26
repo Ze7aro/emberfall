@@ -5,7 +5,7 @@ class_name EmberfallPlayer
 const FEET_OFFSET := Vector2(0, 19)
 
 signal died
-const BASE_MAX_HP := 6 # 3 hearts, 2 half-heart units each
+const BASE_MAX_HP := 10 # 5 hearts, 2 half-heart units each
 const DEFAULT_SPRITE_FOLDER := "variante_01_baculo (Vaelor)"
 const SPRITE_SCALE := 0.38 # 256px source frames down to ~97px on screen
 const BASE_ATTACK_INTERVAL := 1.2 # seconds between weapon attacks; game_world scales it (Enfriamiento, hero, weapon level)
@@ -20,6 +20,9 @@ var _regen_accum := 0.0
 var _sprite: AnimatedSprite2D
 var _facing_right := true
 var _attack_anim_time := 0.0
+var _attack_length := CharacterAnimations.ATTACK_TIME
+## Side of the enemy being attacked (-1, 1), or 0 to face the way it walks.
+var _attack_side := 0
 var _camera: Camera2D
 var _hit_shake_time := 0.0
 var _hit_shake_strength := 3.0
@@ -50,7 +53,7 @@ func setup(owner: Node) -> void:
 	feet.position = FEET_OFFSET
 	add_child(feet)
 	var hero_data := GameState.get_character_data(GameState.selected_character_id)
-	max_hp += GameState.permanent_health + GameState.get_equipped_bonus("health")
+	max_hp += GameState.get_equipped_bonus("health")
 	if hero_data != null:
 		max_hp = maxi(2, max_hp + hero_data.hp_modifier)
 	hp = max_hp
@@ -65,7 +68,13 @@ func setup(owner: Node) -> void:
 
 	var folder := GameState.selected_character_sprite_folder if GameState.selected_character_sprite_folder != "" else DEFAULT_SPRITE_FOLDER
 	_sprite = AnimatedSprite2D.new()
-	_sprite.sprite_frames = CharacterAnimations.build_sprite_frames(folder)
+	var melee := hero_data != null and hero_data.is_melee()
+	var paired := hero_data != null and hero_data.paired
+	_sprite.sprite_frames = CharacterAnimations.build_sprite_frames(folder, melee, paired)
+	if melee:
+		_attack_length = CharacterAnimations.MELEE_TIME
+	elif paired:
+		_attack_length = CharacterAnimations.GUN_TIME
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
 	add_child(_sprite)
@@ -116,7 +125,7 @@ func _update_animation(input: Vector2, delta: float) -> void:
 		_facing_right = input.x > 0.0
 		projectile_origin.position.x = absf(projectile_origin.position.x) * (1.0 if _facing_right else -1.0)
 	if _attack_anim_time > 0.0:
-		_sprite.flip_h = not _facing_right
+		_sprite.flip_h = _attack_faces_left()
 		_attack_anim_time = maxf(0.0, _attack_anim_time - delta)
 		return
 	_sprite.flip_h = false
@@ -126,11 +135,22 @@ func _update_animation(input: Vector2, delta: float) -> void:
 		_sprite.play(target)
 
 ## Called by game_world when the hero's own weapon fires. The attack art only
-## faces right: it is mirrored while the hero faces left.
-func play_attack() -> void:
-	_attack_anim_time = 2.0 / CharacterAnimations.ATTACK_FPS
-	_sprite.flip_h = not _facing_right
-	_sprite.play("attack")
+## faces right: it is mirrored when the enemy (`aim`) is to the left, or while
+## the hero faces left if there is no aim. `second_hand` uses the other arm.
+func play_attack(aim := Vector2.ZERO, second_hand := false) -> void:
+	_attack_anim_time = _attack_length
+	_attack_side = int(signf(aim.x))
+	_sprite.flip_h = _attack_faces_left()
+	_sprite.stop()
+	_sprite.play("attack_b" if second_hand and _sprite.sprite_frames.has_animation("attack_b") else "attack")
+
+func _attack_faces_left() -> bool:
+	return _attack_side < 0 if _attack_side != 0 else not _facing_right
+
+## Tip of each gun in Cinder's attack art, on the side it aims at.
+func gun_position(aim: Vector2, second_gun: bool) -> Vector2:
+	var tip := Vector2(28, -8) if second_gun else Vector2(38, -13)
+	return global_position + Vector2(-tip.x if aim.x < 0.0 else tip.x, tip.y)
 
 func _tick_regen(delta: float) -> void:
 	var rate: float = game.regen_per_second()

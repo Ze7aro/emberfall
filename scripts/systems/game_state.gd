@@ -1171,7 +1171,7 @@ func buy_upgrade(kind: String) -> bool:
 	save()
 	return true
 
-## Upgrades above `kind` in the tree still without a level.
+## Upgrades `kind` hangs from in the tree still without a level.
 func missing_upgrades_for(kind: String) -> Array[String]:
 	return UpgradeCatalog.above(kind).filter(func(other): return get_upgrade_level(other) <= 0)
 
@@ -2025,7 +2025,7 @@ func save_payload() -> Dictionary:
 		"damage": permanent_damage, "health": permanent_health, "speed": permanent_speed, "gems": gems, "essence": essence,
 		"hourglasses": hourglasses, "hourglass_ends_at": hourglass_ends_at, "hourglass_seen_at": _hourglass_seen_at,
 		"hourglass_ad_at": hourglass_ad_at, "login_claims": login_claims, "login_last_day": login_last_day,
-		"permanent_upgrades": permanent_upgrades, "run_stats": run_stats, "unlocked_abilities": unlocked_abilities,
+		"permanent_upgrades": permanent_upgrades, "upgrades_version": UpgradeCatalog.VERSION, "run_stats": run_stats, "unlocked_abilities": unlocked_abilities,
 		"hero_stats": hero_stats, "unlocked_weapons": unlocked_weapons,
 		"discovered_abilities": discovered_abilities, "discovered_evolutions": discovered_evolutions, "bestiary": bestiary,
 		"music": music_enabled, "effects": effects_enabled, "tutorial_completed": tutorial_completed,
@@ -2163,8 +2163,8 @@ func load_data(data: Dictionary) -> void:
 	login_last_day = maxi(-1, _safe_int(data.get("login_last_day"), -1))
 	high_score = maxi(0, _safe_int(data.get("high_score"), 0))
 	permanent_damage = clampi(_safe_int(data.get("damage"), 0), 0, 10)
-	# Vitalidad went from 10 levels to 6: the levels past it are paid
-	# back once (the save then holds the new max).
+	# Vitalidad (up to 10 levels of ½ heart) became Escudos (3): the levels
+	# past it are paid back once (the save then holds the new max).
 	var saved_health := clampi(_safe_int(data.get("health"), 0), 0, 10)
 	permanent_health = mini(saved_health, UpgradeCatalog.max_level("health"))
 	gold += UpgradeCatalog.cost_between("health", permanent_health, saved_health)
@@ -2176,6 +2176,11 @@ func load_data(data: Dictionary) -> void:
 			gold += UpgradeCatalog.refund(str(key), _safe_int(stored_upgrades[key], 0))
 			if UpgradeCatalog.has(str(key)) and str(key) not in UpgradeCatalog.LEGACY_IDS:
 				permanent_upgrades[str(key)] = clampi(_safe_int(stored_upgrades[key], 0), 0, UpgradeCatalog.max_level(str(key)))
+	if _safe_int(data.get("upgrades_version"), 0) < UpgradeCatalog.VERSION:
+		for half: String in UpgradeCatalog.SPLIT:
+			var level := int(permanent_upgrades.get(UpgradeCatalog.SPLIT[half], 0))
+			if level > 0 and not permanent_upgrades.has(half):
+				permanent_upgrades[half] = level
 	var stored_stats = data.get("run_stats", {})
 	if stored_stats is Dictionary:
 		for key in run_stats.keys():

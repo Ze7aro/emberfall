@@ -168,8 +168,6 @@ Pixel art game enemy sprite, 320x320 canvas, transparent background, dark fantas
 
 No afectan la dirección, pero se notan y se corrigen borrando píxeles en un editor:
 
-- `variante_08_espadon_dos_manos (Kaelgor)`: `walk_left_00`, `walk_left_01`, `walk_right_00` y
-  `walk_right_01` tienen un pedazo de otro cuadro debajo de los pies.
 - `variante_06_baculo (Halvek)`: `attack_00` tiene un resto a la izquierda, `attack_01` está cortado de ese lado, y el
   personaje está dibujado más chico que los demás.
 - `idle.png` de los tres jefes: resto de la pose vecina en el borde.

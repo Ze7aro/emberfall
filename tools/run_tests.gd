@@ -24,9 +24,14 @@ func _run() -> void:
 	_clock = root.get_node("GameClock")
 	_state.persistence_enabled = false
 	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
-	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "ofertas_gratis_diarias", "toque_en_casillero", "cantidad_visible", "missions", "upgrades", "upgrade_tree", "translation", "language_setting",
+	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "ofertas_gratis_diarias", "toque_en_casillero", "cantidad_visible", "missions", "upgrades", "upgrade_tree", "mejoras_divididas", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "reloj_confiable", "reloj_adelantado", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras"]
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "runas", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "gema_dorada", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "golpe_cuerpo_a_cuerpo", "dos_pistolas", "dos_punos", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "reloj_confiable", "reloj_adelantado", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "jefes_del_glaciar", "jefe_pelea_solo", "nieve_debajo_de_los_menus", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras"]
+	# Una prueba que no está en la lista nunca corre: que se note.
+	for method in get_script().get_script_method_list():
+		var id := str(method["name"]).trim_prefix("_test_")
+		if str(method["name"]).begins_with("_test_") and id not in tests and (method["args"] as Array).is_empty():
+			_failed.append("sin registrar en la lista: %s" % id)
 	var part := _part()
 	for index in tests.size():
 		if index % part.y != part.x:
@@ -490,7 +495,7 @@ func _test_jefes_con_sus_ajustes() -> void:
 	_reset_run_state()
 	var boss_script: GDScript = load("res://scripts/components/boss_enemy.gd")
 	var expected := { # capítulo: [vida, velocidad, ritmo]
-		1: [900, 1.0, 1.0], 2: [1125, 0.85, 1.1], 3: [990, 1.1, 0.8], 4: [1125, 0.85, 1.1], 5: [990, 1.1, 0.8],
+		1: [900, 1.0, 1.0], 2: [1125, 0.85, 1.1], 3: [990, 1.1, 0.8], 4: [2812, 0.85, 0.6], 5: [2970, 1.1, 0.5],
 		101: [900, 1.0, 1.0], 102: [1125, 0.85, 1.1],
 	}
 	var hero := Node2D.new()
@@ -508,6 +513,103 @@ func _test_jefes_con_sus_ajustes() -> void:
 		world.free()
 	hero.free()
 	_state.current_stage_context = {}
+	_reset_run_state()
+
+## Capítulos 4 y 5: los ataques de área toman medio anillo, con salida a pie.
+func _test_jefes_del_glaciar() -> void:
+	_reset_run_state()
+	var stage := STAGE_ONE.duplicate()
+	stage["chapter"] = 4
+	_state.begin_stage(stage)
+	_state.screen = "playing"
+	var world := _make_world()
+	world.debug.run("boss")
+	var boss: Node2D = world.boss
+	var ring: Node2D = world.boss_ring()
+	var walk: float = 220.0 * 0.9 * boss.telegraph_time # el héroe más lento
+	var fair := true
+	var caught := true
+	for i in 60:
+		var spot := Vector2.from_angle(randf() * TAU) * randf_range(0.0, ring.RADIUS - ring.HERO_MARGIN)
+		world.player.position = ring.position + spot
+		boss.position = ring.position + Vector2.from_angle(randf() * TAU) * randf_range(0.0, 380.0)
+		boss._begin_pattern()
+		caught = caught and boss._in_half()
+		var depth: float = spot.dot(boss._half_side)
+		world.player.position -= boss._half_side * (depth + 1.0)
+		fair = fair and depth < walk and not boss._in_half() and world.player.position.distance_to(ring.position) <= ring.RADIUS
+	_expect(caught, "el héroe siempre queda en la mitad atacada")
+	_expect(fair, "y siempre puede salir a pie, sin dejar el anillo")
+	var zones: Array = boss._zone_points()
+	_expect(zones.size() == 10 and zones.slice(1).all(func(at): return (at - ring.position).dot(boss._half_side) > 0.0 and at.distance_to(ring.position) < ring.RADIUS), "las zonas llenan esa mitad")
+	_drop_world(world)
+	# El mini-jefe: más vida y un golpe de medio círculo.
+	var life := {}
+	for chapter in [3, 4, 5]:
+		stage["chapter"] = chapter
+		_reset_run_state()
+		_state.begin_stage(stage)
+		_state.screen = "playing"
+		world = _make_world()
+		var mini: Node2D = world._spawn_enemy_at(world.player.position + Vector2(120, 0), 2, 2)
+		life[chapter] = mini.max_hp
+		var stopped := false
+		for i in 40:
+			stopped = mini._tick_swipe(0.05) or stopped
+		_expect(stopped == (chapter >= 4), "capítulo %d: el mini-jefe %s ataque de área" % [chapter, "tiene" if chapter >= 4 else "no tiene"])
+		if stopped:
+			_expect(mini._swipe.hits(Vector2(-150, 60)) and not mini._swipe.hits(Vector2(30, 0)) and not mini._swipe.hits(Vector2(-200, 0)), "pega en el medio círculo de adelante")
+			var before: int = world.player.hp
+			world.hero_shield = 0
+			world._run_upgrades = {}
+			world._equip = {}
+			world.player.invulnerable = 0.0
+			mini.hit_clock = 5.0
+			for i in 20:
+				mini._tick_swipe(0.05)
+			_expect(world.player.hp < before, "y quita vida si no te corres")
+		_drop_world(world)
+	_expect(life[4] > life[3] * 2 and life[5] == life[4], "y más vida desde el capítulo 4 (%s)" % str(life))
+	_reset_run_state()
+
+## La nieve es del mapa: el HUD, la pausa y la subida de nivel van encima.
+func _test_nieve_debajo_de_los_menus() -> void:
+	_reset_run_state()
+	var stage := STAGE_ONE.duplicate()
+	stage["chapter"] = 4
+	_state.begin_stage(stage)
+	var world := _make_world()
+	var snow: Array = world.get_children().filter(func(c): return c is CanvasLayer)
+	var ui: CanvasLayer = load("res://scripts/ui.gd").new()
+	root.add_child(ui)
+	ui.setup(world)
+	_expect(snow.size() == 1 and snow[0].layer < ui.layer, "la nieve queda debajo de la interfaz")
+	ui.free()
+	_drop_world(world)
+	_reset_run_state()
+
+## Al aparecer el jefe, los demás enemigos se van y no vienen más.
+func _test_jefe_pelea_solo() -> void:
+	for chapter in [1, ChapterCatalog.THEME_VOID]:
+		_reset_run_state()
+		var stage := STAGE_ONE.duplicate()
+		stage["chapter"] = chapter
+		_state.begin_stage(stage)
+		_state.screen = "playing"
+		var world := _make_world()
+		for i in 6:
+			world._spawn_enemy_at(world.player.position + Vector2(200 + i * 20, 0), 0)
+			world.spawn_enemy()
+		world.spawn_elite(1)
+		var kills: int = world.kills
+		var drops: int = world.pickups.size()
+		world.spawn_boss()
+		_expect(world.enemies.all(func(e): return not is_instance_valid(e) or e.dead or e.is_boss), "tema %d: queda solo el jefe" % chapter)
+		_expect(world.kills == kills and world.pickups.size() == drops, "sin contar bajas ni soltar premios")
+		_expect(world._boss_on_field(), "y ya no aparecen enemigos")
+		if world.arena() != null:
+			_expect(world.arena()._rifts.all(func(rift): return rift.pending.is_empty()), "ni quedan saliendo de las grietas")
+		_drop_world(world)
 	_reset_run_state()
 
 ## Runs the arena (and its rifts) for `seconds` without waiting for frames.
@@ -990,7 +1092,7 @@ func _test_experiencia() -> void:
 	var world := _make_world()
 	world._run_upgrades = {}
 	world._equip = {}
-	var table := {1: 15.0, 2: 10.0, 3: 10.0, 4: 8.0, 5: 6.0, 6: 5.0, 7: 4.0, 8: 3.0, 9: 3.0, 10: 2.0, 11: 2.0, 12: 1.0, 14: 1.0, 15: 0.5, 19: 0.5, 20: 0.25, 60: 0.25}
+	var table := {1: 15.0, 2: 10.0, 3: 10.0, 4: 8.0, 5: 6.0, 6: 5.0, 7: 4.0, 8: 3.0, 9: 3.0, 10: 2.0, 11: 2.0, 12: 1.5, 14: 1.5, 15: 0.75, 19: 0.75, 20: 0.4, 60: 0.4}
 	for hero_level in table:
 		for tier in 3:
 			world.level = hero_level
@@ -1016,20 +1118,57 @@ func _test_experiencia() -> void:
 	world.xp = 0
 	world._run_upgrades = {"growth": 1}
 	world.collect_gem(1)
-	_expect(world.xp == 52, "el bono de experiencia se nota aunque la gema dé 0,5 %")
+	_expect(world.xp == 78, "el bono de experiencia se nota aunque la gema dé 0,75 %")
 	world.level = 20
 	world.xp = 0
 	world.collect_gem(1)
-	_expect(world.xp == 26, "y aunque dé 0,25 %")
+	_expect(world.xp == 42, "y aunque dé 0,4 %")
 	# Una partida completa junta unas 2000 gemas celestes: sin bonos llega a
-	# cerca del nivel 21 (antes pasaba del 30).
+	# cerca del nivel 23 (la gema dorada suma aparte).
 	world._run_upgrades = {}
 	world.level = 1
 	world.xp = 0
 	world.collect_gem(2000)
 	world.pending_levels = 0
-	_expect(world.level >= 20 and world.level <= 22, "2000 gemas dan el nivel %d (entre 20 y 22)" % world.level)
+	_expect(world.level >= 22 and world.level <= 24, "2000 gemas dan el nivel %d (entre 22 y 24)" % world.level)
 	_drop_world(world)
+	_reset_run_state()
+
+## Gemas doradas entre las que sueltan 1500 enemigos comunes.
+func _golden_drops(world: Node) -> int:
+	seed(7)
+	var enemy: Node = world._spawn_enemy_at(Vector2(400, 0), 0)
+	var golden := 0
+	for i in 1500:
+		world._on_enemy_killed(enemy)
+		for orb in world.orbs.duplicate():
+			golden += int(orb.tier == 2)
+			orb.free()
+		world.orbs.clear()
+		for pickup in world.pickups.duplicate():
+			pickup.free()
+		world.pickups.clear()
+	return golden
+
+## La dorada sale de enemigos comunes solo después de matar al mini-jefe.
+func _test_gema_dorada() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._on_enemy_killed(world._spawn_enemy_at(Vector2(400, 0), 0, 1))
+	_expect(world._elite_kills == 1 and _golden_drops(world) == 0, "con un élite todavía no salen doradas")
+	world._on_enemy_killed(world._spawn_enemy_at(Vector2(400, 0), 0, 2))
+	_expect(world.orbs.any(func(orb): return orb.tier == 2), "el mini-jefe suelta una dorada")
+	var golden := _golden_drops(world)
+	# 1500 x 85 % x 3 % = 38 de promedio.
+	_expect(golden >= 20 and golden <= 60, "después salen de los comunes (%d de 1500)" % golden)
+	var saved: Dictionary = _through_json(world.capture_snapshot())
+	_drop_world(world)
+	_reset_run_state()
+	_state.active_run = saved
+	var resumed := _make_world(_state.prepare_resume())
+	_expect(resumed._miniboss_kills == 1, "y siguen saliendo al reanudar la partida")
+	_drop_world(resumed)
 	_reset_run_state()
 
 ## Una partida guardada antes del cambio guardaba puntos: se convierte.
@@ -1235,36 +1374,89 @@ func _test_upgrades() -> void:
 	if "upgrade_levels" in _state:
 		_state.upgrade_levels = stored
 
-## El árbol: una fila se abre cuando todas las de arriba tienen un nivel.
+## El árbol: tres ramas independientes; una mejora se abre cuando todas las
+## que tiene conectadas arriba tienen un nivel.
 func _test_upgrade_tree() -> void:
 	_expect(load("res://scripts/ui/PermanentUpgradesScreen.gd").can_instantiate(), "la pantalla de Progreso compila")
 	var catalogue = load("res://scripts/data/upgrade_catalog.gd")
 	var ids: Array = []
-	for row in catalogue.TREE:
-		ids.append_array(row)
+	for branch in catalogue.BRANCHES:
+		var places := {}
+		for id in branch.nodes:
+			var node: Array = branch.nodes[id]
+			ids.append(id)
+			places[Vector2(node[0], node[1])] = true
+			_expect(node[0] <= branch.columns - 1, "%s entra en su rama" % id)
+			for parent in node[2]:
+				_expect(branch.nodes.has(parent) and branch.nodes[parent][1] < node[1], "%s cuelga de una de arriba de su misma rama" % id)
+		_expect(places.size() == branch.nodes.size(), "no hay dos mejoras en el mismo lugar (%s)" % branch.name)
 	_expect(ids.size() == catalogue.UPGRADES.size(), "el árbol tiene todas las mejoras, sin repetir")
 	for entry in catalogue.UPGRADES:
 		_expect(str(entry.id) in ids, "está en el árbol: %s" % entry.id)
+		_expect(catalogue.icon(entry.id) != null, "tiene ícono: %s" % entry.id)
 	var gold_before: int = _state.gold
 	var levels := {}
 	for id in ids:
 		levels[id] = _state.get_upgrade_level(id)
 		_state.set_upgrade_level(id, 0)
 	_state.gold = 1000000
-	for row in catalogue.TREE:
-		for id in row:
-			_expect(_state.is_upgrade_unlocked(id), "con todo lo de arriba se abre: %s" % id)
-		var below: int = catalogue.TREE.find(row) + 1
-		for i in row.size():
-			if below < catalogue.TREE.size():
-				var locked: String = catalogue.TREE[below][0]
-				_expect(not _state.buy_upgrade(locked) and _state.get_upgrade_level(locked) == 0, "falta una de arriba: no se compra %s" % locked)
-			_expect(_state.buy_upgrade(row[i]), "se compra %s" % row[i])
-	_state.set_upgrade_level("damage", 0)
-	_expect(_state.is_upgrade_unlocked("regen"), "una mejora que ya se tiene sigue abierta")
+	for branch in catalogue.BRANCHES:
+		for id in branch.nodes:
+			for parent in branch.nodes[id][2]:
+				_state.set_upgrade_level(parent, 0)
+				_expect(not _state.buy_upgrade(id) and _state.get_upgrade_level(id) == 0, "sin %s no se compra %s" % [parent, id])
+				_state.set_upgrade_level(parent, 1)
+			_expect(_state.buy_upgrade(id), "con lo de arriba se compra %s, sin mirar las otras ramas" % id)
+	_state.set_upgrade_level("regen", 0)
+	_expect(_state.is_upgrade_unlocked("invuln"), "una mejora que ya se tiene sigue abierta")
 	for id in ids:
 		_state.set_upgrade_level(id, levels[id])
 	_state.gold = gold_before
+
+## Las mejoras que se dividieron en dos (imán, cazajefes) y las de elemento.
+func _test_mejoras_divididas() -> void:
+	var before: Dictionary = _through_json(_state.save_payload())
+	var old: Dictionary = before.duplicate(true)
+	old.erase("upgrades_version")
+	old["permanent_upgrades"] = {"magnet": 2, "boss_damage": 1}
+	_state.load_data(old)
+	_expect(_state.get_upgrade_level("magnet_gold") == 2 and _state.get_upgrade_level("elite_damage") == 1, "un guardado viejo conserva el nivel en las dos mitades")
+	var fresh: Dictionary = _through_json(_state.save_payload())
+	fresh["permanent_upgrades"] = {"magnet": 2}
+	_state.load_data(fresh)
+	_expect(_state.get_upgrade_level("magnet_gold") == 0, "uno nuevo no regala la otra mitad")
+	_state.load_data(before)
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._equip = {}
+	world._run_upgrades = {}
+	var crit: float = world.crit_multiplier()
+	world._run_upgrades = {"magnet": 1, "magnet_gold": 3, "crit_damage": 2, "fire_damage": 3}
+	_expect(is_equal_approx(world.pickup_radius(), 100.0) and is_equal_approx(world.pickup_radius("magnet_gold"), 140.0), "cada imán tiene su radio")
+	_expect(is_equal_approx(world.crit_multiplier(), crit + 0.2) and is_zero_approx(world.crit_chance()), "Daño crítico no cambia la probabilidad")
+	_expect(is_equal_approx(world.element_multiplier("fire"), 1.24) and is_equal_approx(world.element_multiplier("ice"), 1.0) and is_equal_approx(world.element_multiplier(""), 1.0), "Fuego solo sube el fuego")
+	_expect(AbilityCatalog.element("meteor", false) == "fire" and AbilityCatalog.element("slash", false) == "", "cada habilidad tiene su elemento")
+	_expect(AbilityCatalog.element("arma:variante_13", false) == "" and AbilityCatalog.element("arma:variante_13", true) == "electric", "los puños son eléctricos al evolucionar")
+	world._run_upgrades = {"boss_damage": 3, "elite_damage": 1, "fire_damage": 3}
+	var dealt := func(tier: int, boss: bool, source: String) -> int:
+		var enemy: Node2D = world._spawn_enemy_at(world.player.position + Vector2(300, 0), 0)
+		enemy.elite_tier = tier
+		enemy.is_boss = boss
+		enemy.max_hp = 100000
+		enemy.hp = 100000
+		world._apply_damage(enemy, 100, false, false, source)
+		var lost: int = 100000 - int(enemy.hp)
+		enemy.is_boss = false
+		world.enemies.erase(enemy)
+		enemy.queue_free()
+		return lost
+	_expect(dealt.call(0, false, "slash") == 100, "un enemigo común recibe el daño normal")
+	_expect(dealt.call(1, false, "slash") == 110, "Cazaélites sube el daño a élites")
+	_expect(dealt.call(2, false, "slash") == 130 and dealt.call(0, true, "slash") == 130, "Cazajefes, a mini-jefes y jefes")
+	_expect(dealt.call(0, false, "fire") == 124, "Fuego sube el daño de Aura Ígnea")
+	_drop_world(world)
+	_reset_run_state()
 
 # --- Idioma --------------------------------------------------------------------
 
@@ -1286,8 +1478,7 @@ func _test_translation() -> void:
 		"· Nv.1/5  ·  ✓ ÁREA": "· Lv.1/5  ·  ✓ AREA",
 		"Tienes 1 de 3. Te faltan 2 más iguales.": "You have 1 of 3. You need 2 more.",
 		"VAELOR": "VAELOR",
-		"Primero consigue: Vitalidad, Movilidad": "Get first: Vitality, Mobility",
-		"Primero consigue: Amplitud, Rebote, Regeneración y 10 más": "Get first: Reach, Bounce, Regen and 10 more",
+		"Primero consigue: Escudos, Movilidad": "Get first: Shields, Mobility",
 		"12 / 30": "12 / 30",
 		# Partida guardada: tarjeta de Inicio, pausa y confirmaciones.
 		"07:32  ·  NV. 8": "07:32  ·  LV. 8",
@@ -2538,19 +2729,19 @@ func _test_cofre_bonos() -> void:
 	_state.begin_stage(STAGE_ONE)
 	var world := _make_world()
 	var skills_before: Dictionary = world.skills.duplicate()
-	for epic in [false, true]:
+	for i in 2:
 		world.run_bonuses = {}
-		world._open_chest(epic)
+		world._open_chest(false)
 		_expect(world.run_bonuses.size() == 2, "el cofre da 2 bonos distintos")
 		for id in world.run_bonuses:
-			_expect(world.run_bonuses[id] == world.CHEST_BONUSES[id]["value"] * (2.0 if epic else 1.0), "valor del bono %s" % id)
+			_expect(world.run_bonuses[id] == world.CHEST_BONUSES[id]["value"], "valor del bono %s" % id)
 		_expect(world._floating_text.lines.size() == 3, "el texto flotante muestra los 2 bonos y el oro")
 	# A ready evolution is left for the level-up cards.
 	world.skills["fire"] = 5
 	world.passives["vitality"] = 5
 	skills_before["fire"] = 5
 	for i in 20:
-		world._open_chest(true)
+		world._open_chest(false)
 	_expect(world.skills == skills_before and world.passives == {"vitality": 5} and world.evolved.is_empty(), "el cofre no da habilidades ni evoluciones")
 	world.run_bonuses = {}
 	var stats := func() -> Dictionary:
@@ -2570,6 +2761,81 @@ func _test_cofre_bonos() -> void:
 	var resumed := _make_world(snapshot)
 	_expect(resumed.run_bonuses == {"damage": 8.0, "area": 4.0}, "los bonos vuelven al reanudar la partida")
 	_drop_world(resumed)
+	_reset_run_state()
+
+## Runas: mayores en el cofre del mini-jefe, chicas al subir con todo al máximo.
+func _test_runas() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._equip = {}
+	world._run_upgrades = {}
+	_state.screen = "playing"
+	for stat in world.RUNES:
+		var big: float = world.rune_value(world.RUNE_BIG + stat)
+		_expect(big >= 15.0 or (stat == "amount" and big == 1.0), "la runa mayor de %s da 15 o más" % stat)
+		_expect(UpgradeCatalog.icon(world.RUNES[stat].icon) != null, "%s tiene ícono" % stat)
+	world._open_chest(true)
+	var options: Array = Array(world.current_level_up_options)
+	_expect(_state.screen == "level_up" and options.size() == 3 and options.all(func(o): return world.is_big_rune(o)), "el cofre del mini-jefe ofrece 3 runas mayores")
+	_expect(options[0] != options[1] and options[1] != options[2] and options[0] != options[2], "distintas")
+	_expect(world.run_bonuses.is_empty(), "y nada más hasta elegir")
+	var ui: CanvasLayer = load("res://scripts/ui.gd").new()
+	root.add_child(ui)
+	ui.setup(world)
+	ui.show_level_up()
+	_expect(ui.panel != null, "el panel de runas se arma")
+	ui.free()
+	world.skip_level_up()
+	_expect(_state.screen == "level_up" and world.pending_runes == 1, "la runa del cofre no se saltea")
+	_expect(not world.banish_option(options[0]), "ni se descarta")
+	var rerolls: int = world.rerolls
+	_expect(not world.reroll_power_choices() and world.rerolls == rerolls and Array(world.current_level_up_options) == options, "ni se cambia")
+	# Con un nivel también pendiente: primero la runa, después el nivel, sin perder ninguno.
+	world.pending_levels = 1
+	var saved: Dictionary = _through_json(world.capture_snapshot())
+	var picked: String = world.current_level_up_options[0]
+	world.choose_power(picked)
+	_expect(world.run_bonuses == {world.rune_stat(picked): world.rune_value(picked)}, "la runa elegida suma lo suyo")
+	_expect(world.pending_runes == 0 and world.pending_levels == 1 and not world.is_rune(world.current_level_up_options[0]), "y sigue la subida de nivel")
+	_drop_world(world)
+	_state.screen = "menu"
+	_state.active_run = saved
+	var resumed := _make_world(_state.prepare_resume())
+	_expect(resumed.pending_runes == 1 and resumed.pending_levels == 1 and resumed.current_level_up_options[0] == picked, "al reanudar vuelve la misma elección")
+	resumed._choice_locked = false
+	resumed.choose_power(picked)
+	_drop_world(resumed)
+	# Todo al máximo.
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	world = _make_world()
+	world._equip = {}
+	world._run_upgrades = {}
+	_state.screen = "playing"
+	world.skills = {world.own_weapon_id(): 5, "fire": 5, "chain": 5, "meteor": 5}
+	for id in ["fire", "chain", "meteor", world.own_weapon_id()]:
+		world.evolved.append(id)
+	for id in ["might", "area", "duration", "regen"]:
+		world.passives[id] = AbilityCatalog.passive_max_level(id)
+	var gold: int = _state.gold
+	world.add_xp(world.XP_PER_LEVEL)
+	options = Array(world.current_level_up_options)
+	_expect(_state.screen == "level_up" and options.size() == 3 and options.all(func(o): return world.is_rune(o) and not world.is_big_rune(o)), "con todo al máximo, el nivel ofrece runas chicas")
+	_expect(not options.has(world.RUNE_SMALL + "amount") and _state.gold == gold, "sin proyectil extra ni oro de consuelo")
+	world.skip_level_up()
+	_expect(not world.reroll_power_choices() and not world.banish_option(options[0]) and _state.screen == "level_up" and Array(world.current_level_up_options) == options, "las runas chicas tampoco se cambian, saltean ni descartan")
+	world.choose_power(options[0])
+	_expect(_state.screen == "playing" and world.run_bonuses.size() == 1, "se elige una y sigue la partida")
+	# Cada runa mueve su estadística.
+	world.run_bonuses = {}
+	var before := [world.cooldown_multiplier(), world.amount_bonus(), world.proj_speed_multiplier()]
+	world.run_bonuses = {"cooldown": 15.0, "amount": 1.0, "proj_speed": 20.0}
+	_expect(is_equal_approx(world.cooldown_multiplier(), before[0] - 0.15) and world.amount_bonus() == before[1] + 1 and is_equal_approx(world.proj_speed_multiplier(), before[2] + 0.2), "enfriamiento, proyectil y velocidad de proyectil")
+	world.run_bonuses = {"cooldown": 90.0}
+	for i in 20:
+		_expect(not world._roll_runes(true).has(world.RUNE_BIG + "cooldown"), "al tope de enfriamiento ya no se ofrece")
+	_drop_world(world)
 	_reset_run_state()
 
 ## Amplitud adds projectiles to the abilities, never to the basic attack.
@@ -2621,23 +2887,33 @@ func _test_oro_por_moneda() -> void:
 	_reset_run_state()
 
 ## player.gd's BASE_MAX_HP (the class can't be named here: it needs the autoloads).
-const PLAYER_BASE_HP := 6
+const PLAYER_BASE_HP := 10
 
-## Mages: 1 red heart and a shield that absorbs one hit (and doesn't recharge).
+## Mages: 3 red hearts and a shield that absorbs one hit (and doesn't recharge).
 func _test_escudo_de_magos() -> void:
 	_reset_run_state()
 	var mages: Array = []
 	for data in CharacterCatalog.load_all():
 		if data.start_shield > 0:
 			mages.append(str(data.id))
-			_expect(PLAYER_BASE_HP + data.hp_modifier == 2 and data.weapon == "baculo", "%s: 1 corazón de base y báculo" % data.display_name)
+			_expect(PLAYER_BASE_HP + data.hp_modifier == 6 and data.weapon == "baculo", "%s: 3 corazones de base y báculo" % data.display_name)
+		_expect(PLAYER_BASE_HP + data.hp_modifier >= 6 and PLAYER_BASE_HP + data.hp_modifier <= 12, "%s: entre 3 y 6 corazones de base" % data.display_name)
 	_expect(mages == ["variante_01", "variante_02", "variante_03", "variante_04", "variante_06", "variante_12"], "los magos son los 6 del báculo")
 	var hero_before: StringName = _state.selected_character_id
 	_state.selected_character_id = &"variante_01"
 	_state.begin_stage(STAGE_ONE)
+	var shields_before: int = _state.permanent_health
+	_state.set_upgrade_level("health", 3)
 	var world := _make_world()
-	var expected: int = maxi(2, PLAYER_BASE_HP + _state.permanent_health + _state.get_equipped_bonus("health") - 4)
-	_expect(world.player.max_hp == expected and world.player.hp == expected, "Vaelor empieza con 1 corazón más sus mejoras (%d)" % expected)
+	_expect(world.hero_shield == 4, "la mejora Escudos suma 3 al del mago")
+	_drop_world(world)
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	_state.set_upgrade_level("health", 0)
+	world = _make_world()
+	_state.set_upgrade_level("health", shields_before)
+	var expected: int = maxi(2, PLAYER_BASE_HP + _state.get_equipped_bonus("health") - 4)
+	_expect(world.player.max_hp == expected and world.player.hp == expected, "Vaelor empieza con 3 corazones más su equipo (%d)" % expected)
 	_expect(world.hero_shield == 1 and world.shield_charges() == 1, "y con un escudo")
 	_expect(is_instance_valid(world._aegis_bubble), "el escudo se ve alrededor del héroe")
 	_state.screen = "playing"
@@ -2729,6 +3005,119 @@ func _test_evoluciones_de_armas() -> void:
 		_expect(AbilityCatalog.weapon_evo_damage(id) >= 1.0 and AbilityCatalog.weapon_evo_power(id) > 0.0, "%s: daño ×%s, fuerza %s" % [id, AbilityCatalog.weapon_evo_damage(id), AbilityCatalog.weapon_evo_power(id)])
 
 ## Block chance from every source adds up, but never past ARMOR_BLOCK_CAP.
+## A world where `hero` holds its own weapon at `level`, with still enemies.
+func _duel(hero: String, level: int, spots: Array) -> Node:
+	_state.begin_stage(STAGE_ONE)
+	var data: CharacterData = load("res://resources/characters/%s.tres" % hero)
+	_state.selected_character_id = data.id
+	_state.selected_character_sprite_folder = data.sprite_folder
+	var world := _make_world()
+	world.set_process(false)
+	world.set_physics_process(false)
+	world._run_upgrades = {}
+	world._equip = {}
+	world.skills = {world.own_weapon_id(): level}
+	for enemy in world.enemies.duplicate():
+		enemy.free()
+	world.enemies.clear()
+	for spot: Vector2 in spots:
+		var enemy: Node = world._spawn_enemy_at(world.player.global_position + spot, 0)
+		enemy.max_hp = 100000
+		enemy.hp = 100000
+		enemy.set_physics_process(false)
+	return world
+
+func _attack_once(world: Node) -> bool:
+	var id: String = world.own_weapon_id()
+	return world._fire_weapon(id, AbilityCatalog.weapon_hero(id), AbilityCatalog.weapon_stats(world.skill_level(id)), 1.2)
+
+func _end_duel(world: Node, hero_before: Array) -> void:
+	_drop_world(world)
+	_reset_run_state()
+	_state.selected_character_id = hero_before[0]
+	_state.selected_character_sprite_folder = hero_before[1]
+
+func _test_golpe_cuerpo_a_cuerpo() -> void:
+	var hero_before := [_state.selected_character_id, _state.selected_character_sprite_folder]
+	for hero in ["variante_07", "variante_08", "variante_10", "variante_13", "variante_14"]:
+		# In front (left), just behind it, behind the hero, and out of reach.
+		var world := _duel(hero, 1, [Vector2(-60, 0), Vector2(-80, 5), Vector2(75, 0), Vector2(-135, 0)])
+		var foes: Array = world.enemies.duplicate()
+		world.player._facing_right = true
+		_expect(_attack_once(world), "%s ataca" % hero)
+		_expect(world.projectiles.is_empty(), "%s no dispara nada" % hero)
+		_expect(world.player._sprite.animation == "attack" and world.player._sprite.flip_h, "%s mira al enemigo aunque camine al otro lado" % hero)
+		var swings := _children_of(world, "melee_swing")
+		_expect(swings.size() == 1, "%s da un golpe" % hero)
+		_expect(foes[0].hp == foes[0].max_hp, "%s primero levanta el arma" % hero)
+		swings[0]._physics_process(0.11)
+		_expect(foes[0].hp < foes[0].max_hp and foes[1].hp < foes[1].max_hp, "%s golpea a los dos de adelante" % hero)
+		_expect(foes[2].hp == foes[2].max_hp, "%s no golpea a su espalda" % hero)
+		_expect(foes[3].hp == foes[3].max_hp, "%s no llega lejos" % hero)
+		var after_hit: int = foes[0].hp
+		swings[0]._physics_process(0.11)
+		_expect(foes[0].hp == after_hit, "%s daña una sola vez por golpe" % hero)
+		_end_duel(world, hero_before)
+		world = _duel(hero, 1, [Vector2(125, 0)])
+		_expect(not _attack_once(world), "%s no ataca a distancia" % hero)
+		_end_duel(world, hero_before)
+	var world := _duel("variante_07", 3, [Vector2(60, 0)])
+	_attack_once(world)
+	world._tick_weapon_bursts(1.0)
+	_expect(_children_of(world, "melee_swing").size() == 2, "en nivel 3 da dos golpes")
+	# The hero died or the enemy vanished during the windup.
+	world.enemies[0].free()
+	world.enemies.clear()
+	for swing in _children_of(world, "melee_swing"):
+		swing._physics_process(0.11)
+	_expect(true, "un objetivo que desaparece no rompe el golpe")
+	_end_duel(world, hero_before)
+
+func _test_dos_punos() -> void:
+	var hero_before := [_state.selected_character_id, _state.selected_character_sprite_folder]
+	var world := _duel("variante_13", 1, [Vector2(60, 0)])
+	_attack_once(world)
+	_expect(world.player._sprite.animation == "attack", "empieza con un puño")
+	world._tick_weapon_bursts(1.0)
+	_expect(world.player._sprite.animation == "attack_b", "y sigue con el otro")
+	var punches := _children_of(world, "melee_swing")
+	_expect(punches.size() == 2, "dos golpes por ataque")
+	var total := 0
+	for punch in punches:
+		total += int(punch.shot["damage"])
+	_expect(total == int(round(world.BASIC_ATTACK_BASE_DAMAGE * world.damage_multiplier())), "entre los dos suman el daño entero (%d)" % total)
+	var frames: SpriteFrames = world.player._sprite.sprite_frames
+	_expect(frames.get_frame_texture("attack", 1) != frames.get_frame_texture("attack_b", 1), "cada puño tiene su dibujo")
+	_end_duel(world, hero_before)
+
+func _test_dos_pistolas() -> void:
+	var hero_before := [_state.selected_character_id, _state.selected_character_sprite_folder]
+	var world := _duel("variante_11", 1, [Vector2(200, 0)])
+	for bonus in [0, 1]:
+		world._equip = {"damage": bonus * 0.5}
+		_attack_once(world)
+		var first: String = world.player._sprite.animation
+		world._tick_weapon_bursts(1.0)
+		var second: String = world.player._sprite.animation
+		_expect(first == "attack" and second == "attack_b", "dispara con una pistola y después con la otra")
+		_expect(world.projectiles.size() == 2, "dos balas por ataque")
+		var id: String = world.own_weapon_id()
+		var whole: int = int(round(world.BASIC_ATTACK_BASE_DAMAGE * world.damage_multiplier())) + 2 * int(round(world._eq("damage"))) 
+		var halves: Array = world.projectiles.map(func(p): return p.damage_amount)
+		_expect(halves[0] + halves[1] == whole and absi(halves[0] - halves[1]) <= 1, "%s: las dos mitades suman el daño entero (%s de %d)" % [id, halves, whole])
+		_expect(world.projectiles[0].position != world.projectiles[1].position, "cada bala sale de su pistola")
+		for shot in world.projectiles.duplicate():
+			shot.free()
+		world.projectiles.clear()
+	_end_duel(world, hero_before)
+	world = _duel("variante_11", 3, [Vector2(200, 0)])
+	_attack_once(world)
+	world._tick_weapon_bursts(1.0)
+	_expect(world.projectiles.size() == 4, "en nivel 3, dos balas por pistola")
+	_end_duel(world, hero_before)
+	var frames := CharacterAnimations.build_sprite_frames("variante_11_dos_pistolas (Cinder)", false, true)
+	_expect(frames.get_frame_count("walk_right") == 4 and frames.get_frame_count("walk_left") == 4, "camina con 4 cuadros")
+
 func _test_tope_de_bloqueo() -> void:
 	_reset_run_state()
 	_state.begin_stage(STAGE_ONE)
@@ -2755,23 +3144,23 @@ func _test_tope_de_bloqueo() -> void:
 ## once), armor health doesn't grow with level and the in-run passive gives
 ## half a heart.
 func _test_tope_de_corazones() -> void:
-	_expect(UpgradeCatalog.max_level("health") == 6, "Vitalidad permanente llega hasta el nivel 6")
+	_expect(UpgradeCatalog.max_level("health") == 3, "Escudos llega hasta el nivel 3")
 	var payload: Dictionary = _through_json(_state.save_payload())
 	var before: Dictionary = payload.duplicate(true)
 	payload["health"] = 10
 	payload["gold"] = 1000
 	_state.load_data(payload)
 	var refund := 0
-	for i in range(6, 10):
+	for i in range(3, 10):
 		refund += UpgradeCatalog.cost("health", i)
-	_expect(_state.permanent_health == 6 and _state.gold == 1000 + refund, "un guardado con nivel 10 queda en 6 y recupera %d de oro" % refund)
+	_expect(_state.permanent_health == 3 and _state.gold == 1000 + refund, "un guardado con Vitalidad 10 queda en 3 escudos y recupera %d de oro" % refund)
 	_state.load_data(_through_json(_state.save_payload()))
 	_expect(_state.gold == 1000 + refund, "la devolución se paga una sola vez")
-	payload["health"] = 4
+	payload["health"] = 2
 	_state.load_data(payload)
-	_expect(_state.permanent_health == 4 and _state.gold == 1000, "por debajo de 6 no cambia nada")
+	_expect(_state.permanent_health == 2 and _state.gold == 1000, "por debajo de 3 no cambia nada")
 	_state.set_upgrade_level("health", 10)
-	_expect(_state.permanent_health == 6, "no se puede pasar de 6")
+	_expect(_state.permanent_health == 3, "no se puede pasar de 3")
 	_state.load_data(before)
 	var armor := {"main": {"stat": "health", "base": 4.0}, "subs": [{"stat": "area", "base": 10.0}], "level": 60}
 	var stats := EquipmentCatalog.item_stats(armor)

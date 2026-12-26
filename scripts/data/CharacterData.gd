@@ -18,6 +18,18 @@ extends Resource
 @export var attack_aoe_every := 0 # 0 = never; every Nth attack hits everything in attack_aoe_radius instead of a single target
 @export var attack_aoe_frame_names: PackedStringArray = [] # frames shown for that Nth-attack AoE hit
 @export var attack_aoe_radius := 140.0
+@export_group("Cuerpo a cuerpo")
+@export var melee_reach := 0.0 # px from the hero; 0 = the weapon shoots. > 0 = it swings and nothing flies out
+@export var melee_arc := 140.0 # degrees covered by the swing, centered on the target
+@export var melee_targets := 3 # enemies hit per swing (weapon level 4 adds one)
+@export var melee_art_angle := 0.0 # degrees that turn the swing art so its front points right
+@export var melee_art_scale := 1.0
+@export var melee_art_turns := true # false = the art stays upright (ground cracks)
+@export_group("")
+@export var paired := false # every attack is a pair, one per hand (Cinder's guns, Raiken's fists), each with half the damage
+
+func is_melee() -> bool:
+	return melee_reach > 0.0
 
 ## Real per-hero identity (HERO-01): every launch hero gets exactly one clear
 ## advantage and one clear limitation instead of sharing identical stats.

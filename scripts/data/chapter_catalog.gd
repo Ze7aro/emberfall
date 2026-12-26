@@ -209,5 +209,12 @@ static func roster_folder(chapter: int, archetype_folder: String) -> String:
 		return ""
 	return ENEMY_DIR + str(roster[archetype_folder])
 
+## Campaign chapters whose boss and mini-boss are the tougher ones (the
+## dungeon themes, from 100 up, keep their own balance).
+const HARD_FROM := 4
+
+static func is_hard(chapter: int) -> bool:
+	return chapter >= HARD_FROM and chapter < 100
+
 static func boss_variant_name(chapter: int) -> String:
 	return str(info(chapter)["boss"])

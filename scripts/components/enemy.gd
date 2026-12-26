@@ -134,6 +134,20 @@ func _add_feet_collision() -> void:
 	feet.position = Vector2(0, 12)
 	add_child(feet)
 
+const HalfSwipe := preload("res://scripts/components/half_swipe.gd")
+## Extra life of the mini-bosses from ChapterCatalog.HARD_FROM on.
+const HARD_MINIBOSS_HP := 2.5
+var _swipe: HalfSwipe
+
+## Mini-bosses from chapter 4 on: true while they are at their area attack.
+func _tick_swipe(delta: float) -> bool:
+	if elite_tier < 2 or not ChapterCatalog.is_hard(_chapter()):
+		return false
+	if _swipe == null:
+		_swipe = HalfSwipe.new()
+		add_child(_swipe)
+	return _swipe.tick(self, delta)
+
 ## Élite / mini-jefe: same archetype behavior, much tougher, bigger and with
 ## a golden aura so it reads as "worth chasing" from across the screen.
 func make_elite(tier: int) -> void:
@@ -144,6 +158,9 @@ func make_elite(tier: int) -> void:
 	hp = int(hp * hp_mult)
 	max_hp = hp
 	contact_damage += 1
+	if tier >= 2 and ChapterCatalog.is_hard(_chapter()):
+		hp = int(hp * HARD_MINIBOSS_HP)
+		max_hp = hp
 	move_speed *= 0.9 if tier >= 2 else 0.95
 	gold_value *= 5 if tier >= 2 else 3
 
@@ -234,13 +251,17 @@ func _physics_process(delta: float) -> void:
 	_tick_status(delta)
 	if dead:
 		return
-	match archetype:
-		Archetype.SHOOTER:
-			_process_shooter(delta)
-		Archetype.CHARGER:
-			_process_charger(delta)
-		_:
-			_process_chase(delta)
+	if _tick_swipe(delta):
+		velocity = Vector2.ZERO
+		_check_contact(delta)
+	else:
+		match archetype:
+			Archetype.SHOOTER:
+				_process_shooter(delta)
+			Archetype.CHARGER:
+				_process_charger(delta)
+			_:
+				_process_chase(delta)
 	if _knockback.length_squared() > 1.0:
 		position += _knockback * delta
 		_knockback = _knockback.move_toward(Vector2.ZERO, 900.0 * delta)
@@ -374,7 +395,7 @@ func _tick_status(delta: float) -> void:
 		poison_tick_clock -= delta
 		if poison_tick_clock <= 0.0:
 			poison_tick_clock = 1.0
-			_status_damage(poison_damage * poison_stacks, "status/poison_tick.wav", poison_source)
+			_status_damage(poison_damage * poison_stacks, "poison", "status/poison_tick.wav", poison_source)
 			if _poison_refreshed and poison_stacks < poison_stack_cap:
 				poison_stacks += 1
 			_poison_refreshed = false
@@ -383,12 +404,16 @@ func _tick_status(delta: float) -> void:
 		burn_tick_clock -= delta
 		if burn_tick_clock <= 0.0:
 			burn_tick_clock = 1.0
-			_status_damage(burn_damage, "status/burn_tick.wav", burn_source)
+			_status_damage(burn_damage, "fire", "status/burn_tick.wav", burn_source)
 
 ## Damage from poison/burn ticks bypasses combat multipliers (crit, boost_damage)
 ## since it's a flat damage-over-time effect, but still grants kill rewards.
-func _status_damage(amount: int, sfx: String, source: String) -> void:
+## Only the permanent upgrade of its element raises it; ticks are so small
+## that the fraction is paid by chance instead of being rounded away.
+func _status_damage(amount: int, element: String, sfx: String, source: String) -> void:
 	SfxPlayer.play(sfx)
+	if is_instance_valid(game_ref) and game_ref.has_method("element_multiplier"):
+		amount = int(floorf(amount * game_ref.element_multiplier(element) + randf()))
 	if is_instance_valid(game_ref) and game_ref.has_method("spawn_damage_number"):
 		game_ref.spawn_damage_number(global_position, amount, false)
 	if is_instance_valid(game_ref) and game_ref.has_method("record_damage"):
