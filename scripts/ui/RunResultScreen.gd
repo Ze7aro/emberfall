@@ -52,6 +52,10 @@ func _ready() -> void:
 	box.add_child(_label("VICTORIA" if victory else "CAÍSTE", 34, accent))
 	var stage_name := str(GameState.last_stage_context.get("name", ""))
 	if stage_name != "":
+		if str(GameState.last_stage_context.get("type", "")) == "stage":
+			stage_name = "CAMPAÑA NORMAL · " + stage_name
+		elif HeroicCatalog.is_heroic(GameState.last_stage_context):
+			stage_name = "CAMPAÑA HEROICA · " + stage_name
 		box.add_child(_label(stage_name, 13, UiTheme.PURPLE))
 	box.add_child(_stats_row(summary))
 	box.add_child(_label(_rewards_text(summary, rewards), 14, GOLD))

@@ -15,7 +15,7 @@ const FLOOR_SHADE := Color(0.82, 0.82, 0.86)
 ## enemies (matched by the start of the file name, so roca_llameante counts
 ## as roca); the radius is a share of the drawn size, at the base of the
 ## prop. Flat or open ones (huesos, circulo_runico, fragmentos_hielo,
-## arbusto_congelado, arco_ruinas) are walked over.
+## arbusto_congelado, arco_ruinas) are walked over. DecorMotion moves them.
 const DECOR_SOLID := {
 	"pilar": 0.26, "calaveras": 0.3, "cristal": 0.3, "lapida": 0.28, "brasero": 0.28, "roca": 0.36,
 	"obelisco": 0.26, "tronco": 0.22,
@@ -32,7 +32,7 @@ var _floor_bg: ColorRect
 var _floor_sprite: Sprite2D
 var _floor_period := Vector2.ZERO
 var _decor_textures: Array = [] # [name, Texture2D]
-var _decor_chunks := {} # Vector2i -> Array[Sprite2D]
+var _decor_chunks := {} # Vector2i -> Array[Node2D]
 
 func setup(chapter: int) -> void:
 	_chapter = chapter
@@ -132,8 +132,7 @@ func _spawn_decor_chunk(chunk: Vector2i) -> Array[Node2D]:
 ## circle at its base that the hero and enemies bump into.
 func place_decor(at: Vector2, decor_name: String, tex: Texture2D, size: float, flip: bool) -> Array[Node2D]:
 	var made: Array[Node2D] = []
-	var decor := Sprite2D.new()
-	decor.texture = tex
+	var decor := DecorMotion.sprite(tex, at)
 	decor.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var k := size / float(maxi(tex.get_width(), tex.get_height()))
 	decor.scale = Vector2(k * (-1.0 if flip else 1.0), k)

@@ -1,6 +1,7 @@
 extends Control
 
 const UiTheme := preload("res://scripts/ui/UiTheme.gd")
+const DragScroll := preload("res://scripts/ui/DragScroll.gd")
 
 ## AUD-08: amount/cost/rarities now live only in GameState (COIN_OFFERS/
 ## ENERGY_OFFERS/CHEST_TIERS) — this screen just displays them and buys by
@@ -10,6 +11,11 @@ const BORDER := UiTheme.BORDER_SOFT
 const TURQ := UiTheme.ACCENT
 const GOLD := Color("f4bd4e")
 var content: VBoxContainer
+## Dragging anywhere (buttons included) scrolls; only a short tap buys.
+var _drag: DragScroll
+## Longer than this (ms) under the finger is a hold, not a tap.
+const TAP_MS := 350
+const COLUMNS := 3
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -34,31 +40,74 @@ func _rebuild() -> void:
 	if art != null:
 		add_child(art)
 	var scroll := ScrollContainer.new(); scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); scroll.offset_top = UiTheme.CONTENT_TOP; scroll.offset_bottom = -120; scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; add_child(scroll)
+	_drag = DragScroll.new(scroll)
+	_drag.tap_ms = TAP_MS
+	scroll.add_child(_drag, false, Node.INTERNAL_MODE_BACK)
 	var frame := MarginContainer.new(); frame.add_theme_constant_override("margin_left", 12); frame.add_theme_constant_override("margin_right", 12); frame.add_theme_constant_override("margin_top", 6); frame.add_theme_constant_override("margin_bottom", 18); frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.add_child(frame)
 	content = VBoxContainer.new(); content.custom_minimum_size = Vector2(0, 1520); content.size_flags_horizontal = Control.SIZE_EXPAND_FILL; content.add_theme_constant_override("separation", 10); frame.add_child(content)
 	var header := HBoxContainer.new(); header.custom_minimum_size = Vector2(0, 72); content.add_child(header)
 	var title := UiTheme.header("TIENDA", "La oscuridad también tiene sus recursos", 34); title.size_flags_horizontal = Control.SIZE_EXPAND_FILL; header.add_child(title)
 	_add_section("GEMAS")
-	var gem_grid := GridContainer.new(); gem_grid.columns = 3; gem_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL; gem_grid.add_theme_constant_override("h_separation", 5); gem_grid.add_theme_constant_override("v_separation", 6); content.add_child(gem_grid)
-	for i in GameState.GEM_OFFERS.size(): gem_grid.add_child(_product_card(GameState.GEM_OFFERS[i], "GEMAS", i))
+	_add_products(GameState.GEM_OFFERS, "GEMAS")
 	_add_section("MONEDAS")
-	var coins := GridContainer.new(); coins.columns = 3; coins.size_flags_horizontal = Control.SIZE_EXPAND_FILL; coins.add_theme_constant_override("h_separation", 5); coins.add_theme_constant_override("v_separation", 6); content.add_child(coins)
-	for i in GameState.COIN_OFFERS.size(): coins.add_child(_product_card(GameState.COIN_OFFERS[i], "MONEDAS", i))
+	_add_products(GameState.COIN_OFFERS, "MONEDAS")
 	_add_section("ENERGÍA")
-	var energy := HBoxContainer.new(); energy.add_theme_constant_override("separation", 5); content.add_child(energy)
-	for i in GameState.ENERGY_OFFERS.size(): energy.add_child(_product_card(GameState.ENERGY_OFFERS[i], "ENERGÍA", i))
+	_add_products(GameState.ENERGY_OFFERS, "ENERGÍA")
 	_add_section("ESENCIA")
-	var essence := HBoxContainer.new(); essence.add_theme_constant_override("separation", 5); content.add_child(essence)
-	for i in GameState.ESSENCE_OFFERS.size(): essence.add_child(_product_card(GameState.ESSENCE_OFFERS[i], "ESENCIA", i))
+	_add_products(GameState.ESSENCE_OFFERS, "ESENCIA")
 	_add_section("RUNA DE ACELERACIÓN")
 	var hourglasses := HBoxContainer.new(); hourglasses.add_theme_constant_override("separation", 5); content.add_child(hourglasses)
-	hourglasses.add_child(_hourglass_single_card())
-	for i in GameState.HOURGLASS_OFFERS.size(): hourglasses.add_child(_product_card(GameState.HOURGLASS_OFFERS[i], "RUNA DE ACELERACIÓN", i))
+	_ad_note = _free_note(); _ad_note.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	hourglasses.add_child(_with_note(_hourglass_single_card(), _ad_note))
+	for i in GameState.HOURGLASS_OFFERS.size(): hourglasses.add_child(_with_note(_product_card(GameState.HOURGLASS_OFFERS[i], "RUNA DE ACELERACIÓN", i), _free_note()))
 	_add_section("BAÚLES")
 	var chests := HBoxContainer.new(); chests.add_theme_constant_override("separation", 5); content.add_child(chests)
 	for i in GameState.CHEST_TIERS.size(): chests.add_child(_chest_card(GameState.CHEST_TIERS[i], i))
 	if scroll_y > 0:
 		scroll.set_deferred("scroll_vertical", scroll_y)
+
+## Rows of up to COLUMNS cards. "GRATIS" goes above its card, never inside,
+## so every card is the same; the other cards of that row leave the same gap.
+func _add_products(offers: Array, kind: String) -> void:
+	for start in range(0, offers.size(), COLUMNS):
+		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 5); content.add_child(row)
+		var last := mini(start + COLUMNS, offers.size())
+		var any_free := range(start, last).any(func(i: int) -> bool: return _is_free(offers[i]))
+		for i in range(start, start + COLUMNS):
+			if i >= last:
+				if start > 0: # Keeps the last row's cards as wide as the rest.
+					var gap := Control.new(); gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(gap)
+				continue
+			var card := _product_card(offers[i], kind, i)
+			if not any_free:
+				row.add_child(card)
+				continue
+			var note := _free_note()
+			note.text = "GRATIS" if _is_free(offers[i]) else ""
+			row.add_child(_with_note(card, note))
+
+## Costs nothing: the daily free ones and those paid by watching an ad.
+func _is_free(offer: Dictionary) -> bool:
+	return GameState.is_ad_offer_pending(str(offer.id)) if offer.has("usd") else int(offer.cost) == 0
+
+func _free_note() -> Label:
+	var note := Label.new(); note.name = "FreeNote"; note.custom_minimum_size = Vector2(0, 20); note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; note.clip_text = true
+	note.add_theme_font_size_override("font_size", 13); note.add_theme_font_override("font", UiTheme.bold_font()); note.add_theme_color_override("font_color", UiTheme.ACCENT)
+	return note
+
+func _with_note(card: Control, note: Label) -> Control:
+	var column := VBoxContainer.new(); column.size_flags_horizontal = Control.SIZE_EXPAND_FILL; column.add_theme_constant_override("separation", 1)
+	column.add_child(note)
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(card)
+	return column
+
+## Runs `action` on a short tap; a hold or a drag over the button only scrolls.
+func _on_tap(button: Button, action: Callable) -> void:
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
+	button.pressed.connect(func():
+		if not _drag.blocks_tap():
+			action.call())
 
 ## Result of a real-money purchase or a rewarded ad.
 func _on_store_finished(_offer_id: String, success: bool, message: String) -> void:
@@ -119,14 +168,12 @@ func _art_node(offer_id: String, fallback: Label, height: float) -> Control:
 	return rect
 
 func _card_base(min_size: Vector2) -> PanelContainer:
-	var card := PanelContainer.new(); card.custom_minimum_size = min_size
+	var card := PanelContainer.new(); card.custom_minimum_size = min_size; card.mouse_filter = Control.MOUSE_FILTER_PASS
 	var style := StyleBoxFlat.new(); style.bg_color = PANEL; style.border_color = BORDER; style.set_border_width_all(3); style.set_corner_radius_all(UiTheme.CORNER); style.content_margin_left = 5; style.content_margin_right = 5; style.content_margin_top = 5; style.content_margin_bottom = 5; card.add_theme_stylebox_override("panel", UiTheme.kit("panel_card", style, 10.0)); return card
 
 func _product_card(offer: Dictionary, kind: String, index: int) -> Control:
 	var card := _card_base(Vector2(0, 155)); card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var box := VBoxContainer.new(); box.add_theme_constant_override("separation", 6); card.add_child(box)
-	if int(offer.cost) == 0:
-		var tag := Label.new(); tag.text = "GRATIS"; tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; tag.add_theme_font_size_override("font_size", 13); tag.add_theme_font_override("font", UiTheme.bold_font()); tag.add_theme_color_override("font_color", UiTheme.ACCENT); box.add_child(tag)
 	var art := Label.new(); art.text = str(offer.art); art.custom_minimum_size = Vector2(0, 62); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_font_size_override("font_size", 14); art.add_theme_color_override("font_color", KIND_COLORS[kind]); box.add_child(_art_node(str(offer.get("id", "")), art, 62))
 	var amount := Label.new(); amount.text = str(offer.amount); amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.clip_text = true; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", KIND_COLORS[kind]); box.add_child(amount)
 	if kind == "RUNA DE ACELERACIÓN":
@@ -153,14 +200,14 @@ func _product_card(offer: Dictionary, kind: String, index: int) -> Control:
 	# Labels like "VER ANUNCIO" touch the nine-slice border at 14 px; prices ("USD 19,99") fit.
 	buy.add_theme_font_size_override("font_size", 12 if buy.text.length() >= 10 else 14)
 	if is_usd:
-		buy.pressed.connect(_buy_store_offer.bind(str(offer.id), buy))
+		_on_tap(buy, _buy_store_offer.bind(str(offer.id), buy))
 	else:
-		buy.pressed.connect(_buy_product.bind(kind, index))
+		_on_tap(buy, _buy_product.bind(kind, index))
 	box.add_child(buy)
 	return card
 
 var _ad_button: Button
-## The single hourglass card's top line: GRATIS, or when the free one returns.
+## The line above the single hourglass card: GRATIS, or when the free one returns.
 var _ad_note: Label
 ## Whether that card was built with the free (ad) button.
 var _ad_card_free := false
@@ -171,7 +218,6 @@ func _hourglass_single_card() -> Control:
 	_ad_card_free = GameState.hourglass_ad_seconds_left() <= 0
 	var card := _card_base(Vector2(0, 155)); card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var box := VBoxContainer.new(); box.add_theme_constant_override("separation", 2); card.add_child(box)
-	_ad_note = Label.new(); _ad_note.name = "FreeNote"; _ad_note.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED; _ad_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _ad_note.clip_text = true; box.add_child(_ad_note)
 	var art := Label.new(); art.text = "x1"; art.custom_minimum_size = Vector2(0, 62); art.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; art.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; art.add_theme_color_override("font_color", GOLD); box.add_child(_art_node("reloj_arena_1", art, 62))
 	var amount := Label.new(); amount.text = "1 runa"; amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; amount.add_theme_font_size_override("font_size", 17); amount.add_theme_font_override("font", UiTheme.bold_font()); amount.add_theme_color_override("font_color", GOLD); box.add_child(amount)
 	_ad_button = Button.new(); _ad_button.name = "Buy"; _ad_button.custom_minimum_size = Vector2(0, 36); _ad_button.clip_text = true
@@ -179,12 +225,12 @@ func _hourglass_single_card() -> Control:
 	if _ad_card_free:
 		_ad_button.text = "VER ANUNCIO"
 		_ad_button.add_theme_font_size_override("font_size", 12)
-		_ad_button.pressed.connect(_watch_hourglass_ad)
+		_on_tap(_ad_button, _watch_hourglass_ad)
 	else:
 		_ad_button.text = str(GameState.HOURGLASS_GEM_COST)
 		_gem_icon(_ad_button)
 		_ad_button.add_theme_font_size_override("font_size", 14)
-		_ad_button.pressed.connect(_buy_hourglass_with_gems)
+		_on_tap(_ad_button, _buy_hourglass_with_gems)
 	box.add_child(_ad_button)
 	_refresh_ad_button()
 	return card
@@ -233,7 +279,7 @@ func _chest_card(chest: Dictionary, index: int) -> Control:
 	for count in [1, GameState.CHEST_BULK]:
 		if count > 1:
 			var off := Label.new(); off.text = "Abrir %d: %d %% menos" % [count, GameState.CHEST_BULK_DISCOUNT]; off.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; off.add_theme_font_size_override("font_size", 13); off.add_theme_color_override("font_color", TURQ); box.add_child(off)
-		var buy := Button.new(); buy.name = "Buy%d" % count; buy.text = str(GameState.chest_price(index, count)); _gem_icon(buy); buy.custom_minimum_size = Vector2(0, 48); UiTheme.apply_primary(buy); buy.pressed.connect(_buy_chests.bind(index, count)); box.add_child(buy)
+		var buy := Button.new(); buy.name = "Buy%d" % count; buy.text = str(GameState.chest_price(index, count)); _gem_icon(buy); buy.custom_minimum_size = Vector2(0, 48); UiTheme.apply_primary(buy); _on_tap(buy, _buy_chests.bind(index, count)); box.add_child(buy)
 	return card
 
 func _gem_icon(button: Button) -> void:

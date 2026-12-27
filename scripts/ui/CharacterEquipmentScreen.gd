@@ -42,11 +42,6 @@ var _weapon_goal: Label
 var _change_hero_button: Button
 var _forge_button: Button
 var _forge: ForgePanel
-var _equipment_stats_panel: PanelContainer
-## Equipment stats other than attack and health, in one short line.
-var _equip_summary: Label
-var _summary_toggle: Button
-static var _summary_open := false
 var _inventory_panel: Control
 var _inventory_grid: GridContainer
 var _essence_label: Label
@@ -84,7 +79,7 @@ func _ready() -> void:
 	if initial_section == "character":
 		_show_character_section_immediately()
 
-	GameState.gold_changed.connect(func(_v): _refresh_basic_stats(); _refresh_inventory())
+	GameState.gold_changed.connect(func(_v): _refresh_inventory())
 	GameState.gems_changed.connect(func(_v): _refresh_inventory())
 	GameState.essence_changed.connect(func(_v): _refresh_inventory())
 	GameState.inventory_changed.connect(func(): _refresh_equipment_slots(); _refresh_inventory())
@@ -111,8 +106,8 @@ func _load_type_icons() -> void:
 func _icon_for_type(t: String) -> Texture2D:
 	return _type_icons.get(t)
 
-## The item's own icon (assets/ui/equipment/items/<id>.png, see
-## docs/PROMPTS_EQUIPAMIENTO.md) or its slot's generic one while it's missing.
+## The item's own icon (assets/ui/equipment/items/<id>.png)
+## or its slot's generic one while it's missing.
 func _icon_for_item(item: Dictionary) -> Texture2D:
 	var path := "res://assets/ui/equipment/items/%s.png" % str(item.get("id", ""))
 	if ResourceLoader.exists(path):
@@ -242,49 +237,16 @@ func _build_equipment_state() -> Control:
 	_forge_button.pressed.connect(func(): open_forge(""))
 	hero_buttons.add_child(_forge_button)
 
-	_equipment_stats_panel = PanelContainer.new()
-	_equipment_stats_panel.add_theme_stylebox_override("panel", UiTheme.kit("panel_default", UiTheme.slot(false, 8)))
-	_equipment_stats_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var stats_box := VBoxContainer.new()
-	stats_box.add_theme_constant_override("separation", 2)
-	_equip_summary = Label.new()
-	_equip_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_equip_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_equip_summary.custom_minimum_size = Vector2(300, 0)
-	_equip_summary.add_theme_font_size_override("font_size", 12)
-	_equip_summary.add_theme_color_override("font_color", UiTheme.ACCENT)
-	stats_box.add_child(_equip_summary)
-	_summary_toggle = Button.new()
-	_summary_toggle.flat = true
-	_summary_toggle.focus_mode = Control.FOCUS_NONE
-	_summary_toggle.custom_minimum_size = Vector2(0, 22)
-	_summary_toggle.add_theme_font_size_override("font_size", 11)
-	_summary_toggle.add_theme_color_override("font_color", UiTheme.ACCENT)
-	_summary_toggle.add_theme_color_override("font_hover_color", UiTheme.TEXT)
-	_summary_toggle.pressed.connect(func():
-		_summary_open = not _summary_open
-		_refresh_basic_stats())
-	stats_box.add_child(_summary_toggle)
-	_equipment_stats_panel.add_child(stats_box)
-	_equipment_stats_panel.hide()
-	col.add_child(_equipment_stats_panel)
-
 	var inventory_wrap := Control.new()
-	inventory_wrap.custom_minimum_size = Vector2(0, 270)
+	inventory_wrap.custom_minimum_size = Vector2(0, 262)
 	inventory_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inventory_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(inventory_wrap)
-	var inventory_frame := Panel.new()
-	inventory_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	inventory_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	inventory_frame.add_theme_stylebox_override("panel", UiTheme.kit("panel_main", UiTheme.panel(UiTheme.BORDER, UiTheme.CORNER, 4)))
-	inventory_wrap.add_child(inventory_frame)
 	_inventory_panel = _build_inventory_panel()
 	inventory_wrap.add_child(_inventory_panel)
-	# Inset so the mochila content sits inside its frame.
-	_inventory_panel.position = Vector2(10, 8)
-	_inventory_panel.size = inventory_wrap.size - Vector2(20, 16)
-	inventory_wrap.resized.connect(func(): _inventory_panel.size = inventory_wrap.size - Vector2(20, 16))
+	# No frame: the backpack uses the whole width, right under the hero.
+	_inventory_panel.position = Vector2(INVENTORY_MARGIN, 0)
+	inventory_wrap.resized.connect(func(): _inventory_panel.size = inventory_wrap.size - Vector2(INVENTORY_MARGIN * 2.0, 0))
 	return state
 
 const SLOT_COLUMN_WIDTH := 70.0
@@ -387,16 +349,36 @@ func _build_inventory_panel() -> Control:
 	_backpack_drag = DragScroll.new(scroll)
 	panel.add_child(_backpack_drag)
 	_inventory_grid = GridContainer.new()
-	_inventory_grid.columns = 4
-	_inventory_grid.add_theme_constant_override("h_separation", 8)
-	_inventory_grid.add_theme_constant_override("v_separation", 8)
-	_inventory_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	# Centered horizontally so the 4 columns sit in the middle of the frame.
-	var grid_center := CenterContainer.new()
-	grid_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(grid_center)
-	grid_center.add_child(_inventory_grid)
+	_inventory_grid.columns = INVENTORY_COLUMNS
+	_inventory_grid.add_theme_constant_override("h_separation", INVENTORY_GAP)
+	_inventory_grid.add_theme_constant_override("v_separation", INVENTORY_GAP)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER # it would take width from the slots
+	scroll.add_child(_inventory_grid)
+	scroll.resized.connect(func(): _fit_inventory(scroll.size.x))
 	return panel
+
+const INVENTORY_MARGIN := 12.0
+const INVENTORY_GAP := 8
+const INVENTORY_COLUMNS := 5
+## Wide screens get more columns instead of huge slots.
+const INVENTORY_SLOT_MAX := 80.0
+var _inventory_slot_side := 64.0
+
+## Square slots that fill the whole width.
+func _fit_inventory(width: float) -> void:
+	if width <= 0.0:
+		return
+	var columns := INVENTORY_COLUMNS
+	while (width + INVENTORY_GAP) / columns - INVENTORY_GAP > INVENTORY_SLOT_MAX:
+		columns += 1
+	_inventory_slot_side = floorf((width + INVENTORY_GAP) / columns) - INVENTORY_GAP
+	if columns != _inventory_grid.columns:
+		_inventory_grid.columns = columns
+		_refresh_inventory() # the last row has to be complete
+		return
+	for slot: Control in _inventory_grid.get_children():
+		slot.custom_minimum_size = Vector2.ONE * _inventory_slot_side
 
 func _on_equipment_slot_pressed(equipment_type: String) -> void:
 	if _page_drag.blocks_tap():
@@ -427,8 +409,7 @@ func open_item_detail(uid: String) -> void:
 	_detail.forge_requested.connect(open_forge)
 	_detail.closed.connect(func():
 		_refresh_equipment_slots()
-		_refresh_inventory()
-		_refresh_basic_stats())
+		_refresh_inventory())
 
 ## The Forge, optionally with `uid`'s item already chosen.
 func open_forge(uid: String) -> void:
@@ -441,8 +422,7 @@ func open_forge(uid: String) -> void:
 	add_child(_forge)
 	_forge.closed.connect(func():
 		_refresh_equipment_slots()
-		_refresh_inventory()
-		_refresh_basic_stats())
+		_refresh_inventory())
 
 func _on_sort_pressed() -> void:
 	_sort_mode = SORT_MODES[(SORT_MODES.find(_sort_mode) + 1) % SORT_MODES.size()]
@@ -489,7 +469,7 @@ func _refresh_equipment_slots() -> void:
 ## Backpack always shows a full grid of square slots, not just the ones
 ## holding an item — an empty inventory otherwise reads as a blank panel
 ## instead of storage space, and a partially-filled row looked uneven.
-const INVENTORY_MIN_SLOTS := 12
+const INVENTORY_MIN_SLOTS := 15
 
 func _refresh_inventory() -> void:
 	_sort_button.text = "ORDEN: %s" % SORT_LABELS[_sort_mode]
@@ -504,6 +484,8 @@ func _refresh_inventory() -> void:
 		slot_count += _inventory_grid.columns - remainder
 	for _i in slot_count - GameState.equipment_inventory.size():
 		_inventory_grid.add_child(EquipmentSlot.new())
+	for slot: Control in _inventory_grid.get_children():
+		slot.custom_minimum_size = Vector2.ONE * _inventory_slot_side
 
 func _build_inventory_slot(item: Dictionary) -> Control:
 	var uid := str(item.get("uid", ""))
@@ -513,24 +495,6 @@ func _build_inventory_slot(item: Dictionary) -> Control:
 	slot.set_item(_icon_for_item(item), str(item.get("rarity", "common")), EquipmentCatalog.main_short(item), equipped, _is_upgrade_over_equipped(item), int(item.get("level", 1)))
 	slot.pressed.connect(_on_inventory_item_pressed.bind(uid))
 	return slot
-
-func _refresh_basic_stats() -> void:
-	var totals := GameState.equipment_totals()
-	var parts := PackedStringArray()
-	for stat in EquipmentCatalog.STATS:
-		if stat in ["damage", "health"] or float(totals.get(stat, 0.0)) <= 0.0:
-			continue
-		parts.append(EquipmentCatalog.stat_text(stat, float(totals[stat])))
-	var pieces := GameState.equipped_set_pieces()
-	for set_id in pieces:
-		var count := int(pieces[set_id])
-		if count >= EquipmentCatalog.SET_BONUS_PIECES:
-			parts.append("Set %s %d/6%s" % [str(EquipmentCatalog.SETS[set_id]["name"]), count, " + efecto" if count >= EquipmentCatalog.SET_EFFECT_PIECES else ""])
-	_equip_summary.text = "  ·  ".join(parts)
-	_equip_summary.visible = _summary_open and not parts.is_empty()
-	_summary_toggle.visible = not parts.is_empty()
-	_summary_toggle.text = ("Ocultar stats del equipo ▲" if _summary_open else "Ver stats del equipo (%d) ▼" % parts.size())
-	_equipment_stats_panel.visible = not parts.is_empty()
 
 func _refresh_hero_area() -> void:
 	var hero := _current_hero()
@@ -547,7 +511,6 @@ func _refresh_hero_area() -> void:
 	if attack_name != "":
 		_hero_attack_label.add_theme_color_override("font_color", hero.get("attack_color", UiTheme.ACCENT))
 	_refresh_equipment_slots()
-	_refresh_basic_stats()
 	_refresh_inventory()
 
 ## -- HERO_SELECTION state --
@@ -871,7 +834,6 @@ func _exit_selection_mode(hero_changed: bool) -> void:
 		else:
 			_refresh_equipment_slots()
 			_refresh_inventory()
-			_refresh_basic_stats()
 	)
 	tween.set_parallel(true)
 	tween.tween_property(_left_slots, "position:x", 0.0, TRANSITION_TIME).set_trans(Tween.TRANS_CUBIC)

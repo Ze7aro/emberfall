@@ -26,7 +26,7 @@ func _run() -> void:
 	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
 	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "ofertas_gratis_diarias", "toque_en_casillero", "cantidad_visible", "missions", "upgrades", "upgrade_tree", "mejoras_divididas", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "runas", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "gema_dorada", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "golpe_cuerpo_a_cuerpo", "dos_pistolas", "dos_punos", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "reloj_confiable", "reloj_adelantado", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "jefes_del_glaciar", "jefe_pelea_solo", "nieve_debajo_de_los_menus", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras"]
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "runas", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "gema_dorada", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "golpe_cuerpo_a_cuerpo", "dos_pistolas", "dos_punos", "rayo_del_puno", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "mapa_de_campana", "heroica_progreso", "heroica_premios", "heroica_reglas", "heroica_guardada", "heroica_dos_tiros", "heroica_pantallas", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "reloj_confiable", "reloj_adelantado", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "vistas_de_frente_y_espalda", "gira_antes_de_disparar", "decorados_con_vida", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "jefes_del_glaciar", "jefe_pelea_solo", "nieve_debajo_de_los_menus", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras", "dano_de_area", "mejoras_nuevas", "arbol_reiniciado", "tutorial", "arsenal_maldito"]
 	# Una prueba que no está en la lista nunca corre: que se note.
 	for method in get_script().get_script_method_list():
 		var id := str(method["name"]).trim_prefix("_test_")
@@ -375,10 +375,12 @@ func _test_miran_hacia_donde_caminan() -> void:
 			for direction: Vector2 in [Vector2.LEFT, Vector2(-0.3, -1).normalized()]:
 				enemy.velocity = direction * 60.0
 				enemy._update_view()
-				_expect(enemy._view == "side" and enemy.faces_left() == sideways, "cap %d tipo %d mira a la izquierda" % [chapter, archetype])
+				var from_side: bool = enemy._shown_view() == "side"
+				_expect(from_side == (direction == Vector2.LEFT or (enemy._own_art()["back"] as Array).is_empty()), "cap %d tipo %d: de costado, o de espalda si tiene esa vista" % [chapter, archetype])
+				_expect(enemy._face_left and enemy.faces_left() == (sideways and from_side), "cap %d tipo %d mira a la izquierda" % [chapter, archetype])
 				enemy.velocity.x *= -1.0
 				enemy._update_view()
-				_expect(enemy._view == "side" and not enemy.faces_left(), "cap %d tipo %d mira a la derecha" % [chapter, archetype])
+				_expect(not enemy._face_left and not enemy.faces_left(), "cap %d tipo %d mira a la derecha" % [chapter, archetype])
 			enemy.velocity = Vector2.DOWN * 60.0
 			enemy._update_view()
 			_expect(enemy._view == "front", "cap %d tipo %d baja de frente" % [chapter, archetype])
@@ -407,11 +409,133 @@ func _test_miran_hacia_donde_caminan() -> void:
 			boss.velocity = way * 50.0
 			boss._update_view()
 			var view := "front" if way == Vector2.DOWN else "side_right"
+			if way == Vector2.UP and (boss._walk["back"] as Array).size() == 3:
+				view = "back"
 			var shown: Array = boss._current_picture()
-			_expect(shown[0].resource_path.contains("/boss/%s/walk_" % view) and shown[1] == int(view != "front"), "el jefe del tema %d camina con %s" % [theme, view])
+			_expect(shown[0].resource_path.contains("/boss/%s/walk_" % view) and shown[1] == int(view == "side_right"), "el jefe del tema %d camina con %s" % [theme, view])
 		boss.free()
 	var facings := infos.values().map(func(info): return info["facing"])
 	_expect(facings == [[1, -1, 0], [-1, -1, 1], [0, 1, 0], [1, 1, 1], [1, 1, 0]], "los jefes declaran hacia dónde mira cada pose")
+
+func _blank_pictures(count: int) -> Array[Texture2D]:
+	var pictures: Array[Texture2D] = []
+	for i in count:
+		pictures.append(ImageTexture.create_from_image(Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)))
+	return pictures
+
+## The front and back views are used as soon as they exist; the art itself is
+## not needed here.
+func _test_vistas_de_frente_y_espalda() -> void:
+	for case: Array in [[Vector2.DOWN, "back", "front"], [Vector2.UP, "side", "back"], [Vector2.LEFT, "front", "side"],
+			[Vector2(1, 1.1), "front", "front"], [Vector2(1, 1.1), "side", "side"], [Vector2(1, -1.1), "front", "side"], [Vector2(1, 1.1), "back", "side"]]:
+		_expect(CharacterAnimations.view_towards(case[0], case[1]) == case[2], "yendo a %s desde %s se ve %s" % case)
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	var player: Node = world.player
+	var frames := CharacterAnimations.build_sprite_frames("variante_01_baculo (Vaelor)")
+	for anim in ["walk_front", "walk_back", "idle_front", "idle_back", "attack_front", "attack_back"]:
+		if frames.has_animation(anim):
+			frames.remove_animation(anim)
+	player._sprite.sprite_frames = frames
+	player._update_animation(Vector2.RIGHT, 0.01)
+	player._update_animation(Vector2.UP, 0.01)
+	_expect(player._sprite.animation == "walk_right", "sin vista de espalda, sube de costado")
+	for view in ["front", "back"]:
+		CharacterAnimations.add_walk_view(frames, view, _blank_pictures(3))
+	player._update_animation(Vector2.UP, 0.01)
+	_expect(player._sprite.animation == "walk_back", "sube de espalda")
+	player._update_animation(Vector2.DOWN, 0.01)
+	_expect(player._sprite.animation == "walk_front", "baja de frente")
+	player._update_animation(Vector2.ZERO, 0.01)
+	_expect(player._sprite.animation == "idle_front", "y se queda de frente al parar")
+	player.play_attack(Vector2.UP)
+	_expect(player._sprite.animation == "attack", "sin ataque de espalda, usa el de costado")
+	frames.add_animation("attack_back")
+	for picture in _blank_pictures(2):
+		frames.add_frame("attack_back", picture)
+	player.play_attack(Vector2.UP)
+	_expect(player._sprite.animation == "attack_back" and not player._sprite.flip_h, "ataca hacia arriba de espalda")
+	_expect(player.muzzle_position(Vector2.UP, false, false).y < player.global_position.y - 20.0, "y el tiro sale de arriba")
+	player.play_attack(Vector2.UP, true)
+	_expect(player._sprite.flip_h, "la otra mano es el mismo dibujo espejado")
+	player._update_animation(Vector2.ZERO, 5.0)
+	player._update_animation(Vector2.ZERO, 0.01)
+	_expect(player._sprite.animation == "idle_back" and not player._sprite.flip_h, "y se queda mirando a donde atacó")
+	_drop_world(world)
+	var enemy: Node = load("res://scripts/components/enemy.gd").new()
+	_state.current_stage_context = {"chapter": 4}
+	enemy._own_art()
+	enemy._art = enemy._art.duplicate()
+	enemy._art["back"] = _blank_pictures(3)
+	enemy.velocity = Vector2.UP * 60.0
+	enemy._update_view()
+	_expect(enemy._current_frames() == enemy._art["back"] and not enemy.faces_left(), "un enemigo con vista de espalda la usa al subir")
+	enemy.free()
+	_reset_run_state()
+
+## Ranged heroes and shooters turn to the target before the shot leaves.
+func _test_gira_antes_de_disparar() -> void:
+	var hero_before := [_state.selected_character_id, _state.selected_character_sprite_folder]
+	for hero in ["variante_01", "variante_05", "variante_11"]:
+		var world := _duel(hero, 1, [Vector2(-200, 0)])
+		world.player._facing_right = true
+		_expect(_attack_once(world), "%s ataca" % hero)
+		_expect(world.projectiles.is_empty() and world.player._sprite.flip_h, "%s primero gira" % hero)
+		world._tick_weapon_bursts(world.SHOT_WINDUP * 0.5)
+		_expect(world.projectiles.is_empty(), "%s todavía no dispara" % hero)
+		world._tick_weapon_bursts(world.SHOT_WINDUP * 0.6)
+		_expect(world.projectiles.size() == 1, "%s y después dispara" % hero)
+		_expect(world.projectiles[0].position.x < world.player.position.x and world.projectiles[0].direction.x < 0.0, "%s: el tiro sale del lado del enemigo" % hero)
+		_end_duel(world, hero_before)
+	var world := _duel("variante_01", 1, [Vector2(-200, 0)])
+	var id: String = world.own_weapon_id()
+	_attack_once(world)
+	world.skill_timers[id] = 0.0
+	world.enemies[0].dead = true
+	world._tick_weapon_bursts(1.0)
+	_expect(world.projectiles.is_empty() and world.skill_timers[id] > 5.0 and world._weapon_bursts.is_empty(), "si el objetivo muere mientras gira, no pierde el ataque")
+	# A shooter backing off looks at the hero while it shoots.
+	var shooter: Node = world.enemies[0]
+	shooter.dead = false
+	shooter.target = world.player
+	shooter.global_position = world.player.global_position + Vector2(-100, 0)
+	shooter._shoot_clock = 1.0
+	shooter._process_shooter(0.01)
+	shooter._update_view()
+	_expect(shooter._face_left, "un tirador que retrocede mira hacia donde va")
+	shooter._shoot_clock = shooter.SHOOTER_FIRE_INTERVAL - 0.1
+	shooter._process_shooter(0.01)
+	shooter._update_view()
+	_expect(not shooter._face_left, "y gira hacia el héroe antes de disparar")
+	_end_duel(world, hero_before)
+
+func _test_decorados_con_vida() -> void:
+	var motion: GDScript = load("res://scripts/components/decor_motion.gd")
+	var reduce: bool = _state.reduce_motion
+	_state.reduce_motion = false
+	var uniforms: Array = motion.SHADER.get_shader_uniform_list().map(func(u): return u["name"])
+	for key: String in motion.KINDS:
+		for value: String in motion.KINDS[key]:
+			_expect(value in uniforms, "%s: el shader tiene %s" % [key, value])
+	var still: Array[String] = []
+	for chapter in [1, 2, 3, 4, 5, ChapterCatalog.THEME_LUZ, ChapterCatalog.THEME_VOID]:
+		for file in ResourceLoader.list_directory(ChapterCatalog.decor_dir(chapter)):
+			if file.ends_with(".png") and motion.material_for(file) == null and file.get_basename() not in still:
+				still.append(file.get_basename())
+	still.sort()
+	_expect(still == ["arco_ruinas", "fragmentos_hielo"], "solo quedan quietos el arco y los fragmentos (%s)" % [still])
+	_expect(motion.kind("roca_llameante") == "roca_llameante" and motion.kind("roca_2") == "roca", "gana el nombre más largo")
+	var brazier := load("res://assets/mundo/decorados/cap1/brasero.png") as Texture2D
+	var ground: Node2D = load("res://scripts/components/biome_ground.gd").new()
+	var made: Array = ground.place_decor(Vector2(10, 10), "brasero", brazier, 54.0, false)
+	_expect(made.size() == 2 and (made[0].material != null or made[0] is AnimatedSprite2D), "el brasero del mapa se mueve y sigue siendo sólido")
+	var frames: SpriteFrames = motion.build_frames(_blank_pictures(4))
+	_expect(frames.get_frame_count("move") == 4 and frames.get_animation_loop("move"), "con cuadros propios, los repite")
+	_state.reduce_motion = true
+	made = ground.place_decor(Vector2(10, 10), "brasero", brazier, 54.0, false)
+	_expect(made[0] is Sprite2D and made[0].material == null, "con menos movimiento queda quieto")
+	_state.reduce_motion = reduce
+	ground.free()
 
 ## Open maps: a ring closes around the hero and the boss, and nobody leaves.
 func _test_anillo_del_jefe() -> void:
@@ -540,6 +664,11 @@ func _test_jefes_del_glaciar() -> void:
 		fair = fair and depth < walk and not boss._in_half() and world.player.position.distance_to(ring.position) <= ring.RADIUS
 	_expect(caught, "el héroe siempre queda en la mitad atacada")
 	_expect(fair, "y siempre puede salir a pie, sin dejar el anillo")
+	# Less than a pixel from the center, on the far side from the boss.
+	world.player.position = ring.position + Vector2(0.5, 0.0)
+	boss.position = ring.position + Vector2(200.0, 0.0)
+	boss._begin_pattern()
+	_expect(boss._in_half(), "también casi en el centro del anillo")
 	var zones: Array = boss._zone_points()
 	_expect(zones.size() == 10 and zones.slice(1).all(func(at): return (at - ring.position).dot(boss._half_side) > 0.0 and at.distance_to(ring.position) < ring.RADIUS), "las zonas llenan esa mitad")
 	_drop_world(world)
@@ -1304,6 +1433,11 @@ func _test_missions() -> void:
 	for mission in _state.WEEKLY_MISSIONS:
 		weekly_points += int(mission.points)
 	_expect(weekly_points == _state.ACTIVITY_MAX, "las semanales suman %d puntos" % _state.ACTIVITY_MAX)
+	for weekly: Dictionary in _state.WEEKLY_MISSIONS:
+		var kind := str(weekly.type).trim_prefix("weekly_")
+		for entry: Dictionary in _state.DAILY_POOL:
+			if str(entry.type).trim_prefix("daily_") == kind:
+				_expect(int(weekly.target) >= int(entry.target) * 7, "%s pide más que una semana de %s" % [weekly.id, entry.id])
 	for milestones in [_state.DAILY_MILESTONES, _state.WEEKLY_MILESTONES]:
 		var last := 0
 		for milestone in milestones:
@@ -1420,7 +1554,7 @@ func _test_mejoras_divididas() -> void:
 	old.erase("upgrades_version")
 	old["permanent_upgrades"] = {"magnet": 2, "boss_damage": 1}
 	_state.load_data(old)
-	_expect(_state.get_upgrade_level("magnet_gold") == 2 and _state.get_upgrade_level("elite_damage") == 1, "un guardado viejo conserva el nivel en las dos mitades")
+	_expect(_state.get_upgrade_level("magnet") == 0 and _state.get_upgrade_level("magnet_gold") == 0, "un guardado viejo empieza el árbol de cero")
 	var fresh: Dictionary = _through_json(_state.save_payload())
 	fresh["permanent_upgrades"] = {"magnet": 2}
 	_state.load_data(fresh)
@@ -2082,7 +2216,8 @@ func _test_autoguardado() -> void:
 			DirAccess.remove_absolute(path)
 	_reset_run_state()
 
-const TEST_SAVE := ["user://prueba_guardado.json", "user://prueba_guardado.bak.json", "user://prueba_guardado.tmp.json"]
+## One per process: the parts of --part run at the same time.
+var TEST_SAVE: Array[String] = ["user://prueba_guardado_%d.json" % OS.get_process_id(), "user://prueba_guardado_%d.bak.json" % OS.get_process_id(), "user://prueba_guardado_%d.tmp.json" % OS.get_process_id()]
 
 ## Escritura real, pero en archivos propios: nunca toca la partida del jugador.
 func _use_test_save() -> void:
@@ -2353,7 +2488,7 @@ func _test_precarga_del_capitulo() -> void:
 		var missing: Array[String] = []
 		for folder in enemy_script.ART_FOLDERS:
 			var art: Dictionary = enemy_script.walk_art(folder, chapter)
-			for frame: Texture2D in art["side"] + art["front"]:
+			for frame: Texture2D in art["side"] + art["front"] + art["back"]:
 				if frame.resource_path not in paths:
 					missing.append(frame.resource_path)
 		_expect(missing.is_empty(), "capítulo %d: enemigos precargados (faltan %s)" % [chapter, missing])
@@ -2364,7 +2499,7 @@ func _test_precarga_del_capitulo() -> void:
 		world._dress_boss(boss)
 		var boss_paths: Array = boss_script.chapter_art_paths(chapter)
 		missing.clear()
-		for frame: Texture2D in boss._poses + boss._walk["side"] + boss._walk["front"]:
+		for frame: Texture2D in boss._poses + boss._walk["side"] + boss._walk["front"] + boss._walk["back"]:
 			if frame.resource_path not in boss_paths:
 				missing.append(frame.resource_path)
 		_expect(missing.is_empty(), "capítulo %d: jefe precargado (faltan %s)" % [chapter, missing])
@@ -2417,7 +2552,7 @@ func _test_nube_perfil() -> void:
 	_expect(_state.adopt_cloud_profile(profile, {"ids": ["a"]}), "toma la copia")
 	_expect(_state.level == 7 and is_equal_approx(_state.music_volume, 0.8), "cambia el progreso y conserva los ajustes del teléfono")
 	_expect(int(_state._read_save().get("level", 0)) == 7, "queda guardado")
-	var backup := "user://prueba_guardado.antes_de_nube.json"
+	var backup := TEST_SAVE[0].get_basename() + ".antes_de_nube.json"
 	_expect(int(_state._read_save_file(backup).get("level", 0)) == 2, "y el progreso anterior queda en un respaldo")
 	_state.load_data({"level": 3})
 	_state._temp_path = BAD_TEMP
@@ -3090,6 +3225,32 @@ func _test_dos_punos() -> void:
 	_expect(frames.get_frame_texture("attack", 1) != frames.get_frame_texture("attack_b", 1), "cada puño tiene su dibujo")
 	_end_duel(world, hero_before)
 
+func _test_rayo_del_puno() -> void:
+	var hero_before := [_state.selected_character_id, _state.selected_character_sprite_folder]
+	var spark_script: Script = load("res://scripts/components/fist_spark.gd")
+	for evolved in [false, true]:
+		# Next to the fist, further along its line, past the bolt, off to the side and behind.
+		var world := _duel("variante_13", 1, [Vector2(-60, 0), Vector2(-200, 10), Vector2(-300, 0), Vector2(-180, 80), Vector2(150, 0)])
+		var id: String = world.own_weapon_id()
+		if evolved:
+			world.evolved.append(id)
+		var foes: Array = world.enemies.duplicate()
+		_attack_once(world)
+		var hits: Array = []
+		_children_of(world, "melee_swing")[0]._physics_process(0.11)
+		var sparks: Array = world.get_children().filter(func(c): return c.get_script() == spark_script)
+		_expect(sparks.size() == 1 and sparks[0].offset.x < -15.0, "el puño chispea del lado del golpe")
+		_expect(_children_of(world, "fx_lightning").size() == int(evolved), "el rayo sale solo al evolucionar")
+		for foe in foes:
+			hits.append(foe.hp < foe.max_hp)
+		_expect(hits == [true, evolved, false, false, false], "evolucionado %s: alcanza a %s" % [evolved, hits])
+		_end_duel(world, hero_before)
+	var world := _duel("variante_07", 1, [Vector2(60, 0)])
+	_attack_once(world)
+	_children_of(world, "melee_swing")[0]._physics_process(0.11)
+	_expect(world.get_children().all(func(c): return c.get_script() != spark_script), "los demás no chispean")
+	_end_duel(world, hero_before)
+
 func _test_dos_pistolas() -> void:
 	var hero_before := [_state.selected_character_id, _state.selected_character_sprite_folder]
 	var world := _duel("variante_11", 1, [Vector2(200, 0)])
@@ -3176,7 +3337,7 @@ func _test_tope_de_corazones() -> void:
 	_drop_world(world)
 	_reset_run_state()
 
-## Level-up "EVO:" hint: hidden until the evolution was made once; then an
+## Level-up "EVO:" hint: every evolution still possible in the run. An
 ## active shows its passive and the passive shows its actives and this
 ## hero's weapon (not other heroes' weapons), but not one evolved this run.
 func _test_pista_de_evolucion() -> void:
@@ -3186,15 +3347,18 @@ func _test_pista_de_evolucion() -> void:
 	_state.selected_character_id = &"variante_01"
 	_state.begin_stage(STAGE_ONE)
 	var world := _make_world()
-	_expect(world.evolution_hint("poison_bomb").is_empty() and world.evolution_hint("area").is_empty(), "sin descubrir no hay pista")
-	_state.discovered_evolutions.append("poison_bomb")
-	_state.discovered_evolutions.append("arma:variante_01")
-	_state.discovered_evolutions.append("arma:variante_14")
-	_expect(world.evolution_hint("poison_bomb") == ["area"], "la activa muestra su pasiva")
+	_expect(world.evolution_hint("poison_bomb") == ["area"], "la activa muestra su pasiva, aunque nunca se haya hecho")
 	var for_area: Array[String] = world.evolution_hint("area")
 	_expect("poison_bomb" in for_area and "arma:variante_01" in for_area and "arma:variante_14" not in for_area, "la pasiva muestra sus activas y el arma propia, no la de otro héroe (%s)" % str(for_area))
 	_expect(for_area[0] == "arma:variante_01", "lo que ya tienes va primero")
-	_expect(world.evolution_hint("might").is_empty(), "una pasiva sin evoluciones descubiertas no muestra nada")
+	var all_shown := true
+	for id: String in AbilityCatalog.ACTIVES:
+		if AbilityCatalog.has_evolution(id) and _state.is_ability_unlocked(id):
+			all_shown = all_shown and id in world.evolution_hint(AbilityCatalog.evolution_partner(id))
+	_expect(all_shown, "cada activa disponible aparece en la pista de su pasiva")
+	_state.unlocked_weapons.append("arma:variante_14")
+	_expect("arma:variante_14" in world.evolution_hint("area"), "el arma de otro héroe aparece al desbloquearla")
+	_state.unlocked_weapons.erase("arma:variante_14")
 	world.evolved.append("poison_bomb")
 	_expect(world.evolution_hint("poison_bomb").is_empty() and "poison_bomb" not in world.evolution_hint("area"), "lo ya evolucionado en la partida no se muestra")
 	_drop_world(world)
@@ -3251,6 +3415,284 @@ func _test_inicio_en_ultimo_mapa() -> void:
 	root.remove_child(home)
 	home.free()
 	_state.highest_stage_cleared = saved
+	_reset_run_state()
+
+## The campaign map shows each stage's state and hands over the one tapped.
+func _test_mapa_de_campana() -> void:
+	_reset_run_state()
+	var saved: int = _state.highest_stage_cleared
+	_state.highest_stage_cleared = 10
+	_expect(_state.is_stage_cleared(10) and not _state.is_stage_cleared(11) and not _state.is_stage_cleared(0), "superadas: hasta la 10")
+	var catalog: GDScript = load("res://scripts/data/chapter_catalog.gd")
+	_expect(catalog.stage_code(11) == "4-2" and catalog.locked_text(12) == "Supera 4-2 para abrirla", "la bloqueada dice cuál la abre")
+	var chosen: Array[int] = []
+	var closes := [0]
+	var map: Control = load("res://scripts/ui/CampaignMapModal.gd").new()
+	map.on_choose = func(index: int, _heroic: bool): chosen.append(index)
+	map.closed.connect(func(): closes[0] += 1)
+	root.add_child(map)
+	var states := {"Superada": 0, "Siguiente": 0, "Bloqueada": 0}
+	for index in range(1, 16):
+		states[map.stage_state(index)] += 1
+		_expect(map.find_child("Stage%d" % index, true, false) is Button, "el mapa tiene la etapa %d" % index)
+	_expect(states == {"Superada": 10, "Siguiente": 1, "Bloqueada": 4}, "10 superadas, 1 siguiente y 4 bloqueadas (%s)" % states)
+	_expect(map._selected == 11, "abre en la etapa que toca")
+	(map.find_child("Stage12", true, false) as Button).pressed.emit()
+	map._choose_selected()
+	_expect(chosen.is_empty() and closes[0] == 0 and map._choose.disabled and map._choose.text == "Supera 4-2 para abrirla", "una bloqueada solo dice qué falta")
+	# Gestos, con un mapa de tamaño de teléfono.
+	map._area.size = Vector2(390, 660)
+	map._show_chapter(1, false)
+	var spot := func(index: int) -> Vector2: return map._origin + map.stage_position(index) * map._zoom
+	var at: Vector2 = spot.call(3)
+	map._press(0, at)
+	map._drag(0, at + Vector2(0, 60))
+	map._release(0, at + Vector2(0, 60), false)
+	_expect(map._selected == 12 and not spot.call(3).is_equal_approx(at), "arrastrar mueve el mapa y no toca una etapa")
+	at = spot.call(3)
+	map._press(0, at)
+	map._release(0, at, false)
+	_expect(map._selected == 3 and chosen.is_empty(), "tocar una etapa muestra su ficha, sin elegirla todavía")
+	var zoom: float = map._zoom
+	map._press(0, Vector2(150, 200)); map._press(1, Vector2(250, 200))
+	map._drag(1, Vector2(300, 200))
+	_expect(is_equal_approx(map._zoom, zoom * 1.5), "separar dos dedos acerca el mapa (%.2f a %.2f)" % [zoom, map._zoom])
+	map._release(1, Vector2(300, 200), false); map._release(0, Vector2(150, 200), false)
+	_expect(map._selected == 3 and map._touches.is_empty(), "soltar los dos dedos no cuenta como toque")
+	map._look_at(map.BOUNDS.get_center(), 0.0, false)
+	_expect(not map._sheet.visible and map._zoom < map.FAR_ZOOM, "de lejos se ve el mundo sin la ficha")
+	for isle: Vector2 in map.ISLES:
+		var seen := Rect2(map._origin + isle * map._zoom, map.ISLE_SIZE * map._zoom)
+		_expect(Rect2(Vector2.ZERO, map._area.size).encloses(seen), "la isla entra entera de lejos")
+	map._tap(map._origin + (map.ISLES[1] + Vector2(300, 60)) * map._zoom)
+	_expect(map._selected == 6, "tocar una isla de lejos muestra una etapa de ese capítulo (%d)" % map._selected)
+	map._select(3)
+	(map.find_child("Choose", true, false) as Button).pressed.emit()
+	_expect(chosen == [3] and closes[0] == 1, "el botón elige la abierta y cierra el mapa")
+	root.remove_child(map)
+	map.free()
+	var home: Control = load("res://scenes/screens/HomeScreen.tscn").instantiate()
+	root.add_child(home)
+	var selection: Node = home.get_node("MapSelection")
+	_expect(not selection._cleared_seal.visible, "la siguiente no lleva el sello")
+	selection.show_map(2)
+	_expect(selection._cleared_seal.visible and int(selection._map_data["index"]) == 3, "una superada lleva el sello")
+	selection.show_map(11)
+	_expect(not selection._cleared_seal.visible and selection._start_button.disabled and selection._start_sub.text == "Supera 4-2 para abrirla", "la bloqueada dice qué falta en el botón")
+	root.remove_child(home)
+	home.free()
+	_state.highest_stage_cleared = saved
+	_reset_run_state()
+
+func _heroic_stage(index: int) -> Dictionary:
+	var catalog: GDScript = load("res://scripts/data/chapter_catalog.gd")
+	return {"id": "heroic_%02d" % index, "type": "heroic", "index": index, "name": "H%d" % index, "chapter": catalog.chapter_of_stage(index), "level": index, "gold_reward": 100, "gems_reward": 3}
+
+func _play_heroic(index: int, victory: bool) -> void:
+	_state.energy = _state.MAX_ENERGY
+	_expect(_state.begin_stage(_heroic_stage(index)) and _state.start_run(), "la heroica %d se puede jugar" % index)
+	_expect(_state.energy == _state.MAX_ENERGY - _state.ENERGY_COST, "cuesta la energía de siempre")
+	_state.screen = "playing"
+	_state.finish_run(victory, 10)
+
+## Opens chapter by chapter and never touches the normal progress.
+func _test_heroica_progreso() -> void:
+	_reset_run_state()
+	var before: Dictionary = _state.save_payload().duplicate(true)
+	_state.load_data({"level": 20, "highest_stage_cleared": 2})
+	_expect(not _state.is_heroic_open() and not _state.begin_stage(_heroic_stage(1)), "cerrada hasta superar el capítulo 1")
+	_state.load_data({"level": 20, "highest_stage_cleared": 6, "first_clears": ["stage_1", "dungeon_1"]})
+	_expect(_state.is_heroic_open() and _state.heroic_cleared_count() == 0, "un guardado viejo la abre sin nada superado")
+	var open := range(0, 17).filter(func(i: int): return _state.is_heroic_unlocked(i))
+	_expect(open == [1, 4], "abre la primera de cada capítulo superado (%s)" % [open])
+	_play_heroic(4, false)
+	_expect(not _state.is_heroic_cleared(4) and _state.highest_stage_cleared == 6, "perder no cambia ningún progreso")
+	_play_heroic(4, true)
+	_expect(_state.is_heroic_cleared(4) and _state.is_heroic_unlocked(5) and not _state.is_heroic_unlocked(2) and _state.highest_stage_cleared == 6, "ganar abre solo la siguiente de ese capítulo")
+	_expect(_state.current_heroic_stage() == 1 and _state.heroic_cleared_in(2) == 1, "la que toca es la primera pendiente")
+	_state.load_data(_through_json(_state.save_payload()))
+	_expect(_state.is_heroic_cleared(4) and _state.heroic_cleared_count() == 1, "el progreso se guarda")
+	var all := range(1, 16).map(func(i: int): return "heroic_%d" % i)
+	_state.load_data({"highest_stage_cleared": 15, "first_clears": all})
+	_expect(_state.heroic_cleared_count() == 15 and _state.current_heroic_stage() == 15, "con todo superado queda en la última")
+	_state.load_data(before)
+	_reset_run_state()
+
+func _test_heroica_premios() -> void:
+	_reset_run_state()
+	var before: Dictionary = _state.save_payload().duplicate(true)
+	_state.load_data({"level": 20, "highest_stage_cleared": 3, "gold": 0, "gems": 0, "upgrades_version": 2})
+	var rarities: Array = EquipmentCatalog.RARITY_LABELS.keys()
+	for index in [1, 2, 3]:
+		var had := [_state.gold, _state.gems, _state.essence, _state.equipment_inventory.size()]
+		_play_heroic(index, true)
+		var got := [_state.gold - had[0], _state.gems - had[1], _state.essence - had[2], _state.equipment_inventory.size() - had[3]]
+		_expect(got == [250, 60, 50, 1 if index == 3 else 0], "primera victoria %d: 100 de oro más el de ganar, 60 gemas, 50 de Esencia y objeto al cerrar el capítulo (%s)" % [index, got])
+		_expect(_state.last_run_rewards["first_clear"] and _state.last_run_rewards["essence"] == 50, "el resultado muestra el premio")
+	var item: Dictionary = _state.last_run_rewards["items"][0]
+	_expect(rarities.find(str(item["rarity"])) >= rarities.find("epic"), "el objeto es épico o mejor (%s)" % item["rarity"])
+	var had := [_state.gold, _state.gems, _state.essence, _state.equipment_inventory.size()]
+	_play_heroic(3, true)
+	_expect([_state.gold - had[0], _state.gems - had[1], _state.essence - had[2], _state.equipment_inventory.size() - had[3]] == [150, 3, 25, 0], "repetir: 50% más de oro, 25 de Esencia y sin otro objeto")
+	_state.load_data(before)
+	_reset_run_state()
+
+## Every rule changes what it says, and only in its own stages.
+func _test_heroica_reglas() -> void:
+	_reset_run_state()
+	var saved: int = _state.highest_stage_cleared
+	var saved_clears: Array = _state.first_clears
+	_state.highest_stage_cleared = 15
+	_state.first_clears = range(1, 16).map(func(i: int): return "heroic_%d" % i)
+	var catalog: GDScript = load("res://scripts/data/chapter_catalog.gd")
+	var heroic: GDScript = load("res://scripts/data/heroic_catalog.gd")
+	for chapter in 5:
+		var pair: Array = heroic.CHAPTER_RULES[chapter]
+		_expect([heroic.rules(chapter * 3 + 1), heroic.rules(chapter * 3 + 2), heroic.rules(chapter * 3 + 3)] == [[pair[0]], [pair[1]], pair], "capítulo %d: una, la otra y las dos" % (chapter + 1))
+	var normal := {}
+	var hard := {}
+	for type in ["stage", "heroic"]:
+		for index in range(1, 16):
+			var data := _heroic_stage(index)
+			data["type"] = type
+			_state.begin_stage(data)
+			_state.screen = "playing"
+			var world := _make_world()
+			world.elapsed = 180.0
+			var enemy: Node = world._spawn_enemy_at(Vector2(400, 0), 0)
+			var potions: int = world.pickups.size()
+			world.spawn_pickup(Vector2(300, 0), 2)
+			var boss: Node = world._create_boss(Vector2(500, 0))
+			(normal if type == "stage" else hard)[index] = {
+				"hp": enemy.max_hp, "speed": enemy.move_speed, "spawn": world._stage_spawn_interval_mult(), "potion": world.pickups.size() - potions,
+				"elite": world._elite_interval(), "hit": range(400).reduce(func(sum, _i): return sum + world.incoming_damage(1), 0) / 400.0, "area": world.incoming_area_damage(2),
+				"walk": world.speed_multiplier(), "boss_at": world._boss_time(), "boss_hp": boss.max_hp, "cycle": boss.pattern_cooldown + boss.telegraph_time + boss.recover_time, "warn": boss.telegraph_time}
+			_drop_world(world)
+			_reset_run_state()
+	for index in range(1, 16):
+		var a: Dictionary = normal[index]
+		var b: Dictionary = hard[index]
+		var rules: Array = heroic.rules(index)
+		var growth := (1.0 + 180.0 / 90.0 * 1.25) / 3.0 if "escalation" in rules else 1.0
+		var name := "%s %s" % [catalog.stage_code(index), rules]
+		_expect(absf(b["hp"] - a["hp"] * 1.5 * growth * (1.3 if "hardened" in rules else 1.0)) <= 3.0, "%s: vida enemiga (%d, normal %d)" % [name, b["hp"], a["hp"]])
+		_expect(absf(b["boss_hp"] - a["boss_hp"] * 1.5 * growth) <= 5.0, "%s: vida del jefe" % name)
+		_expect(is_equal_approx(b["speed"], a["speed"] * (1.15 if "haste" in rules else 1.0)), "%s: velocidad enemiga" % name)
+		_expect(is_equal_approx(b["spawn"], normal[15]["spawn"] if index >= 10 else a["spawn"] * (0.7 if "swarm" in rules else 1.0)), "%s: oleadas" % name)
+		_expect(a["potion"] == 1 and b["potion"] == (0 if "drought" in rules else 1), "%s: pociones" % name)
+		_expect(is_equal_approx(b["elite"], 0.5 if "guards" in rules else 1.0), "%s: élites" % name)
+		_expect(absf(b["hit"] - (1.5 if "heavy" in rules else 1.0)) < 0.12 and b["area"] == (3 if "heavy" in rules else 2), "%s: golpes (%.2f, área %d)" % [name, b["hit"], b["area"]])
+		_expect(is_equal_approx(b["walk"], a["walk"] * (0.9 if "cold" in rules else 1.0)), "%s: paso del héroe" % name)
+		_expect(a["boss_at"] == 900.0 and b["boss_at"] == (720.0 if "ambush" in rules else 900.0), "%s: hora del jefe" % name)
+		_expect(is_equal_approx(b["cycle"], a["cycle"] * (0.8 if "fury" in rules else 1.0)) and b["warn"] == a["warn"], "%s: ritmo del jefe, con el mismo aviso (%.2f, normal %.2f)" % [name, b["cycle"], a["cycle"]])
+	_state.highest_stage_cleared = saved
+	_state.first_clears = saved_clears
+	_reset_run_state()
+
+## A saved heroic run comes back with its rules, once.
+func _test_heroica_guardada() -> void:
+	_reset_run_state()
+	var before: Dictionary = _state.save_payload().duplicate(true)
+	_state.load_data({"level": 20, "highest_stage_cleared": 15, "first_clears": ["heroic_13", "heroic_14"]})
+	_state.begin_stage(_heroic_stage(15))
+	_state.start_run()
+	var world := _make_world()
+	world.elapsed = 200.0
+	var enemy: Node = world._spawn_enemy_at(Vector2(400, 0), 0)
+	var stats := [enemy.max_hp, enemy.move_speed]
+	var boss: Node = world._create_boss(Vector2(500, 0))
+	var cooldown: float = boss.pattern_cooldown
+	var snapshot := _through_json(world.capture_snapshot())
+	_drop_world(world)
+	_expect(_state.is_valid_run_snapshot(snapshot), "la partida heroica guardada es válida")
+	_state.active_run = snapshot
+	_expect(str(_state.resumable_run_summary().get("type", "")) == "heroic", "la tarjeta de Inicio sabe que es heroica")
+	var again := _make_world(_state.prepare_resume())
+	_expect(again.has_rule("fury") and again.has_rule("escalation"), "vuelve con sus reglas")
+	_expect(is_equal_approx(again.boss.pattern_cooldown, cooldown), "el ritmo del jefe no se acorta dos veces")
+	_expect(again.enemies.any(func(e): return not e.is_boss and e.max_hp == stats[0] and is_equal_approx(e.move_speed, stats[1])), "los enemigos vuelven iguales")
+	_drop_world(again)
+	_state.load_data(before)
+	_reset_run_state()
+
+## Shooters fire twice in a row, only in the heroic campaign.
+func _test_heroica_dos_tiros() -> void:
+	_reset_run_state()
+	var saved: int = _state.highest_stage_cleared
+	_state.highest_stage_cleared = 15
+	# By path: naming these classes here would compile them before the autoloads.
+	var enemy_script: GDScript = load("res://scripts/components/enemy.gd")
+	var shot_script: GDScript = load("res://scripts/components/boss_projectile.gd")
+	var kind: int = enemy_script.Archetype.SHOOTER
+	for type in ["stage", "heroic"]:
+		var data := _heroic_stage(1)
+		data["type"] = type
+		_state.begin_stage(data)
+		_state.screen = "playing"
+		var world := _make_world()
+		var shooter: Node = world._spawn_enemy_at(world.player.position + Vector2(220, 0), kind)
+		var shots := func() -> int: return world.get_children().filter(func(c): return c.get_script() == shot_script).size()
+		var twice := 2 if type == "heroic" else 1
+		shooter._shoot_clock = shooter.SHOOTER_FIRE_INTERVAL
+		shooter._process_shooter(0.01)
+		_expect(shots.call() == 1, "%s: primer tiro" % type)
+		var copy: Node = enemy_script.new()
+		copy.setup(world.player, 1.0, false, kind)
+		copy.apply_snapshot(_through_json(shooter.to_snapshot()))
+		_expect(copy._second_shot == (type == "heroic"), "%s: guardar entre los dos tiros no pierde el segundo" % type)
+		copy.free()
+		for i in 30:
+			shooter._process_shooter(0.05)
+		_expect(shots.call() == twice, "%s: %d por disparo (%d)" % [type, twice, shots.call()])
+		for i in 16:
+			shooter._process_shooter(0.05)
+		_expect(shots.call() == twice * 2, "%s: y otra vez igual en el siguiente (%d)" % [type, shots.call()])
+		_drop_world(world)
+		_reset_run_state()
+	_state.highest_stage_cleared = saved
+	_reset_run_state()
+
+func _test_heroica_pantallas() -> void:
+	_reset_run_state()
+	var before: Dictionary = _state.save_payload().duplicate(true)
+	_state.load_data({"level": 20, "highest_stage_cleared": 2})
+	var map: Control = load("res://scripts/ui/CampaignMapModal.gd").new()
+	map.heroic = true
+	root.add_child(map)
+	_expect(map.find_child("HeroicTab", true, false) == null and not map.heroic, "sin el capítulo 1 superado no hay pestañas")
+	root.remove_child(map); map.free()
+	_state.load_data({"level": 20, "highest_stage_cleared": 10, "first_clears": ["heroic_1"]})
+	var chosen := []
+	map = load("res://scripts/ui/CampaignMapModal.gd").new()
+	map.on_choose = func(index: int, is_heroic: bool): chosen.append([index, is_heroic])
+	root.add_child(map)
+	_expect(not map.heroic and map._selected == 11, "abre en la normal")
+	(map.find_child("HeroicTab", true, false) as Button).pressed.emit()
+	_expect(map.heroic and map._selected == 2, "la pestaña muestra la heroica que toca")
+	_expect(["Superada", "Siguiente", "Bloqueada", "Disponible"] == [1, 2, 3, 4].map(func(i: int): return map.stage_state(i)), "estados de la heroica")
+	_expect(map._sheet_rules.text == "Sequía: no caen pociones", "la ficha dice la regla")
+	map._select(3)
+	_expect(map._sheet_rules.text.split("\n").size() == 2 and map._sheet_prize.text.contains("objeto épico") and map._choose.disabled, "la tercera muestra las dos reglas y el objeto")
+	map._select(12)
+	_expect(map._choose.text == "Supera 4-3 en la normal", "la bloqueada dice qué falta (%s)" % map._choose.text)
+	map._select(4)
+	map._choose_selected()
+	_expect(chosen == [[4, true]], "elegir avisa la campaña")
+	(map.find_child("NormalTab", true, false) as Button).pressed.emit()
+	_expect(not map.heroic and map._selected == 11 and map.find_children("Stage*", "Button", true, false).size() == 15, "vuelve a la normal sin duplicar etapas")
+	root.remove_child(map); map.free()
+	var home: Control = load("res://scenes/screens/HomeScreen.tscn").instantiate()
+	root.add_child(home)
+	home._show_campaign(true, 4)
+	var selection: Node = home.get_node("MapSelection")
+	_expect(selection._map_data["type"] == "heroic" and selection._modifier.text.contains("Endurecidos") and selection._start_sub.text == "Campaña heroica" and not selection._start_button.disabled, "Inicio muestra la heroica y su regla")
+	root.remove_child(home); home.free()
+	home = load("res://scenes/screens/HomeScreen.tscn").instantiate()
+	root.add_child(home)
+	_expect(home.get_node("MapSelection")._map_data["type"] == "heroic", "Inicio recuerda la campaña al volver")
+	root.remove_child(home); home.free()
+	_state.showing_heroic = false
+	_state.load_data(before)
 	_reset_run_state()
 
 ## A run potion heals half a heart (1 unit).
@@ -3366,3 +3808,171 @@ func _test_aura_en_los_pies() -> void:
 	_expect(is_equal_approx(ring.scale.x * 256.0 * 0.352, world.fire_aura_radius()), "el anillo coincide con el radio de daño")
 	_drop_world(world)
 	_reset_run_state()
+
+# --- Daño de área, árbol nuevo, tutorial y Arsenal (odd/tasks/mejoras-arbol-tutorial-mazmorra.md) ---
+
+func _test_dano_de_area() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._equip = {}
+	world._run_upgrades = {}
+	world.hero_shield = 0
+	world.aegis_charges = 0
+	var player: Node = world.player
+	player.max_hp = 10
+	player.hp = 10
+	player.area_damage()
+	_expect(player.hp == 8, "un ataque de área quita 1 corazón (%d)" % player.hp)
+	player.area_damage()
+	_expect(player.hp == 8, "la invulnerabilidad también vale para el área")
+	player.invulnerable = 0.0
+	world._run_upgrades = {"steady": 20} # bloqueo seguro
+	player.area_damage()
+	_expect(player.hp == 7, "bloqueado quita medio corazón (%d)" % player.hp)
+	_expect(is_equal_approx(world.armor_block_chance(), 0.0) and world.area_block_chance() >= 1.0, "Firmeza solo bloquea ataques de área")
+	_drop_world(world)
+	_reset_run_state()
+
+func _test_mejoras_nuevas() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	var world := _make_world()
+	world._equip = {}
+	world._run_upgrades = {}
+	var player: Node = world.player
+	player.max_hp = 10
+	player.hp = 10
+	var base: float = world.damage_multiplier()
+	world._run_upgrades = {"fury": 3, "evo_mastery": 3, "thorns": 2}
+	_expect(is_equal_approx(world.damage_multiplier(), base), "Furia no suma con la vida llena")
+	player.hp = 5
+	_expect(is_equal_approx(world.damage_multiplier(), base + 0.18), "Furia: +18% con la mitad de la vida")
+	_expect(is_equal_approx(world.evolved_multiplier("slash"), 1.0), "Maestría no toca lo que no evolucionó")
+	world.evolved.append("slash")
+	_expect(is_equal_approx(world.evolved_multiplier("slash"), 1.18), "Maestría: +18% a lo evolucionado")
+	var near: Node2D = world._spawn_enemy_at(player.position + Vector2(100, 0), 0)
+	var far: Node2D = world._spawn_enemy_at(player.position + Vector2(400, 0), 0)
+	for enemy in [near, far]:
+		enemy.max_hp = 1000
+		enemy.hp = 1000
+	world._thorns()
+	_expect(near.hp < 1000 and far.hp == 1000, "Espinas daña solo a los cercanos")
+	var regen_up := {"regen": 1}
+	world._run_upgrades = regen_up
+	player.hp = 2
+	var regen: float = world.regen_per_second()
+	world._run_upgrades = {"regen": 1, "last_breath": 3}
+	_expect(regen > 0.0 and is_equal_approx(world.regen_per_second(), regen * 1.9), "Último aliento: +90% de regeneración con 1 corazón")
+	player.hp = 3
+	_expect(is_equal_approx(world.regen_per_second(), regen), "y nada por encima de 1 corazón")
+	_drop_world(world)
+	_reset_run_state()
+	_state.set_upgrade_level("wisdom", 2)
+	_state.begin_stage(STAGE_ONE)
+	world = _make_world()
+	_expect(world.level == 3 and world.pending_levels == 2, "Sabiduría 2: empieza en nivel 3 con dos elecciones")
+	_drop_world(world)
+	_state.load_data({})
+	_reset_run_state()
+
+func _test_arbol_reiniciado() -> void:
+	var spent: int = UpgradeCatalog.cost("damage", 0) + UpgradeCatalog.cost("damage", 1) + UpgradeCatalog.cost("magnet", 0)
+	_state.load_data({"gold": 100, "damage": 2, "permanent_upgrades": {"magnet": 1}})
+	_expect(_state.permanent_damage == 0 and _state.get_upgrade_level("magnet") == 0, "el árbol vuelve a cero")
+	_expect(_state.gold == 100 + spent, "y devuelve todo el oro (%d de %d)" % [_state.gold - 100, spent])
+	_expect(_state.notifications.size() == 1, "con un aviso")
+	_state.load_data(_through_json(_state.save_payload()))
+	_expect(_state.gold == 100 + spent and _state.notifications.size() == 1, "una sola vez")
+	_state.load_data({"gold": 100})
+	_expect(_state.gold == 100 and _state.notifications.is_empty(), "sin mejoras compradas no hay aviso")
+	_state.load_data({"gold": 0, "damage": 999999999, "permanent_upgrades": {"magnet": -5, "raro": 4}})
+	_expect(_state.gold == UpgradeCatalog.cost_between("damage", 0, UpgradeCatalog.max_level("damage")), "un guardado dañado no regala oro de más")
+	_state.load_data({})
+
+func _test_tutorial() -> void:
+	var tutorial: GDScript = load("res://scripts/data/tutorial_run.gd")
+	_reset_run_state()
+	_state.load_data({"owned_characters": ["variante_01", "variante_02"], "selected_character_id": "variante_02"})
+	var chosen: StringName = _state.selected_character_id
+	_state.set_upgrade_level("damage", 3)
+	_state.energy = 0
+	_expect(_state.begin_stage(tutorial.MAP) and _state.start_run() and _state.energy == 0, "el tutorial no gasta energía")
+	_expect(_state.selected_character_id == &"variante_01", "se juega con el primer héroe")
+	_expect(str(_state.save_payload()["selected_character_id"]) == str(chosen), "en el guardado sigue el héroe elegido")
+	var world := _make_world()
+	_expect(world._up("damage") == 0 and is_equal_approx(world._boss_time(), 285.0), "sin mejoras permanentes y con el jefe a los 4:45")
+	# Siguiendo la carta marcada se llega a la evolución con los niveles garantizados.
+	var picks := 0
+	while not world.is_evolved(tutorial.weapon()) and picks < 30:
+		world.pending_levels = 1
+		_state.screen = "playing"
+		world._open_pending_level_up()
+		var piece: String = tutorial.next_piece(world)
+		if piece not in world.current_level_up_options:
+			break
+		world._choice_locked = false
+		world.choose_power(piece)
+		picks += 1
+	_expect(world.is_evolved(tutorial.weapon()) and picks <= tutorial.level_floor(tutorial.BOSS_TIME) - 1, "la guía llega a FÉNIX antes del jefe (%d elecciones)" % picks)
+	_state.screen = "playing"
+	# Se puede guardar y retomar, siempre con el héroe del tutorial.
+	_expect(world.suspend(), "se puede guardar y salir")
+	var saved: Dictionary = _through_json(_state.active_run)
+	_drop_world(world)
+	_state.return_hero()
+	_expect(_state.selected_character_id == chosen, "al salir vuelve el héroe elegido")
+	_state.screen = "menu"
+	_state.active_run = saved
+	world = _make_world(_state.prepare_resume())
+	_expect(world.is_tutorial() and _state.selected_character_id == &"variante_01" and world.is_evolved(tutorial.weapon()), "al retomarlo sigue igual")
+	var gold: int = _state.gold
+	var gems: int = _state.gems
+	var plays: int = int(_state.run_stats.get("lifetime_kills", 0))
+	world.kills = 50
+	_state.screen = "playing"
+	world.end_run(true)
+	_expect(_state.gold == gold + _state.FIRST_CLEAR_BONUS_GOLD and _state.gems == gems + _state.FIRST_CLEAR_GEMS and _state.has_won_tutorial(), "la primera victoria paga")
+	_expect(int(_state.run_stats.get("lifetime_kills", 0)) == plays and _state.highest_stage_cleared == 0 and _state.daily_kills == 0, "no cuenta para misiones, récords ni campaña")
+	_expect(_state.selected_character_id == chosen and "arma:variante_01" in _state.discovered_evolutions, "vuelve el héroe y la evolución queda en el Códex")
+	_drop_world(world)
+	_reset_run_state()
+	gold = _state.gold
+	_state._settle_run(true, 10, tutorial.MAP)
+	_expect(_state.gold == gold, "la segunda vez no paga")
+	_state.load_data({})
+	_reset_run_state()
+
+func _test_arsenal_maldito() -> void:
+	const ARSENAL := {"id": &"cursed_arsenal", "type": "dungeon", "index": 4, "name": "ARSENAL MALDITO", "chapter": 103, "daily": true, "loot": "equipment", "gold_reward": 180, "gems_reward": 6, "modifier": "guards"}
+	_reset_run_state()
+	_state.load_data({"level": 15})
+	_expect(_state.is_dungeon_unlocked(4) and not _state.is_dungeon_unlocked(2), "se abre al nivel 15, junto con la primera")
+	_state._apply_stage_clear(ARSENAL)
+	_expect(_state.dungeons_cleared == 0 and _state.dungeon_level("cursed_arsenal") == 2, "ganarlo sube su nivel sin saltear la cadena de mazmorras")
+	_expect(_state.armory_boss_items(1) == 2 and _state.armory_boss_items(6) == 4, "el jefe suelta de 2 a 4 objetos")
+	var valid := true
+	for dungeon_level in range(1, 7):
+		var total := 0
+		for weight in _state.armory_weights(dungeon_level).values():
+			valid = valid and int(weight) > 0
+			total += int(weight)
+		valid = valid and total == 100
+	_expect(valid, "las rarezas suman 100 en todos los niveles")
+	_state.load_data({"level": 15})
+	_state.begin_stage(ARSENAL)
+	_state.screen = "playing"
+	var world := _make_world()
+	_expect(world.arena() != null and world._next_elite_time <= 45.0, "arena cerrada y el primer élite al doble de velocidad")
+	var enemy: Node2D = world._spawn_enemy_at(Vector2(200, 0), 0, 1)
+	world._roll_equipment_loot(enemy)
+	_expect(world._loot.size() == 1, "cada élite suelta un objeto")
+	enemy.is_boss = true
+	world._roll_equipment_loot(enemy)
+	enemy.is_boss = false
+	_expect(world._loot.size() == 3, "y el jefe, dos en nivel 1")
+	_expect(world._loot.all(func(drop): return not EquipmentCatalog.recipe(str(drop["id"])).is_empty()), "todos existen en el catálogo")
+	_drop_world(world)
+	_state.load_data({})
+	_reset_run_state()
+	_expect(ResourceLoader.exists(ChapterCatalog.floor_path(103)) and DirAccess.dir_exists_absolute(ChapterCatalog.decor_dir(103)), "tiene suelo y decorados, propios o prestados")

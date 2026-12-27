@@ -23,6 +23,10 @@ var _attack_anim_time := 0.0
 var _attack_length := CharacterAnimations.ATTACK_TIME
 ## Side of the enemy being attacked (-1, 1), or 0 to face the way it walks.
 var _attack_side := 0
+## How the hero is seen: "side", "front" or "back" (CharacterAnimations).
+var _view := "side"
+var _attack_view := "side"
+var _second_hand := false
 var _camera: Camera2D
 var _hit_shake_time := 0.0
 var _hit_shake_strength := 3.0
@@ -53,11 +57,14 @@ func setup(owner: Node) -> void:
 	feet.position = FEET_OFFSET
 	add_child(feet)
 	var hero_data := GameState.get_character_data(GameState.selected_character_id)
-	max_hp += GameState.get_equipped_bonus("health")
+	var bare: bool = game != null and game.is_tutorial() # the tutorial is the same for everyone
+	if not bare:
+		max_hp += GameState.get_equipped_bonus("health")
 	if hero_data != null:
 		max_hp = maxi(2, max_hp + hero_data.hp_modifier)
 	hp = max_hp
-	speed *= 1.0 + GameState.permanent_speed * 0.05 + GameState.equipment_stat("speed") / 100.0
+	if not bare:
+		speed *= 1.0 + GameState.permanent_speed * 0.05 + GameState.equipment_stat("speed") / 100.0
 	if hero_data != null:
 		speed *= hero_data.move_speed_modifier
 	_camera = Camera2D.new()
@@ -124,28 +131,88 @@ func _update_animation(input: Vector2, delta: float) -> void:
 	if absf(input.x) > 0.05:
 		_facing_right = input.x > 0.0
 		projectile_origin.position.x = absf(projectile_origin.position.x) * (1.0 if _facing_right else -1.0)
+	var moving := input.length_squared() > 0.01
+	if moving:
+		_view = CharacterAnimations.view_towards(input, _view)
 	if _attack_anim_time > 0.0:
-		_sprite.flip_h = _attack_faces_left()
+		_sprite.flip_h = _attack_flipped()
 		_attack_anim_time = maxf(0.0, _attack_anim_time - delta)
 		return
 	_sprite.flip_h = false
-	var moving := input.length_squared() > 0.01
-	var target := ("walk_right" if _facing_right else "walk_left") if moving else ("idle_right" if _facing_right else "idle_left")
+	var side := _view if _sprite.sprite_frames.has_animation("walk_" + _view) else ("right" if _facing_right else "left")
+	var target := ("walk_" if moving else "idle_") + side
 	if _sprite.animation != target:
 		_sprite.play(target)
 
-## Called by game_world when the hero's own weapon fires. The attack art only
-## faces right: it is mirrored when the enemy (`aim`) is to the left, or while
-## the hero faces left if there is no aim. `second_hand` uses the other arm.
+## Called by game_world when the hero's own weapon fires. The side attack art
+## only faces right: it is mirrored when the enemy (`aim`) is to the left, or
+## while the hero faces left if there is no aim. `second_hand` uses the other
+## arm. Aiming up or down uses the back or front view, if the hero has it.
 func play_attack(aim := Vector2.ZERO, second_hand := false) -> void:
 	_attack_anim_time = _attack_length
-	_attack_side = int(signf(aim.x))
-	_sprite.flip_h = _attack_faces_left()
+	_face_aim(aim, second_hand)
 	_sprite.stop()
-	_sprite.play("attack_b" if second_hand and _sprite.sprite_frames.has_animation("attack_b") else "attack")
+	_sprite.play(_attack_animation())
+
+## Turns to `aim` with the weapon ready; the shot leaves `windup` seconds
+## later. A pair starts on its muzzle flash, so it waits on its other frame.
+func turn_to_aim(aim: Vector2, windup: float, paired: bool) -> void:
+	play_attack(aim)
+	if paired:
+		_sprite.pause()
+		_sprite.frame = 1
+	_attack_anim_time = maxf(_attack_anim_time, windup + 0.05)
+
+## A later shot of the same volley: follows its target without starting the
+## attack over.
+func follow_aim(aim: Vector2) -> void:
+	_attack_anim_time = maxf(_attack_anim_time, 0.12)
+	_face_aim(aim, false)
+	var wanted := _attack_animation()
+	if _sprite.animation != wanted:
+		_sprite.play(wanted)
+		_sprite.frame = 1
+
+## Standing still, the hero stays looking where it attacked.
+func _face_aim(aim: Vector2, second_hand: bool) -> void:
+	_attack_side = int(signf(aim.x))
+	_second_hand = second_hand
+	_attack_view = "side"
+	if aim != Vector2.ZERO:
+		_view = CharacterAnimations.view_towards(aim)
+		if _sprite.sprite_frames.has_animation("attack_" + _view):
+			_attack_view = _view
+		if _attack_side != 0:
+			_facing_right = _attack_side > 0
+	_sprite.flip_h = _attack_flipped()
+
+func _attack_animation() -> String:
+	if _attack_view != "side":
+		return "attack_" + _attack_view
+	return "attack_b" if _second_hand and _sprite.sprite_frames.has_animation("attack_b") else "attack"
+
+func _attack_flipped() -> bool:
+	return _second_hand if _attack_view != "side" else _attack_faces_left()
 
 func _attack_faces_left() -> bool:
 	return _attack_side < 0 if _attack_side != 0 else not _facing_right
+
+## Where a shot of the hero's weapon leaves from: on the side it aims at, or
+## over / in front of the hero in the back and front views.
+func muzzle_position(aim: Vector2, paired: bool, second_gun: bool) -> Vector2:
+	if _attack_view != "side":
+		var hand := (-10.0 if second_gun else 10.0) if paired else 0.0
+		return global_position + Vector2(hand, -28.0 if _attack_view == "back" else 6.0)
+	if paired:
+		return gun_position(aim, second_gun)
+	return global_position + Vector2(-19 if _attack_faces_left() else 19, -15)
+
+## Raiken's fist in the punch art, from the hero's center.
+func fist_offset(aim: Vector2, second_hand: bool) -> Vector2:
+	if _attack_view != "side":
+		return Vector2(-10.0 if second_hand else 10.0, -28.0 if _attack_view == "back" else 6.0)
+	var fist := Vector2(21, -5) if second_hand else Vector2(25, -7)
+	return Vector2(-fist.x if aim.x < 0.0 else fist.x, fist.y)
 
 ## Tip of each gun in Cinder's attack art, on the side it aims at.
 func gun_position(aim: Vector2, second_gun: bool) -> Vector2:
@@ -167,6 +234,19 @@ func heal(amount: int) -> void:
 	hp = mini(max_hp, hp + amount)
 	queue_redraw()
 
+## Area attacks (boss slams, sweeps, cones and rune zones, the mini-boss half
+## circle) always cost one heart, half of it when blocked: no block, shield or
+## dungeon level changes that (the heroic rule "heavy" does).
+const AREA_DAMAGE := 2
+const AREA_DAMAGE_BLOCKED := 1
+
+func area_damage() -> void:
+	if invulnerable > 0.0 or GameState.screen != "playing":
+		return
+	var blocked: bool = game != null and game.try_block(true)
+	var amount := AREA_DAMAGE_BLOCKED if blocked else AREA_DAMAGE
+	_take(game.incoming_area_damage(amount) if game != null else amount)
+
 func damage(amount: int) -> void:
 	if invulnerable > 0.0 or GameState.screen != "playing":
 		return
@@ -177,6 +257,10 @@ func damage(amount: int) -> void:
 		return
 	if game:
 		amount = game.incoming_damage(amount)
+	_take(amount)
+
+## A hit that lands, with its final amount (half-hearts).
+func _take(amount: int) -> void:
 	invulnerable = 1.2 + (game.invuln_bonus() if game else 0.0)
 	_hit_shake_time = 0.0 if GameState.reduce_motion else 0.10
 	_hit_shake_strength = 3.0

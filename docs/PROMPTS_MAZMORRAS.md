@@ -1,6 +1,6 @@
 # Prompts de suelos y decorados de las mazmorras diarias
 
-Dos temas nuevos, con los enemigos que ya están en `assets/personajes/enemigos/luz` y
+Tres temas. Luz y void van con los enemigos que ya están en `assets/personajes/enemigos/luz` y
 `assets/personajes/enemigos/void`. El juego toma el arte solo al copiarlo a estas rutas
 (mientras tanto usa el suelo y los decorados de la Forja y de las Criptas):
 
@@ -8,6 +8,7 @@ Dos temas nuevos, con los enemigos que ya están en `assets/personajes/enemigos/
 |---|---|---|---|
 | luz | Catacumbas Carmesí | `assets/mundo/suelos/mazmorra_luz.png` | `assets/mundo/decorados/luz/` |
 | void | Profundidades de Obsidiana | `assets/mundo/suelos/mazmorra_void.png` | `assets/mundo/decorados/void/` |
+| arsenal | Arsenal Maldito | `assets/mundo/suelos/mazmorra_arsenal.png` | `assets/mundo/decorados/arsenal/` |
 
 ## Reglas de formato
 
@@ -158,3 +159,79 @@ Pixel art game prop, 128x128, transparent background, viewed from above, dark fa
 ### circulo_runico.png (se pisa)
 
 Pixel art game prop, 128x128, transparent background, viewed from above, dark fantasy roguelike, limited palette, flat on the ground. Subject: a faint summoning circle on the floor drawn in thin violet light, with an eye-shaped symbol in the center, partly faded. Avoid: gold, perspective, standing objects, background.
+
+## Tema arsenal — Arsenal Maldito
+
+La mazmorra de equipamiento: una armería subterránea abandonada, piedra gris acero,
+planchas de hierro remachadas y brasas naranjas de una forja que sigue encendida. Por
+ahora usa los enemigos de luz y la Matriarca de Ceniza como jefa; el suelo y los
+decorados son los de la Forja hasta que existan estos archivos.
+
+### mazmorra_arsenal.png (suelo)
+
+Seamless tileable top-down floor texture, pixel art, 256x256, dark fantasy roguelike, viewed straight from above. Subject: abandoned armory floor made of worn steel-gray stone slabs with a few riveted iron plates set between them, shallow sword scratches, thin cracks with a dim ember-orange glow inside. Low contrast, very dark overall so characters stand out. Palette: near black, cold steel gray, small muted orange accents. Avoid: perspective, shadows of objects, large central symbols, bright highlights, text, borders, visible tile seams.
+
+### pilar.png
+
+Pixel art game prop, 128x128, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, object centered with its base at the bottom center. Subject: a tall broken armory pillar of dark steel-gray stone with riveted iron bands and a rusted sword chained to its front, faint orange ember glow in the cracks. Avoid: shadow on the ground, background, text.
+
+### lapida.png
+
+Pixel art game prop, 128x128, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, object centered with its base at the bottom center. Subject: a dented iron kite shield planted upright in the ground like a tombstone, with an engraved hammer emblem and thin glowing orange cracks. Avoid: cross, shadow on the ground, background, text.
+
+### brasero.png
+
+Pixel art game prop, 128x128, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, object centered with its base at the bottom center. Subject: a black iron forge brazier full of glowing coals, with two red-hot sword blades heating inside and a small orange flame. Avoid: smoke clouds, shadow on the ground, background, text.
+
+### cristal.png
+
+Pixel art game prop, 128x128, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, object centered with its base at the bottom center. Subject: a cluster of raw ore crystals in steel blue and ember orange growing from a dark anvil-shaped rock. Avoid: purple crystals, shadow on the ground, background, text.
+
+### calaveras.png
+
+Pixel art game prop, 128x128, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, object centered with its base at the bottom center. Subject: a small pile of old skulls, some still wearing dented iron helmets, next to a broken axe head. Avoid: blood, shadow on the ground, background, text.
+
+### roca_yunque.png (sólido)
+
+Pixel art game prop, 128x128, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, object centered with its base at the bottom center. Subject: a heavy cursed anvil on a cracked stone block, with a glowing orange rune on its side and a hammer resting on top. Avoid: shadow on the ground, background, text.
+
+### armas_rotas.png (se pisa)
+
+Pixel art game prop, 128x128, transparent background, viewed from above, dark fantasy roguelike, 1px dark outline, limited palette, flat on the ground. Subject: scattered broken swords, a snapped spear and loose chain links lying flat on the floor, dull steel with a few orange embers. Avoid: standing objects, perspective, shadow, background, text.
+
+### huesos.png (se pisa)
+
+Pixel art game prop, 128x128, transparent background, viewed from above, dark fantasy roguelike, 1px dark outline, limited palette, flat on the ground. Subject: scattered old bones, an empty gauntlet and arrow tips lying flat on the floor. Avoid: standing objects, perspective, shadow, background, text.
+
+### circulo_runico.png (se pisa)
+
+Pixel art game decal, 128x128, transparent background, viewed from above, dark fantasy roguelike, 1px dark outline, limited palette, flat on the ground. Subject: a faded blacksmith's rune circle engraved on the floor, thin orange lines with a faint glow and a crossed hammer and sword in the center, partly broken. Avoid: standing objects, perspective, shadow, background, text.
+
+### Arena del Arsenal
+
+Mismo mapa cerrado con un portal por borde que las Catacumbas. Mientras falten, el
+juego dibuja estas piezas en código.
+
+#### muro_horizontal.png (borde de arriba y de abajo; se repite a lo largo)
+
+Pixel art game tile, 256x64, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, matching a set of dark steel and riveted iron props with ember glow. Subject: a straight low wall of dark gray stone blocks reinforced with riveted iron plates, a thin line of ember light along the top; the left and right ends cut cleanly so it repeats seamlessly side by side. Avoid: towers, doors, shadow on the ground, background, text.
+
+#### muro_vertical.png (bordes izquierdo y derecho; se repite hacia abajo)
+
+Pixel art game tile, 64x256, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, matching a set of dark steel and riveted iron props with ember glow. Subject: the same low iron-plated stone wall seen running vertically, top face visible, thin line of ember light; the top and bottom ends cut cleanly so it repeats seamlessly. Avoid: towers, doors, shadow on the ground, background, text.
+
+#### esquina.png (las cuatro esquinas)
+
+Pixel art game prop, 128x128, transparent background, 3/4 top-down view, dark fantasy roguelike, 1px dark outline, limited palette, matching a set of dark steel and riveted iron props with ember glow. Subject: a square corner tower of iron-plated dark stone, slightly taller than a low wall, with a small rack of crossed swords on top. Avoid: shadow on the ground, background, text.
+
+#### portal.png (uno por borde, en el piso)
+
+Pixel art game prop, 128x128, transparent background, viewed from above, dark fantasy roguelike, 1px dark outline, limited palette, matching a set of dark steel and riveted iron props with ember glow. Subject: a round summoning portal set into the floor, a ring of riveted iron with eight small sword hilts, the inside a slow swirl of molten orange light. Lies flat so it works on any edge. Avoid: standing arch, perspective, shadow, background, text.
+
+#### portal_activo.png (el mismo portal mientras sale un enemigo)
+
+Pixel art game prop, 128x128, transparent background, viewed from above, dark fantasy roguelike, 1px dark outline, limited palette. Subject: exactly the same round iron floor portal as before, but fully open: the molten light is brighter and overflows past the ring with sparks. Same size and position as the closed version. Avoid: changing the ring shape, standing arch, perspective, background, text.
+
+#### crater_luz.png (donde cae el jefe; el nombre es fijo aunque el tema sea otro)
+
+Pixel art game decal, 192x192, transparent background, viewed from above, dark fantasy roguelike, limited palette, flat on the ground. Subject: an impact crater in dark steel-gray floor slabs, broken plates pushed outward in a ring, molten orange cracks radiating from the center. Avoid: smoke, perspective, standing objects, background.

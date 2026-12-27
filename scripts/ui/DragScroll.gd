@@ -23,6 +23,8 @@ const MIN_SPEED := 40.0
 const STILL_MS := 90
 
 var scroll: ScrollContainer
+## When above 0, a press held longer than this (ms) is not a tap either.
+var tap_ms := 0
 
 var _pressed := false
 var _dragging := false
@@ -31,6 +33,7 @@ var _anchor_y := 0.0
 var _anchor_scroll := 0.0
 var _last_y := 0.0
 var _last_ms := 0
+var _pressed_ms := 0
 var _velocity := 0.0
 var _fling_pos := 0.0
 var _flinging := false
@@ -44,7 +47,8 @@ func _ready() -> void:
 ## True while a press is being used to scroll (or to stop a fling); the
 ## button under the finger should ignore its `pressed` then.
 func blocks_tap() -> bool:
-	return _dragging or _swallow_tap
+	var held := tap_ms > 0 and _pressed and Time.get_ticks_msec() - _pressed_ms > tap_ms
+	return _dragging or _swallow_tap or held
 
 func _on_scroll_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -58,6 +62,7 @@ func _on_scroll_input(event: InputEvent) -> void:
 			_velocity = 0.0
 			_last_y = _anchor_y
 			_last_ms = Time.get_ticks_msec()
+			_pressed_ms = _last_ms
 		else:
 			if _dragging and Time.get_ticks_msec() - _last_ms <= STILL_MS and absf(_velocity) > MIN_SPEED:
 				_fling_pos = scroll.scroll_vertical

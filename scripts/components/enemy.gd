@@ -50,7 +50,15 @@ var _knockback := Vector2.ZERO
 const SHOOTER_PREFERRED_RANGE := 260.0
 const SHOOTER_FIRE_INTERVAL := 1.8
 const SHOOTER_PROJECTILE_SPEED := 220.0
+## The shooter looks at the hero from this long before each shot until
+## SHOOTER_HOLD after it, even while backing off.
+const SHOOTER_TURN := 0.3
+const SHOOTER_HOLD := 0.2
 var _shoot_clock := 0.0
+## Heroic campaign: a second shot, aimed again, follows each one.
+var _second_shot := false
+## Direction it aims at while it shoots, or zero to face the way it walks.
+var _aim_way := Vector2.ZERO
 
 # Charger (cargador): chases normally, then periodically commits to a fast
 # dash — a simpler, cheaper cousin of the boss's own charge pattern.
@@ -62,7 +70,10 @@ var _charging := false
 var _charger_elapsed := 0.0
 var _charger_direction := Vector2.RIGHT
 
-func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype: int = Archetype.CHASER) -> void:
+## `pace` drives the speed when it must not grow with `difficulty` (heroic).
+func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype: int = Archetype.CHASER, pace: float = -1.0) -> void:
+	if pace < 0.0:
+		pace = difficulty
 	target = player
 	is_boss = boss
 	archetype = new_archetype
@@ -77,23 +88,23 @@ func setup(player: Node2D, difficulty: float, boss: bool = false, new_archetype:
 		match archetype:
 			Archetype.FAST:
 				hp = int(18.0 * difficulty)
-				move_speed = 68.0 + difficulty * 10.0 + 70.0
+				move_speed = 68.0 + pace * 10.0 + 70.0
 				contact_damage = 1
 			Archetype.TANK:
 				hp = int(75.0 * difficulty)
-				move_speed = maxf(40.0, 68.0 + difficulty * 10.0 - 35.0)
+				move_speed = maxf(40.0, 68.0 + pace * 10.0 - 35.0)
 				contact_damage = 2
 			Archetype.SHOOTER:
 				hp = int(20.0 * difficulty)
-				move_speed = 68.0 + difficulty * 10.0 - 8.0
+				move_speed = 68.0 + pace * 10.0 - 8.0
 				contact_damage = 1
 			Archetype.CHARGER:
 				hp = int(26.0 * difficulty)
-				move_speed = 68.0 + difficulty * 10.0
+				move_speed = 68.0 + pace * 10.0
 				contact_damage = 1
 			_:
 				hp = int(30.0 * difficulty)
-				move_speed = 68.0 + difficulty * 10.0
+				move_speed = 68.0 + pace * 10.0
 				contact_damage = 1
 		gold_value = 1
 	max_hp = hp
@@ -172,7 +183,7 @@ func to_snapshot() -> Dictionary:
 		"hp": hp, "max_hp": max_hp, "speed": move_speed, "contact": contact_damage, "gold": gold_value,
 		"hit_clock": hit_clock, "poison": [poison_timer, poison_tick_clock, poison_damage, poison_stacks, poison_stack_cap, poison_source],
 		"burn": [burn_timer, burn_tick_clock, burn_damage, burn_source], "freeze": freeze_timer, "frozen_once": _was_frozen,
-		"shock": shock_timer, "shoot": _shoot_clock,
+		"shock": shock_timer, "shoot": _shoot_clock, "second_shot": _second_shot,
 		"charge": [_charge_clock, _charging, _charger_elapsed, _charger_direction.x, _charger_direction.y],
 	}
 
@@ -199,6 +210,7 @@ func apply_snapshot(data: Dictionary) -> void:
 	_was_frozen = RunSnapshot.b(data.get("frozen_once"), false)
 	shock_timer = maxf(0.0, RunSnapshot.f(data.get("shock"), 0.0))
 	_shoot_clock = RunSnapshot.f(data.get("shoot"), 0.0)
+	_second_shot = RunSnapshot.b(data.get("second_shot"), false)
 	var charge := RunSnapshot.arr(data.get("charge"), 5)
 	_charge_clock = RunSnapshot.f(charge[0], 0.0)
 	_charging = RunSnapshot.b(charge[1], false)
@@ -298,8 +310,9 @@ func _visual_state() -> int:
 	var state := 0
 	if velocity.length_squared() > 25.0:
 		state = int((Time.get_ticks_msec() / 1000.0 + _walk_phase) * WALK_FPS) % WALK_CYCLE.size() + 1
-	state = state * 3 + (0 if velocity.x < -5.0 else (2 if velocity.x > 5.0 else 1))
-	state = state * 3 + ["side", "", "front"].find(_moving_view())
+	var way := _look_way()
+	state = state * 3 + (0 if way.x < -5.0 else (2 if way.x > 5.0 else 1))
+	state = state * 3 + VIEWS.find(_wanted_view())
 	state = state * 2 + int(freeze_timer > 0.0)
 	state = state * 2 + int(burn_timer > 0.0)
 	return state * 8 + int(ceilf(hit_flash * 5.0))
@@ -311,7 +324,7 @@ func _overlay_state() -> int:
 	state = state * 2 + int(burn_timer > 0.0)
 	state = state * 2 + int(poison_timer > 0.0)
 	state = state * 2 + int(shock_timer > 0.0)
-	return state * 2 + int(_view == "front")
+	return state * 3 + VIEWS.find(_view)
 
 ## Off screen there is nothing to redraw; it catches up as it comes back in.
 func _in_view() -> bool:
@@ -348,9 +361,19 @@ func _process_shooter(delta: float) -> void:
 	_move()
 	_check_contact(delta)
 	_shoot_clock += delta
-	if _shoot_clock >= SHOOTER_FIRE_INTERVAL and distance < SHOOTER_PREFERRED_RANGE * 1.3:
+	var in_range := distance < SHOOTER_PREFERRED_RANGE * 1.3
+	var shooting := _shoot_clock >= SHOOTER_FIRE_INTERVAL - SHOOTER_TURN or _shoot_clock <= SHOOTER_HOLD + (HeroicCatalog.SECOND_SHOT_DELAY if _is_heroic() else 0.0)
+	_aim_way = direction if in_range and shooting else Vector2.ZERO
+	if _shoot_clock >= SHOOTER_FIRE_INTERVAL and in_range:
 		_shoot_clock = 0.0
 		_fire_at_player()
+		_second_shot = _is_heroic()
+	elif _second_shot and _shoot_clock >= HeroicCatalog.SECOND_SHOT_DELAY:
+		_second_shot = false
+		_fire_at_player()
+
+func _is_heroic() -> bool:
+	return HeroicCatalog.is_heroic(GameState.current_stage_context)
 
 func _fire_at_player() -> void:
 	if not is_instance_valid(game_ref):
@@ -475,37 +498,44 @@ static func walk_frames(folder: String, chapter: int) -> Array:
 	return walk_art(folder, chapter)["side"]
 
 ## A chapter's art for an archetype folder ("chaser" ... "elite"):
-##   {side: [3 frames], front: [3 frames, or empty], facing: -1/0/1, pixel: bool}
-## With a ChapterCatalog roster: <roster>/side_right/ and <roster>/front/
-## walk_00..02.png, all on one canvas with the feet on the same row. The
-## classic art is enemigos/<type>/cap<N>/walk_00..02.png (cropped to the
-## character, so they align by the feet); a chapter missing it borrows
+##   {side: [3 frames], front and back: [3 frames, or empty], facing: -1/0/1, pixel: bool}
+## With a ChapterCatalog roster: <roster>/side_right/, <roster>/front/ and
+## <roster>/back/ walk_00..02.png, all on one canvas with the feet on the same
+## row. The classic art is enemigos/<type>/cap<N>/walk_00..02.png (cropped to
+## the character, so they align by the feet), with front/ and back/ inside;
+## a view without art shows the side one. A chapter missing it all borrows
 ## another chapter's. No art at all ("side" empty) falls back to the shared
 ## tinted sprite.
 static func walk_art(folder: String, chapter: int) -> Dictionary:
 	var key := "%s/%d" % [folder, chapter]
 	if _art_cache.has(key):
 		return _art_cache[key]
-	var art := {"side": [], "front": [], "facing": CLASSIC_FACING, "pixel": false}
+	var art := {"side": [], "front": [], "back": [], "facing": CLASSIC_FACING, "pixel": false}
 	var roster := ChapterCatalog.roster_folder(chapter, folder)
 	if roster != "":
 		art["side"] = _load_walk(roster + "side_right/")
 		art["front"] = _load_walk(roster + "front/")
+		art["back"] = _load_walk(roster + "back/")
 		art["facing"] = 1
 		art["pixel"] = ChapterCatalog.is_pixel_art(chapter)
 	if (art["side"] as Array).is_empty():
 		art["front"] = []
+		art["back"] = []
 		art["facing"] = CLASSIC_FACING
 		art["pixel"] = false
 		for cap in [chapter, 1, 2, 3]:
-			var frames := _load_walk("%s%s/cap%d/" % [ENEMY_ART_DIR, folder, cap])
+			var base := "%s%s/cap%d/" % [ENEMY_ART_DIR, folder, cap]
+			var frames := _load_walk(base)
 			if not frames.is_empty():
 				art["side"] = frames
+				art["front"] = _load_walk(base + "front/")
+				art["back"] = _load_walk(base + "back/")
 				break
-	art["side_size"] = _biggest_side(art["side"])
-	art["front_size"] = _biggest_side(art["front"])
-	art["side_top"] = _empty_top(art["side"])
-	art["front_top"] = _empty_top(art["front"])
+	for view in VIEWS:
+		if (art[view] as Array).size() < 3:
+			art[view] = [] if view != "side" else art[view]
+		art[view + "_size"] = _biggest_side(art[view])
+		art[view + "_top"] = _empty_top(art[view])
 	_art_cache[key] = art
 	return art
 
@@ -520,11 +550,12 @@ static func chapter_art_paths(chapter: int) -> Array[String]:
 		if roster != "" and ResourceLoader.exists(roster + "side_right/walk_00.png"):
 			bases.append(roster + "side_right/")
 			bases.append(roster + "front/")
+			bases.append(roster + "back/")
 			continue
 		for cap in [chapter, 1, 2, 3]:
 			var base := "%s%s/cap%d/" % [ENEMY_ART_DIR, folder, cap]
 			if ResourceLoader.exists(base + "walk_00.png"):
-				bases.append(base)
+				bases.append_array([base, base + "front/", base + "back/"])
 				break
 	var paths: Array[String] = []
 	for base in bases:
@@ -582,18 +613,16 @@ func _own_art() -> Dictionary:
 func _current_frames() -> Array:
 	if is_boss:
 		return []
-	var art := _own_art()
-	if _view == "front" and not (art["front"] as Array).is_empty():
-		return art["front"]
-	return art["side"]
+	return _own_art()[_shown_view()]
+
+## The view on screen: `_view`, or the side while that one has no art.
+func _shown_view() -> String:
+	return "side" if (_own_art()[_view] as Array).is_empty() else _view
 
 func _current_facing() -> int:
 	if is_boss:
 		return 0
-	var art := _own_art()
-	if _view == "front" and not (art["front"] as Array).is_empty():
-		return 0
-	return int(art["facing"])
+	return int(_own_art()["facing"]) if _shown_view() == "side" else 0
 
 ## What the enemy looks like right now (for the death effect).
 func death_texture() -> Texture2D:
@@ -685,9 +714,8 @@ func _sprite_top() -> float:
 	var frames := _current_frames()
 	if frames.is_empty():
 		return -size / 2.0
-	var art := _own_art()
-	var empty: float = art["front_top"] if is_same(frames, art["front"]) else art["side_top"]
-	return size * 0.45 - (_tallest(frames) - empty) * _walk_scale(frames, size)
+	var empty: float = _own_art()[_shown_view() + "_top"]
+	return size * 0.45 - (_tallest() - empty) * _walk_scale(size)
 
 func _miniboss_top(size: float) -> float:
 	return size * (0.45 - BOSS_POSE_SCALE * MINIBOSS_FEET[clampi(_chapter(), 1, MINIBOSS_FEET.size()) - 1])
@@ -718,32 +746,28 @@ func _draw() -> void:
 	tint = Color(tint.r + flash, tint.g + flash, tint.b + flash, tint.a)
 	draw_texture_rect(_shared_texture, Rect2(-size / 2, -size / 2, size, size), false, tint)
 
-## Which view and side the enemy shows, from the way it walks.
+const VIEWS: Array[String] = ["side", "front", "back"]
+
+## Which view and side the enemy shows, from where it looks.
 func _update_view() -> void:
-	var view := _moving_view()
-	if view != "":
-		_view = view
-	if absf(velocity.x) > 5.0:
-		_face_left = velocity.x < 0.0
+	_view = _wanted_view()
+	var way := _look_way()
+	if absf(way.x) > 5.0:
+		_face_left = way.x < 0.0
 
-## Side view while walking up or clearly sideways, front view while walking
-## clearly down; "" (keep the last one) in between, so it doesn't flicker.
-func _moving_view() -> String:
-	return _view_towards(velocity)
+## Where it aims while shooting, else the way it walks.
+func _look_way() -> Vector2:
+	return _aim_way * 100.0 if _aim_way != Vector2.ZERO else velocity
 
-static func _view_towards(way: Vector2) -> String:
-	var ax := absf(way.x)
-	var ay := absf(way.y)
-	if ax < 5.0 and ay < 5.0:
-		return ""
-	if way.y < 0.0 or ax > ay * 1.2:
-		return "side"
-	return "front" if ay > ax * 1.2 else ""
+func _wanted_view() -> String:
+	var way := _look_way()
+	if absf(way.x) < 5.0 and absf(way.y) < 5.0:
+		return _view
+	return CharacterAnimations.view_towards(way, _view)
 
-## Longest side among `frames` (one of this enemy's own two sets).
-func _tallest(frames: Array) -> float:
-	var art := _own_art()
-	return art["front_size"] if is_same(frames, art["front"]) else art["side_size"]
+## Longest side among the frames on screen now.
+func _tallest() -> float:
+	return _own_art()[_shown_view() + "_size"]
 
 ## Which of the three walk frames goes now; the first one when standing.
 func _walk_index(fps: float) -> int:
@@ -751,14 +775,14 @@ func _walk_index(fps: float) -> int:
 		return 0
 	return WALK_CYCLE[int((Time.get_ticks_msec() / 1000.0 + _walk_phase) * fps) % WALK_CYCLE.size()]
 
-func _walk_scale(frames: Array, size: float) -> float:
-	return size * 1.15 / _tallest(frames)
+func _walk_scale(size: float) -> float:
+	return size * 1.15 / _tallest()
 
 ## Own art: one scale for all frames (from the biggest), bottom-aligned at
 ## the shadow so the walk cycle doesn't bob in size or slide.
 func _draw_walk(frames: Array, size: float) -> void:
 	var art := _own_art()
-	var k := _walk_scale(frames, size)
+	var k := _walk_scale(size)
 	# Small pixel-art rosters are scaled up: keep their pixels sharp.
 	var wanted_filter := CanvasItem.TEXTURE_FILTER_NEAREST if art["pixel"] else CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	if texture_filter != wanted_filter:

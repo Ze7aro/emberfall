@@ -20,4 +20,5 @@ melee_reach = 80.0
 melee_arc = 100.0
 melee_targets = 2
 melee_art_scale = 0.8
+melee_spark = true
 paired = true

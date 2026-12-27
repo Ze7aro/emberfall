@@ -83,20 +83,16 @@ const CHARGE_DURATION := 0.7
 const CHARGE_REACH := 68.0 # half the width of the lane it hits
 const CHARGE_DAMAGE := 3
 const SLAM_RADIUS := 185.0
-const SLAM_DAMAGE := 3
 const SWEEP_RADIUS := 230.0
 const SWEEP_HALF_ANGLE := 1.309 # 75°
-const SWEEP_DAMAGE := 3
 const RUNE_COUNT := 5
 const RUNE_SPREAD := 0.436 # 25°
 const RUNE_SPEED := 240.0
 const RUNE_DAMAGE := 2
 const CONE_RADIUS := 270.0
 const CONE_HALF_ANGLE := 0.628 # 36°
-const CONE_DAMAGE := 3
 const ZONE_COUNT := 5
 const ZONE_RADIUS := 85.0
-const ZONE_DAMAGE := 2
 
 var variant: int = Variant.STANDARD
 var display_name := "Coloso Rúnico"
@@ -112,8 +108,8 @@ var _half_side := Vector2.RIGHT
 var _patterns: Array = [Pattern.CHARGE, Pattern.SLAM]
 var _facing: Array = [1, -1, 0]
 var _poses: Array[Texture2D] = []
-## Walk frames: "side" looks right, "front" only for dungeon themes.
-var _walk := {"side": [], "front": []}
+## Walk frames: "side" looks right; "front" and "back" are optional.
+var _walk := {"side": [], "front": [], "back": []}
 var _drop := 0.0
 var _themed := false # no attack poses: it attacks with its walk views
 var _tint := Color.WHITE
@@ -140,7 +136,7 @@ func configure_variant(new_variant: int) -> void:
 	_poses.clear()
 	for file in ["idle.png", "attack_01.png", "attack_02.png"]:
 		_poses.append(load(folder + file) as Texture2D)
-	_walk = {"side": _load_walk(folder), "front": []}
+	_walk = {"side": _load_walk(folder), "front": _load_walk(folder + "front/"), "back": _load_walk(folder + "back/")}
 	_themed = false
 	_drop = float(info.get("drop", 0.0)) * SPRITE_SIZE
 	match variant:
@@ -173,7 +169,7 @@ func use_art(texture: Texture2D, walk_folder: String = "") -> void:
 		return
 	_poses = [texture, texture, texture]
 	_facing = [0, 0, 0] # both pictures look at the camera
-	_walk = {"side": _load_walk(walk_folder + "side_right/"), "front": _load_walk(walk_folder + "front/")}
+	_walk = {"side": _load_walk(walk_folder + "side_right/"), "front": _load_walk(walk_folder + "front/"), "back": _load_walk(walk_folder + "back/")}
 	_themed = true
 	_drop = 0.0
 	_tint = Color.WHITE
@@ -193,9 +189,12 @@ static func chapter_art_paths(chapter: int) -> Array[String]:
 	var wanted: Array[String] = []
 	for file in ["idle", "attack_01", "attack_02", "walk_00", "walk_01", "walk_02"]:
 		wanted.append("%s%s.png" % [folder, file])
+	for view in ["front", "back"]:
+		for i in 3:
+			wanted.append("%s%s/walk_%02d.png" % [folder, view, i])
 	if ChapterCatalog.boss_art(chapter) != "":
 		wanted.append(ChapterCatalog.boss_art(chapter))
-		for view in ["side_right", "front"]:
+		for view in ["side_right", "front", "back"]:
 			for i in 3:
 				wanted.append("%s%s/walk_%02d.png" % [ChapterCatalog.boss_walk(chapter), view, i])
 	return wanted.filter(func(path: String): return ResourceLoader.exists(path))
@@ -268,9 +267,7 @@ func _begin_pattern() -> void:
 	_look_right = _locked_direction.x >= 0.0
 	if _hard:
 		_choose_half()
-	var view := _view_towards(_locked_direction * 100.0)
-	if view != "":
-		_view = view
+	_view = CharacterAnimations.view_towards(_locked_direction, _view)
 	SfxPlayer.play("boss/boss_telegraph.wav", false)
 	if _current_pattern == Pattern.ZONES:
 		_spawn_zones() # the zones carry their own warning
@@ -281,7 +278,7 @@ func _choose_half() -> void:
 	_half_center = ring.position if ring != null else global_position
 	var hero := _locked_target - _half_center
 	var far := hero.length()
-	_half_side = hero / far if far > 1.0 else _locked_direction
+	_half_side = hero / far if far > 0.0 else _locked_direction
 	if far > HALF_DEPTH:
 		var turn := acos(HALF_DEPTH / far)
 		_half_side = _half_side.rotated(turn if randf() < 0.5 else -turn)
@@ -306,16 +303,16 @@ func _execute_pattern() -> void:
 			return
 		Pattern.SLAM:
 			if global_position.distance_to(target.global_position) < SLAM_RADIUS:
-				target.damage(SLAM_DAMAGE)
+				target.area_damage()
 			_spawn_fx(global_position, SLAM_RADIUS)
 		Pattern.SWEEP:
 			if _in_half() if _hard else _in_sector(SWEEP_RADIUS, SWEEP_HALF_ANGLE):
-				target.damage(SWEEP_DAMAGE)
+				target.area_damage()
 		Pattern.RUNE_FAN:
 			_fire_runes()
 		Pattern.FIRE_CONE:
 			if _in_half() if _hard else _in_sector(CONE_RADIUS, CONE_HALF_ANGLE):
-				target.damage(CONE_DAMAGE)
+				target.area_damage()
 		Pattern.ZONES:
 			pass
 	SfxPlayer.play("boss/boss_impact.wav", false)
@@ -379,7 +376,6 @@ func _spawn_zones() -> void:
 		zone.global_position = at
 		zone.radius = ZONE_RADIUS
 		zone.delay = telegraph_time + 0.4
-		zone.damage_amount = ZONE_DAMAGE
 		zone.target = target
 		game_ref.add_child(zone)
 
@@ -414,9 +410,9 @@ func _current_picture() -> Array:
 	var side: Array = _walk["side"]
 	var walking := _state == "chase" and velocity.length() > 5.0
 	if side.size() == 3 and (walking or _themed):
-		var from_front: bool = _view == "front" and (_walk["front"] as Array).size() == 3
-		var frames: Array = _walk["front"] if from_front else side
-		return [frames[_walk_index(BOSS_WALK_FPS)], 0 if from_front else 1]
+		var sideways: bool = (_walk[_view] as Array).size() != 3 or _view == "side"
+		var frames: Array = side if sideways else _walk[_view]
+		return [frames[_walk_index(BOSS_WALK_FPS)], 1 if sideways else 0]
 	var pose := _pose_index()
 	return [_poses[pose] if pose < _poses.size() else null, int(_facing[pose])]
 

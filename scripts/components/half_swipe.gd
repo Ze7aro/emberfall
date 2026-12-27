@@ -42,7 +42,7 @@ func tick(enemy: EmberfallEnemy, delta: float) -> bool:
 		_flash = FLASH_TIME
 		SfxPlayer.play("boss/boss_impact.wav", false)
 		if hits(enemy.target.global_position - enemy.global_position):
-			enemy.target.damage(enemy.contact_damage)
+			enemy.target.area_damage()
 	return true
 
 func hits(offset: Vector2) -> bool:

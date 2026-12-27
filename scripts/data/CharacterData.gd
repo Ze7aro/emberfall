@@ -26,6 +26,7 @@ extends Resource
 @export var melee_art_scale := 1.0
 @export var melee_art_turns := true # false = the art stays upright (ground cracks)
 @export_group("")
+@export var melee_spark := false # each blow crackles with electricity on the fist (Raiken)
 @export var paired := false # every attack is a pair, one per hand (Cinder's guns, Raiken's fists), each with half the damage
 
 func is_melee() -> bool:

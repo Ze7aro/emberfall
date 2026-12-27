@@ -5,8 +5,8 @@ class_name EmberfallPickup
 ## and bomb. game_world ticks them like the XP orbs and applies the effect
 ## when one is collected.
 ##
-## Art: the recolectable sheet cut into assets/pickups/ (PLAN_FINALIZACION
-## §6.4). The epic chest has no art of its own yet: it reuses the chest
+## Art: the recolectable sheet cut into assets/pickups/.
+## The epic chest has no art of its own yet: it reuses the chest
 ## tinted violet. If a file goes missing, magnet/bomb fall back to a drawing.
 
 ## MAGNET pulls every XP gem, GOLD_MAGNET every coin. Saved runs store the

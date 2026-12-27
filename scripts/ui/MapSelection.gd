@@ -13,6 +13,10 @@ var unlock_check: Callable = func(_data: Dictionary) -> bool: return true
 ## Optional, for maps that are unlocked but can't be played right now: returns
 ## "" or the start button's label (e.g. "VUELVE MAÑANA"), which disables it.
 var wait_check: Callable = func(_data: Dictionary) -> String: return ""
+## Maps already beaten: they get the "SUPERADA" seal and a golden dot.
+var cleared_check: Callable = func(_data: Dictionary) -> bool: return false
+## Optional: what opens a locked map, under the start button's "BLOQUEADO".
+var blocked_text: Callable
 ## Optional overrides for the line under the title and the rewards box.
 var subtitle_text: Callable
 var rewards_text: Callable
@@ -23,6 +27,7 @@ var _title: Label
 var _chapter: Label
 var _diorama: Control
 var _lock_icon: TextureRect
+var _cleared_seal: Control
 var _rewards: Label
 var _modifier: Label
 var _maps: Array[Dictionary] = [
@@ -82,6 +87,8 @@ func _build() -> void:
 	_chapter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_chapter.add_theme_font_size_override("font_size", 15)
 	_chapter.add_theme_color_override("font_color", UiTheme.ACCENT)
+	# Tall bosses reach above the card: the text stays in front of them.
+	_chapter.z_index = 1
 	column.add_child(_chapter)
 
 	var card := Control.new()
@@ -114,6 +121,8 @@ func _build() -> void:
 	_lock_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lock_icon.visible = false
 	art.add_child(_lock_icon)
+	_cleared_seal = _build_cleared_seal()
+	art.add_child(_cleared_seal)
 
 	card.add_child(_arrow_button("arrow_left.png", true, func(): previous_map_requested.emit()))
 	card.add_child(_arrow_button("arrow.png", false, func(): next_map_requested.emit()))
@@ -165,7 +174,8 @@ func _build_start_content() -> void:
 	stack.offset_left = 44.0
 	stack.offset_right = -44.0
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
-	stack.add_theme_constant_override("separation", 0)
+	# The engraved face leaves room under its letters; both lines fit the button.
+	stack.add_theme_constant_override("separation", -7)
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_start_button.add_child(stack)
 	_start_title = Label.new()
@@ -210,10 +220,37 @@ func _build_start_content() -> void:
 	cost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cost_box.add_child(cost)
 
-func _set_start_text(title: String) -> void:
+## Golden "SUPERADA" pill at the top of the stage card, above the hero.
+func _build_cleared_seal() -> Control:
+	var seal := PanelContainer.new()
+	seal.name = "ClearedSeal"
+	var style := UiTheme.slot(false, 10)
+	style.bg_color = Color(0.07, 0.05, 0.13, 0.9)
+	style.border_color = UiTheme.GOLD
+	style.set_border_width_all(2)
+	style.content_margin_top = 2; style.content_margin_bottom = 2
+	seal.add_theme_stylebox_override("panel", style)
+	seal.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	seal.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	seal.offset_top = 8.0
+	seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	seal.visible = false
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	seal.add_child(row)
+	row.add_child(UiTheme.icon_rect("check.png", 18.0))
+	var label := Label.new()
+	label.text = "SUPERADA"
+	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_color_override("font_color", UiTheme.GOLD)
+	row.add_child(label)
+	return seal
+
+func _set_start_text(title: String, subtitle: String) -> void:
 	_start_title.text = UiTheme.title_text(title)
-	_start_sub.text = start_subtitle
-	_start_sub.visible = start_subtitle != ""
+	_start_sub.text = subtitle
+	_start_sub.visible = subtitle != ""
 	_cost_box.visible = energy_cost > 0 and not _start_button.disabled
 	(_cost_box.get_node("Cost") as Label).text = str(energy_cost)
 
@@ -230,6 +267,7 @@ func set_map(data: Dictionary) -> void:
 	_title.text = UiTheme.title_text(str(data.get("name", "MAPA")))
 	_chapter.text = str(subtitle_text.call(data)) if subtitle_text.is_valid() else "Capítulo %s · Nivel %s" % [str(data.get("chapter", 1)), str(data.get("level", 1))]
 	_chapter.visible = _chapter.text != ""
+	_chapter.add_theme_color_override("font_color", Color(str(data["accent"])) if data.has("accent") else UiTheme.ACCENT)
 	_rewards.visible = show_rewards
 	_rewards.text = str(rewards_text.call(data)) if rewards_text.is_valid() else "Recompensas: %d oro · %d gemas" % [int(data.get("gold_reward", 0)), int(data.get("gems_reward", 0))]
 	var modifier_label := str(data.get("modifier_label", ""))
@@ -240,7 +278,11 @@ func set_map(data: Dictionary) -> void:
 	var unlocked: bool = unlock_check.call(data)
 	var waiting: String = str(wait_check.call(data)) if unlocked else ""
 	_start_button.disabled = not unlocked or waiting != ""
-	_set_start_text(waiting if waiting != "" else (start_label if unlocked else "BLOQUEADO"))
+	var subtitle := start_subtitle
+	if not unlocked and blocked_text.is_valid():
+		subtitle = str(blocked_text.call(data))
+	_set_start_text(waiting if waiting != "" else (start_label if unlocked else "BLOQUEADO"), subtitle)
+	_cleared_seal.visible = unlocked and bool(cleared_check.call(data))
 	# Bloqueada: la escena queda en penumbra en vez de taparse con un velo.
 	var tint := Color.WHITE if unlocked else Color(0.3, 0.28, 0.4)
 	_diorama.modulate = tint
@@ -258,15 +300,17 @@ func set_maps(list: Array[Dictionary], start_index := 0) -> void:
 		set_map(_maps[_map_index])
 
 func show_previous_map() -> void:
-	_map_index = posmod(_map_index - 1, _maps.size())
+	show_map(_map_index - 1)
+
+func show_map(index: int) -> void:
+	_map_index = posmod(index, _maps.size())
 	set_map(_maps[_map_index])
 
 func show_next_map() -> void:
-	_map_index = posmod(_map_index + 1, _maps.size())
-	set_map(_maps[_map_index])
+	show_map(_map_index + 1)
 
-## One dot per map: the current one is a wide turquoise pill, unlocked ones
-## are light, locked ones dim.
+## One dot per map: the current one is a wide turquoise pill, beaten ones are
+## golden, unlocked ones light and locked ones dim.
 func _refresh_dots() -> void:
 	if not is_instance_valid(_dots):
 		return
@@ -283,6 +327,8 @@ func _refresh_dots() -> void:
 		style.set_corner_radius_all(4)
 		if current:
 			style.bg_color = UiTheme.ACCENT
+		elif cleared_check.call(_maps[i]):
+			style.bg_color = UiTheme.GOLD
 		elif unlock_check.call(_maps[i]):
 			style.bg_color = Color(UiTheme.TEXT, 0.55)
 		else:

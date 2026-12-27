@@ -169,7 +169,8 @@ func _ability_tile(id: String) -> Control:
 		return _tile(UiTheme.BORDER_SOFT, unknown, "???", UiTheme.TEXT_MUTED, func():
 			var hint := "Todavía no la usaste en ninguna partida."
 			if AbilityCatalog.UNLOCKS.has(id) and not GameState.is_ability_unlocked(id):
-				hint = "Bloqueada: %s." % str(AbilityCatalog.UNLOCKS[id]["text"])
+				var progress := GameState.unlock_progress(id)
+				hint = "Bloqueada: %s (%d/%d)." % [str(AbilityCatalog.UNLOCKS[id]["text"]), mini(int(progress[0]), int(progress[1])), int(progress[1])]
 			_show_detail(null, "???", hint, UiTheme.TEXT_MUTED))
 	var picture := _picture(AbilityCatalog.icon(id, evolved_seen), 46.0, Color.WHITE, AbilityCatalog.display_name(id).left(1))
 	var border: Color = GOLD if evolved_seen else UiTheme.ACCENT_DIM

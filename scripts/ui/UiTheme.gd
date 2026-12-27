@@ -107,7 +107,6 @@ static func bar(color: Color) -> StyleBoxFlat:
 ## [file under KIT_DIR, margin_left, margin_top, margin_right, margin_bottom]
 ## (margins in texture pixels). While a file is missing (or not imported) the
 ## flat style is used instead, so nothing changes until the art is dropped in.
-## Full list, sizes and target screens: docs/historico/RECURSOS_UI_PENDIENTES.md
 const KIT_DIR := "res://assets/ui/"
 ## Optional 6th element `true`: the frame's interior is transparent, so it is
 ## composited over a solid dark fill (built at runtime, no extra file).

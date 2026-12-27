@@ -43,10 +43,18 @@ const UPGRADES := [
 	{"id": "reroll", "name": "Cambiar", "desc": "+1 uso de Cambiar por partida por nivel.", "icon": "rerolls.png", "max": 3, "base": 150, "step": 150},
 	{"id": "banish", "name": "Descartar", "desc": "+1 uso de Descartar por partida por nivel.", "icon": "mejora_bloqueada.png", "max": 3, "base": 150, "step": 150},
 	{"id": "revival", "name": "Revivir", "desc": "Una vez por partida, al caer revives con media vida.", "icon": "revivir.png", "max": 1, "base": 2000, "step": 0},
+	{"id": "fury", "name": "Furia", "desc": "+6% de daño por nivel mientras tengas la mitad de la vida o menos.", "icon": "furia.png", "max": 3, "base": 120, "step": 120},
+	{"id": "evo_mastery", "name": "Maestría evolutiva", "desc": "+6% de daño de armas y habilidades evolucionadas por nivel.", "icon": "maestria_evolutiva.png", "max": 3, "base": 150, "step": 150},
+	{"id": "thorns", "name": "Espinas", "desc": "Al recibir un golpe, dañas a los enemigos cercanos (30 de daño por nivel).", "icon": "espinas.png", "max": 3, "base": 100, "step": 100},
+	{"id": "steady", "name": "Firmeza", "desc": "+5% de probabilidad de bloquear ataques de área por nivel. Se suma a la Armadura.", "icon": "firmeza.png", "max": 3, "base": 120, "step": 120},
+	{"id": "looter", "name": "Saqueador", "desc": "+5% de probabilidad de que élites y mini-jefes suelten equipo por nivel.", "icon": "saqueador.png", "max": 3, "base": 150, "step": 150},
+	{"id": "medkit", "name": "Botiquín", "desc": "+15% de probabilidad de que una poción cure el doble por nivel.", "icon": "botiquin.png", "max": 3, "base": 100, "step": 100},
+	{"id": "last_breath", "name": "Último aliento", "desc": "Con 1 corazón o menos, la regeneración es 30% más rápida por nivel.", "icon": "ultimo_aliento.png", "max": 3, "base": 100, "step": 100},
+	{"id": "wisdom", "name": "Sabiduría", "desc": "Empiezas la partida con +1 nivel de héroe por nivel.", "icon": "sabiduria.png", "max": 2, "base": 500, "step": 500},
 ]
 
-## The upgrade tree: three independent branches, drawn side by side. Each
-## node is [column, row, upgrades it hangs from]; it opens once all of those
+## The upgrade tree: three independent branches, one per tab of
+## Progreso. Each node is [column, row, upgrades it hangs from]; it opens once all of those
 ## have at least one level (GameState.is_upgrade_unlocked). "sides" is the
 ## shape of its tiles.
 const BRANCHES := [
@@ -59,29 +67,33 @@ const BRANCHES := [
 		"fire_damage": [0, 5, ["weapon_damage"]], "ice_damage": [2, 5, ["weapon_damage"]],
 		"poison_damage": [0, 6, ["fire_damage"]], "electric_damage": [2, 6, ["ice_damage"]],
 		"elite_damage": [1, 7, ["poison_damage", "electric_damage"]],
-		"boss_damage": [1, 8, ["elite_damage"]], "amount": [2, 8, ["elite_damage"]],
+		"fury": [0, 8, ["elite_damage"]], "boss_damage": [1, 8, ["elite_damage"]], "amount": [2, 8, ["elite_damage"]],
+		"evo_mastery": [1, 9, ["boss_damage"]],
 	}},
-	{"name": "DEFENSA", "color": Color("4cc3f0"), "sides": 6, "columns": 2, "nodes": {
-		"armor": [0, 0, []],
-		"health": [0, 1, ["armor"]],
-		"cooldown": [0, 2, ["health"]], "speed": [1, 2, ["health"]],
-		"greed": [0, 3, ["cooldown"]],
-		"magnet_gold": [0, 4, ["greed"]],
+	{"name": "DEFENSA", "color": Color("4cc3f0"), "sides": 6, "columns": 3, "nodes": {
+		"armor": [1, 0, []],
+		"health": [1, 1, ["armor"]],
+		"cooldown": [0, 2, ["health"]], "steady": [1, 2, ["health"]], "speed": [2, 2, ["health"]],
+		"greed": [0, 3, ["cooldown"]], "thorns": [1, 3, ["steady"]],
+		"magnet_gold": [0, 4, ["greed"]], "looter": [1, 4, ["greed"]],
 		"banish": [0, 5, ["magnet_gold"]],
 		"reroll": [0, 6, ["banish"]],
 	}},
-	{"name": "CURACIÓN", "color": Color("56c46a"), "sides": 5, "columns": 2, "nodes": {
-		"regen": [0.5, 0, []],
-		"invuln": [0.5, 1, ["regen"]],
-		"growth": [0, 2, ["invuln"]], "luck": [1, 2, ["invuln"]],
-		"magnet": [0, 3, ["growth"]],
-		"revival": [0.5, 4, ["magnet", "luck"]],
+	{"name": "CURACIÓN", "color": Color("56c46a"), "sides": 5, "columns": 3, "nodes": {
+		"regen": [1, 0, []],
+		"invuln": [1, 1, ["regen"]],
+		"growth": [0, 2, ["invuln"]], "last_breath": [1, 2, ["invuln"]], "luck": [2, 2, ["invuln"]],
+		"magnet": [0, 3, ["growth"]], "medkit": [1, 3, ["last_breath"]],
+		"wisdom": [0, 4, ["magnet"]], "revival": [1, 4, ["magnet", "luck"]],
 	}},
 ]
 
-## Bumped when an upgrade splits in two. Saves (GameState.load_data) and runs
-## in progress from before get the level of the old one in both halves.
-const VERSION := 1
+## Bumped when the tree is reset for everybody: a save from an older version
+## loses its levels and gets all the gold back, once (GameState.load_data,
+## spent()). 1: split in halves; 2: new upgrades and three tabs.
+const VERSION := 2
+## Runs in progress from before the split get the old one's level in both
+## halves.
 const SPLIT := {"magnet_gold": "magnet", "elite_damage": "boss_damage"}
 
 ## Upgrades that no longer exist: saves that bought them get the gold back
@@ -121,6 +133,17 @@ static func cost_between(id: String, from_level: int, to_level: int) -> int:
 	var total := 0
 	for i in range(maxi(0, from_level), to_level):
 		total += cost(id, i)
+	return total
+
+## Gold behind every level of an old save: {upgrade id: level}, retired
+## upgrades included. "health" used to reach 10 levels.
+static func spent(levels: Dictionary) -> int:
+	var total := 0
+	for id in levels:
+		if RETIRED.has(str(id)):
+			total += refund(str(id), int(levels[id]))
+		elif has(str(id)):
+			total += cost_between(str(id), 0, mini(int(levels[id]), 10 if str(id) == "health" else max_level(str(id))))
 	return total
 
 ## Gold spent on `levels` levels of a retired upgrade.

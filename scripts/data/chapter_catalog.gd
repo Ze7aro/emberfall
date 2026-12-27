@@ -97,6 +97,7 @@ const CHAPTERS := {
 ## - boss_name: shown over the boss instead of its variant's name.
 const THEME_LUZ := 101
 const THEME_VOID := 102
+const THEME_ARSENAL := 103
 const DUNGEON_THEMES := {
 	THEME_LUZ: {
 		"name": "CATACUMBAS CARMESÍ",
@@ -128,6 +129,22 @@ const DUNGEON_THEMES := {
 			"shooter": "void/shooter/", "charger": "void/fast/", "elite": "void/elite/",
 		},
 	},
+	# Borrows the enemies of luz and the ember matriarch until it has its own.
+	THEME_ARSENAL: {
+		"name": "ARSENAL MALDITO",
+		"floor": "res://assets/mundo/suelos/mazmorra_arsenal.png", "floor_fallback": "res://assets/mundo/suelos/cap3_forja.png",
+		"decor_dir": "res://assets/mundo/decorados/arsenal/", "decor_fallback": 3,
+		"tint": Color("1c1a22"), "glow": Color("ff9a4a"), "decor": 3, "boss": "AGGRESSIVE",
+		"pixel_art": true,
+		"boss_name": "Forjadora Maldita",
+		"arena": "portals",
+		"arena_border": ["pilar", "lapida", "brasero", "cristal", "roca_yunque", "roca"],
+		"arena_field": ["calaveras", "armas_rotas", "huesos", "circulo_runico"],
+		"roster": {
+			"chaser": "luz/chaser/", "fast": "luz/chaser/", "tank": "luz/tank/",
+			"shooter": "luz/shooter/", "charger": "luz/charger/", "elite": "luz/elite/",
+		},
+	},
 }
 
 static func chapter_of_stage(index: int) -> int:
@@ -138,6 +155,14 @@ static func subchapter_of_stage(index: int) -> int:
 
 static func stage_name(index: int) -> String:
 	return str(STAGE_NAMES[clampi(index, 1, STAGE_COUNT) - 1])
+
+## "4-2": chapter 4, sub-chapter 2.
+static func stage_code(index: int) -> String:
+	return "%d-%d" % [chapter_of_stage(index), subchapter_of_stage(index)]
+
+## What opens a locked stage: the one before it.
+static func locked_text(index: int) -> String:
+	return "Supera %s para abrirla" % stage_code(index - 1)
 
 static func stage_difficulty(index: int) -> float:
 	return 1.0 + CHAPTER_STEP * (chapter_of_stage(index) - 1) + SUBCHAPTER_STEP * (subchapter_of_stage(index) - 1)

@@ -3,6 +3,7 @@ extends Node2D
 ## Short in-run banner (hordes, élites, chests, evolutions); ui.gd shows it.
 signal announced(text: String, color: Color)
 
+const TutorialRun := preload("res://scripts/data/tutorial_run.gd")
 const BOSS_TIME := 900.0
 const GOLD := Color("e8b84a")
 const DANGER := Color("e86958")
@@ -208,6 +209,9 @@ func _ready() -> void:
 		for half: String in UpgradeCatalog.SPLIT:
 			if not _run_upgrades.has(half):
 				_run_upgrades[half] = _up(UpgradeCatalog.SPLIT[half])
+	elif is_tutorial():
+		# The same run for everyone: no equipment, no permanent upgrades.
+		GameState.change_screen("playing")
 	else:
 		_equip = GameState.equipment_totals()
 		_effects = GameState.equipped_effects()
@@ -249,6 +253,12 @@ func _ready() -> void:
 		var hero := GameState.get_character_data(GameState.selected_character_id)
 		hero_shield = clampi((hero.start_shield if hero != null else 0) + _up("health"), 0, HERO_SHIELD_MAX)
 		_grant_hero_weapon()
+		# Sabiduría: levels to spend as soon as the run starts.
+		level += _up("wisdom")
+		pending_levels += _up("wisdom")
+		if is_tutorial():
+			_revives_left = TutorialRun.REVIVES
+		_next_elite_time *= _elite_interval()
 		for i in 4:
 			spawn_enemy()
 	GameState.set_run_snapshot_provider(capture_snapshot)
@@ -256,6 +266,9 @@ func _ready() -> void:
 		# The run exists on disk from its first second: closing the app right
 		# away still leaves it resumable (energy was already paid).
 		GameState.save()
+
+func is_tutorial() -> bool:
+	return TutorialRun.is_tutorial(GameState.current_stage_context)
 
 func _capture_upgrades() -> void:
 	_run_upgrades = {}
@@ -312,6 +325,9 @@ func own_weapon_id() -> String:
 func _physics_process(delta: float) -> void:
 	if GameState.screen != "playing":
 		return
+	if pending_levels + pending_runes > 0:
+		_open_pending_level_up()
+		return
 	_rebuild_projectile_enemy_grid()
 	view_rect = (get_viewport().get_canvas_transform().affine_inverse() * get_viewport_rect()).grow(VIEW_MARGIN)
 	elapsed += delta * clock_speed()
@@ -321,6 +337,11 @@ func _physics_process(delta: float) -> void:
 		GameState.save_in_background()
 	if _damage_taken <= CLEAN_RUN_MAX_LOSS:
 		_clean_time = elapsed
+	if is_tutorial() and level < TutorialRun.level_floor(elapsed):
+		add_xp(XP_PER_LEVEL - xp)
+		return
+	if not _rules_told and is_heroic() and elapsed > 1.0:
+		_tell_rules()
 	if not boss_spawned and elapsed >= _boss_time():
 		spawn_boss()
 	_tick_events()
@@ -405,7 +426,7 @@ func _create_boss(at: Vector2) -> EmberfallBoss:
 	SfxPlayer.play("boss/boss_spawn.wav", false)
 	boss = EmberfallBoss.new()
 	boss.position = at
-	boss.setup(player, (1.0 + elapsed / 90.0) * _stage_difficulty() * dungeon_difficulty(), true)
+	boss.setup(player, _growth() * _stage_difficulty() * dungeon_difficulty(), true)
 	boss.configure_variant(_boss_variant_for_chapter())
 	_dress_boss(boss)
 	boss.game_ref = self
@@ -991,9 +1012,9 @@ func shield_charges() -> int:
 
 ## Called by player.damage(): Armadura's chance first, then an Égida charge
 ## (it recharges), then the hero's own shield. True means the hit is fully
-## negated.
-func try_block() -> bool:
-	if randf() < armor_block_chance():
+## negated (an area attack still takes half: player.area_damage()).
+func try_block(area_attack := false) -> bool:
+	if randf() < (area_block_chance() if area_attack else armor_block_chance()):
 		return true
 	if shield_charges() <= 0:
 		return false
@@ -1183,6 +1204,7 @@ func _apply_damage(enemy: EmberfallEnemy, amount: int, apply_multiplier: bool = 
 		final_amount *= elite_damage_multiplier()
 	var element_source := source if source != "" else damage_source
 	final_amount *= element_multiplier(AbilityCatalog.element(element_source, is_evolved(element_source)))
+	final_amount *= evolved_multiplier(element_source)
 	final_amount *= enemy.consume_shock()
 	if _empowered:
 		_empowered = false
@@ -1254,8 +1276,24 @@ func note_frozen() -> void:
 ## Called by player.gd with every hit that lands (half-heart units).
 func note_damage_taken(amount: int) -> void:
 	_damage_taken += amount
+	if _up("thorns") > 0:
+		# Deferred: the hit may come from the very enemy the thorns kill.
+		_thorns.call_deferred()
 	if _effects.has("repel_nova"):
 		_repel_nova()
+
+## Espinas: a hit that lands hurts everything close to the hero.
+const THORNS_RADIUS := 150.0
+const THORNS_DAMAGE := 30 # per level
+
+func _thorns() -> void:
+	if _run_reported or not is_instance_valid(player) or player.hp <= 0:
+		return
+	var at := player.global_position
+	spawn_ring(at, Color("4cc3f0"), THORNS_RADIUS, 0.3, 4.0)
+	for enemy in enemies.duplicate():
+		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(at) < THORNS_RADIUS:
+			_apply_damage(enemy, THORNS_DAMAGE * _up("thorns"), true, false, "thorns")
 
 func gold_this_run() -> int:
 	return maxi(0, GameState.gold - _gold_at_start)
@@ -1355,7 +1393,7 @@ func _pick_archetype() -> int:
 		return EmberfallEnemy.Archetype.CHASER
 	var stage_index := int(GameState.current_stage_context.get("index", 0))
 	var stage_type := str(GameState.current_stage_context.get("type", ""))
-	var mix: Dictionary = STAGE_ENEMY_MIXES.get(stage_index, {}) if stage_type == "stage" else {}
+	var mix: Dictionary = STAGE_ENEMY_MIXES.get(stage_index, {}) if stage_type in ["stage", HeroicCatalog.TYPE] else {}
 	if mix.is_empty():
 		mix = _default_archetype_mix()
 	return _weighted_archetype_pick(mix)
@@ -1387,13 +1425,36 @@ func _stage_spawn_interval_mult() -> float:
 		return 0.7
 	if _dungeon_modifier() == "reckoning":
 		return 0.8 if elapsed >= 600.0 else 1.0
-	if str(GameState.current_stage_context.get("type", "")) != "stage":
+	if not str(GameState.current_stage_context.get("type", "")) in ["stage", HeroicCatalog.TYPE]:
 		return 1.0
 	var stage_index := int(GameState.current_stage_context.get("index", 0))
-	return float(STAGE_SPAWN_INTERVAL_MULT.get(stage_index, 1.0))
+	var mult := float(STAGE_SPAWN_INTERVAL_MULT.get(stage_index, 1.0))
+	if is_heroic() and stage_index >= HeroicCatalog.FAST_WAVES_FROM:
+		mult = minf(mult, HeroicCatalog.FAST_WAVES)
+	return mult * (HeroicCatalog.SPAWN_INTERVAL if has_rule("swarm") else 1.0)
+
+## -- Heroic campaign (HeroicCatalog): each stage has one or two rules --
+
+func is_heroic() -> bool:
+	return HeroicCatalog.is_heroic(GameState.current_stage_context)
+
+func has_rule(id: String) -> bool:
+	return is_heroic() and id in HeroicCatalog.rules(int(GameState.current_stage_context.get("index", 1)))
+
+## How much enemies have grown with the run's clock.
+func _growth() -> float:
+	return 1.0 + elapsed / 90.0 * (HeroicCatalog.ESCALATION if has_rule("escalation") else 1.0)
+
+## The names of this run's rules, once, a moment after it starts.
+var _rules_told := false
+
+func _tell_rules() -> void:
+	_rules_told = true
+	var names := HeroicCatalog.rules(int(GameState.current_stage_context.get("index", 1))).map(func(id: String): return tr(HeroicCatalog.RULES[id]["name"]))
+	announced.emit(" + ".join(names), HeroicCatalog.COLOR)
 
 func _difficulty_multiplier() -> float:
-	return (1.3 if _dungeon_modifier() == "hardened" else 1.0) * _stage_difficulty() * dungeon_difficulty()
+	return (HeroicCatalog.HARDENED_HEALTH if _dungeon_modifier() == "hardened" or has_rule("hardened") else 1.0) * _stage_difficulty() * dungeon_difficulty()
 
 ## -- Daily dungeons (GameState.is_daily_dungeon): level 1-6, loot by kind --
 
@@ -1407,7 +1468,7 @@ func dungeon_level() -> int:
 func dungeon_difficulty() -> float:
 	return GameState.dungeon_difficulty_multiplier(dungeon_level()) if dungeon_level() > 0 else 1.0
 
-## "gold", "gems" or "" — what this dungeon pays out on the ground.
+## "gold", "gems", "equipment" or "" — what this dungeon pays out on the ground.
 func dungeon_loot() -> String:
 	return str(GameState.current_stage_context.get("loot", "")) if dungeon_level() > 0 else ""
 
@@ -1428,7 +1489,16 @@ func dungeon_gem_cap() -> int:
 ## Damage that reaches the hero: the dungeon level adds its share, as whole
 ## half-hearts plus a chance of one more, so the average matches exactly.
 func incoming_damage(amount: int) -> int:
-	var scaled := amount * dungeon_difficulty()
+	return _half_hearts(amount * dungeon_difficulty() * _heavy())
+
+## Area attacks have a fixed cost (player.gd) that only "heavy" raises.
+func incoming_area_damage(amount: int) -> int:
+	return _half_hearts(amount * _heavy())
+
+func _heavy() -> float:
+	return HeroicCatalog.HEAVY_DAMAGE if has_rule("heavy") else 1.0
+
+func _half_hearts(scaled: float) -> int:
 	var whole := int(floorf(scaled + 0.0001))
 	return whole + (1 if randf() < scaled - whole else 0)
 
@@ -1443,6 +1513,9 @@ func dungeon_gems_this_run() -> int:
 
 ## Gold on the ground, or gems instead in a gem dungeon (until its cap).
 func _drop_coins(at: Vector2, amount: int) -> void:
+	if is_tutorial():
+		spawn_xp(at) # it's free to play: nothing to farm
+		return
 	if dungeon_loot() != "gems":
 		spawn_gold(at, amount)
 		return
@@ -1462,18 +1535,36 @@ func _collect_dungeon_gems(amount: int) -> void:
 ## Campaign base strength by chapter and sub-chapter (ChapterCatalog);
 ## dungeons are tuned by their own modifier and stay at 1.0.
 func _stage_difficulty() -> float:
-	if str(GameState.current_stage_context.get("type", "")) != "stage":
+	if is_tutorial():
+		return TutorialRun.DIFFICULTY
+	if not str(GameState.current_stage_context.get("type", "")) in ["stage", HeroicCatalog.TYPE]:
 		return 1.0
-	return ChapterCatalog.stage_difficulty(int(GameState.current_stage_context.get("index", 1)))
+	return ChapterCatalog.stage_difficulty(int(GameState.current_stage_context.get("index", 1))) * (HeroicCatalog.DIFFICULTY if is_heroic() else 1.0)
 
 ## Daily dungeons are short: their boss comes at 5:00 instead of 15:00.
 const DAILY_DUNGEON_BOSS_TIME := 300.0
 
 func _boss_time() -> float:
+	if is_tutorial():
+		return TutorialRun.BOSS_TIME
+	if has_rule("ambush"):
+		return HeroicCatalog.AMBUSH_BOSS_TIME
 	return DAILY_DUNGEON_BOSS_TIME if dungeon_level() > 0 else BOSS_TIME
+
+## Equipment dungeon: élites come this much sooner, and each one drops.
+const ARMORY_ELITE_INTERVAL := 0.5
+
+func _elite_interval() -> float:
+	if has_rule("guards"):
+		return HeroicCatalog.ELITE_INTERVAL
+	return ARMORY_ELITE_INTERVAL if dungeon_loot() == "equipment" else 1.0
 
 ## A dungeon theme's own boss (ChapterCatalog.boss_art and boss_walk).
 func _dress_boss(which: EmberfallBoss) -> void:
+	if has_rule("fury"):
+		# The whole cycle gets shorter, the warning before each attack doesn't.
+		var fixed := which.telegraph_time + which.recover_time
+		which.pattern_cooldown = maxf(1.0, (which.pattern_cooldown + fixed) * HeroicCatalog.FURY_CYCLE - fixed)
 	var path := ChapterCatalog.boss_art(int(GameState.current_stage_context.get("chapter", 1)))
 	if path != "" and ResourceLoader.exists(path):
 		which.use_art(load(path) as Texture2D, ChapterCatalog.boss_walk(int(GameState.current_stage_context.get("chapter", 1))))
@@ -1498,7 +1589,14 @@ func spawn_enemy() -> void:
 func _spawn_enemy_at(at: Vector2, archetype: int, elite_tier: int = 0) -> EmberfallEnemy:
 	var enemy := EmberfallEnemy.new()
 	enemy.position = at
-	enemy.setup(player, (1.0 + elapsed / 90.0) * _difficulty_multiplier(), false, archetype)
+	var strength := _growth() * _difficulty_multiplier()
+	if is_heroic():
+		# Tougher, not faster: they keep the normal stage's speed.
+		enemy.setup(player, strength, false, archetype, (1.0 + elapsed / 90.0) * _stage_difficulty() / HeroicCatalog.DIFFICULTY)
+		if has_rule("haste"):
+			enemy.move_speed *= HeroicCatalog.HASTE_SPEED
+	else:
+		enemy.setup(player, strength, false, archetype)
 	if elite_tier > 0:
 		enemy.make_elite(elite_tier)
 		if LIGHTING_ENABLED:
@@ -1515,13 +1613,14 @@ func _tick_events() -> void:
 	if _boss_on_field():
 		return
 	if elapsed >= _next_elite_time:
-		_next_elite_time = elapsed + randf_range(ELITE_INTERVAL_MIN, ELITE_INTERVAL_MAX)
+		_next_elite_time = elapsed + randf_range(ELITE_INTERVAL_MIN, ELITE_INTERVAL_MAX) * _elite_interval()
 		spawn_elite(1)
-	for i in WAVE_EVENTS.size():
-		if i in _events_fired or elapsed < float(WAVE_EVENTS[i]["time"]):
+	var events: Array = TutorialRun.EVENTS if is_tutorial() else WAVE_EVENTS
+	for i in events.size():
+		if i in _events_fired or elapsed < float(events[i]["time"]):
 			continue
 		_events_fired.append(i)
-		run_wave_event(str(WAVE_EVENTS[i]["type"]))
+		run_wave_event(str(events[i]["type"]))
 
 ## How far past the visible edge (world px) élites appear: out of
 ## sight, but close enough to reach the player within a few seconds.
@@ -1586,6 +1685,8 @@ func run_wave_event(kind: String) -> void:
 			spawn_elite(2)
 
 func spawn_pickup(at: Vector2, kind: int) -> void:
+	if kind == EmberfallPickup.Kind.POTION and has_rule("drought"):
+		return
 	var pickup := EmberfallPickup.new()
 	pickup.position = at
 	pickup.setup(kind)
@@ -1621,7 +1722,8 @@ func _collect_pickup(pickup: EmberfallPickup) -> void:
 		EmberfallPickup.Kind.EPIC_CHEST:
 			_open_chest(true)
 		EmberfallPickup.Kind.POTION:
-			player.heal(POTION_HEAL)
+			# Botiquín: a chance to heal twice as much.
+			player.heal(POTION_HEAL * (2 if randf() < _up("medkit") * 0.15 else 1))
 			SfxPlayer.play("progression/power_selected.wav", false)
 		EmberfallPickup.Kind.MAGNET:
 			_magnetize_orbs(false)
@@ -1717,10 +1819,11 @@ func _open_chest(epic: bool) -> void:
 		run_bonuses[id] = float(run_bonuses.get(id, 0.0)) + value
 		lines.append({"text": "+%d%% %s" % [int(value), tr(str(info["label"]))], "color": info["color"]})
 	_refresh_powers()
-	var gold := int(round((30 if epic else 15) * gold_multiplier()))
+	var gold := 0 if is_tutorial() else int(round((30 if epic else 15) * gold_multiplier()))
 	GameState.add_gold(gold)
 	_chests_opened += 1
-	lines.append({"text": tr("+%d de oro" % gold), "color": GOLD})
+	if gold > 0:
+		lines.append({"text": tr("+%d de oro" % gold), "color": GOLD})
 	_show_floating_text(lines)
 	if epic:
 		pending_runes += 1
@@ -1793,6 +1896,9 @@ const WEAPON_BURST_GAP := 0.07
 ## Same for swings and for paired guns, slow enough to see each one.
 const MELEE_BURST_GAP := 0.2
 const GUNS_BURST_GAP := 0.1
+## A hero with a ranged weapon turns to the enemy first; the shot leaves this
+## much later, as the attack's second frame shows up. The cadence is the same.
+const SHOT_WINDUP := 0.1
 ## Share of the damage a swing deals to every enemy after the first.
 const MELEE_CLEAVE := 0.5
 ## An enemy that steps back during the windup is still hit.
@@ -1879,6 +1985,15 @@ func _fire_weapon(id: String, hero_data: CharacterData, stats: Dictionary, inter
 		"attack": attack_count,
 		"index": 0,
 	}
+	if id == own_weapon_id() and not hero_data.is_melee():
+		var windup := minf(SHOT_WINDUP, interval * 0.3)
+		player.turn_to_aim(_weapon_aim, windup, hero_data.paired)
+		_weapon_posed = true
+		shot["left"] = shot_count
+		shot["gap"] = minf(burst_gap, (interval * 0.8 - windup) / maxf(1.0, shot_count - 1))
+		shot["clock"] = float(shot["gap"]) - windup
+		_weapon_bursts[id] = shot
+		return true
 	_fire_weapon_shot(shot)
 	if shot_count > 1:
 		shot["left"] = shot_count - 1
@@ -1908,6 +2023,8 @@ func _tick_weapon_bursts(delta: float) -> void:
 			shot["left"] = int(shot["left"]) - 1
 			if not _fire_weapon_shot(shot):
 				shot["left"] = 0
+				if int(shot["index"]) == 0:
+					skill_timers[id] = 60.0 # its only target died while the hero turned: ready again
 		if int(shot["left"]) <= 0:
 			_weapon_bursts.erase(id)
 
@@ -1921,20 +2038,25 @@ func _fire_weapon_shot(shot: Dictionary) -> bool:
 	shot["index"] = index + 1
 	var second_hand := hero_data.paired and index % 2 == 1
 	_weapon_aim = player.global_position.direction_to(target.global_position)
-	if (hero_data.is_melee() or hero_data.paired) and str(shot["id"]) == own_weapon_id():
+	var own := str(shot["id"]) == own_weapon_id()
+	if own and (hero_data.is_melee() or hero_data.paired):
 		player.play_attack(_weapon_aim, second_hand)
 		_weapon_posed = true
+	elif own:
+		player.follow_aim(_weapon_aim)
 	var shot_damage := int(shot["damage"])
 	if hero_data.paired:
 		# The two halves add up to the whole, also with odd numbers.
 		shot_damage = maxi(1, floori(shot_damage / 2.0) if second_hand else ceili(shot_damage / 2.0))
 	if hero_data.is_melee():
-		_start_melee_swing(shot.merged({"damage": shot_damage}, true), target, index)
+		_start_melee_swing(shot.merged({"damage": shot_damage, "second_hand": second_hand}, true), target, index)
 		return true
 	SfxPlayer.play("combat/basic_melee.wav" if hero_data.attack_range_scale < 1.0 else "combat/basic_projectile.wav")
 	var projectile := EmberfallProjectile.new()
 	projectile.position = player.projectile_origin.global_position if is_instance_valid(player.projectile_origin) else player.position
-	if hero_data.paired:
+	if own:
+		projectile.position = player.muzzle_position(_weapon_aim, hero_data.paired, second_hand)
+	elif hero_data.paired:
 		projectile.position = player.gun_position(_weapon_aim, second_hand)
 	projectile.setup(target.position, shot_damage, hero_data.attack_color, hero_data.attack_sprite_folder, float(shot["range_scale"]), shot["frames"])
 	projectile.speed = PROJECTILE_SPEED * proj_speed_multiplier()
@@ -1981,12 +2103,14 @@ func _land_melee_swing(shot: Dictionary, direction: Vector2) -> void:
 		return offset.length() <= reach and (offset.length() < 1.0 or absf(direction.angle_to(offset)) <= half_arc))
 	in_arc.sort_custom(func(a, b): return origin.distance_squared_to(a.global_position) < origin.distance_squared_to(b.global_position))
 	var full_damage := int(shot["damage"])
+	var struck: Array = []
 	var hits := mini(in_arc.size(), hero_data.melee_targets + int(shot["pierce"]))
 	for i in hits:
 		# An evolution effect of an earlier hit may have finished it.
 		if not is_instance_valid(in_arc[i]) or in_arc[i].dead:
 			continue
 		var enemy: EmberfallEnemy = in_arc[i]
+		struck.append(enemy)
 		var at := enemy.global_position
 		var hit_damage := full_damage if i == 0 else maxi(1, int(round(full_damage * MELEE_CLEAVE)))
 		if not _apply_damage(enemy, hit_damage, false, true, id):
@@ -1994,6 +2118,33 @@ func _land_melee_swing(shot: Dictionary, direction: Vector2) -> void:
 		if is_evolved(id):
 			_weapon_evo_hit(id, enemy, at, hit_damage, origin.direction_to(at))
 		_spawn_impact_flash(at, hero_data.attack_color)
+	var fist := direction * 25.0
+	if id == own_weapon_id():
+		fist = player.fist_offset(direction, bool(shot.get("second_hand", false)))
+	var bolts := is_evolved(id) and AbilityCatalog.weapon_trait(id) == "bolt"
+	if hero_data.melee_spark:
+		var spark := FistSparkScript.new()
+		spark.hero = player
+		spark.offset = fist
+		spark.color = AbilityCatalog.color("chain")
+		spark.size = 1.35 if bolts else 1.0
+		add_child(spark)
+	if bolts:
+		_weapon_bolt(id, hero_data, origin, fist, direction, full_damage, struck)
+
+## Puño del Trueno: every blow looses a bolt straight ahead that goes through
+## everyone in its path. Those the fist already hit don't take it again.
+func _weapon_bolt(id: String, hero_data: CharacterData, origin: Vector2, fist: Vector2, direction: Vector2, hit_damage: int, struck: Array) -> void:
+	var end := origin + direction * EVO_BOLT_RANGE
+	_spawn_chain_fx(origin + fist, end)
+	var bolt_damage := maxi(1, int(round(hit_damage * AbilityCatalog.weapon_evo_power(id))))
+	for enemy in enemies.duplicate():
+		if not is_instance_valid(enemy) or enemy.dead or struck.has(enemy):
+			continue
+		if _segment_distance_squared(enemy.global_position, origin, end) > EVO_BOLT_WIDTH * EVO_BOLT_WIDTH:
+			continue
+		if not _apply_damage(enemy, bolt_damage, false, true, id):
+			_apply_hero_guaranteed_status(enemy, hero_data, id)
 
 ## Nearest on-screen enemy within `attack_range` whose remaining HP isn't
 ## already covered by the weapon shots flying at it; when every candidate is
@@ -2142,6 +2293,10 @@ func _segment_distance_squared(point: Vector2, from: Vector2, to: Vector2) -> fl
 ## Golden weapon traits that fire on every hit (AbilityCatalog.WEAPON_EVOLUTIONS).
 const EVO_BLAST_RADIUS := 64.0
 const EVO_CHAIN_RANGE := 170.0
+## Reach of the bolt from the hero (a punch reaches 80) and how far to each side it hits.
+const EVO_BOLT_RANGE := 240.0
+const EVO_BOLT_WIDTH := 28.0
+const FistSparkScript := preload("res://scripts/components/fist_spark.gd")
 func _weapon_evo_hit(id: String, enemy: EmberfallEnemy, at: Vector2, hit_damage: int, dir: Vector2) -> void:
 	var hero_data := AbilityCatalog.weapon_hero(id)
 	var power := AbilityCatalog.weapon_evo_power(id)
@@ -2256,10 +2411,24 @@ func _on_enemy_killed(enemy: EmberfallEnemy) -> void:
 
 ## Élites may drop an item, bosses always do (GameState.LOOT_TABLES).
 func _roll_equipment_loot(enemy: EmberfallEnemy) -> void:
+	if is_tutorial():
+		return
+	if dungeon_loot() == "equipment":
+		_drop_armory_loot(enemy.is_boss)
+		return
 	var source := "boss" if enemy.is_boss else ("miniboss" if enemy.elite_tier >= 2 else "elite")
-	var drop := GameState.roll_loot(source, EquipmentCatalog.set_for_chapter(_chapter))
+	var drop := GameState.roll_loot(source, EquipmentCatalog.set_for_chapter(_chapter), _up("looter") * 0.05)
 	if drop.is_empty():
 		return
+	_add_loot(drop)
+
+## Equipment dungeon: every élite drops an item and the boss several, better
+## ones the higher the dungeon's level.
+func _drop_armory_loot(from_boss: bool) -> void:
+	for i in GameState.armory_boss_items(dungeon_level()) if from_boss else 1:
+		_add_loot(GameState.roll_armory_item(dungeon_level()))
+
+func _add_loot(drop: Dictionary) -> void:
 	_loot.append(drop)
 	var rarity := str(drop["rarity"])
 	announced.emit("¡Botín: %s (%s)!" % [str(EquipmentCatalog.recipe(str(drop["id"])).get("name", "")), str(EquipmentCatalog.RARITY_LABELS.get(rarity, "")).to_lower()], EquipmentCatalog.RARITY_COLORS.get(rarity, GOLD))
@@ -2336,7 +2505,15 @@ func pickup_radius(upgrade := "magnet") -> float:
 	return (80.0 + passive_level("magnet") * 35.0 + _up(upgrade) * 20.0 + (60.0 if is_evolved("familiar") else 0.0)) * (1.0 + _eq("magnet") / 100.0 + _bonus("pickup"))
 
 func damage_multiplier() -> float:
-	return 1.0 + passive_level("might") * 0.10 + _up("damage") * 0.03 + _eq("damage_pct") / 100.0 + _bonus("damage")
+	return 1.0 + passive_level("might") * 0.10 + _up("damage") * 0.03 + _eq("damage_pct") / 100.0 + _bonus("damage") + (_up("fury") * 0.06 if _is_hurt() else 0.0)
+
+## Furia: half of the hero's health or less.
+func _is_hurt() -> bool:
+	return is_instance_valid(player) and player.hp * 2 <= player.max_hp
+
+## Maestría evolutiva: damage of what already evolved in this run.
+func evolved_multiplier(id: String) -> float:
+	return 1.0 + _up("evo_mastery") * 0.06 if is_evolved(id) else 1.0
 
 func boss_damage_multiplier() -> float:
 	return 1.0 + _up("boss_damage") * 0.10
@@ -2363,11 +2540,17 @@ func invuln_bonus() -> float:
 
 ## Movement speed is not a level-up pick: in a run it only grows with chests.
 func speed_multiplier() -> float:
-	return 1.0 + _bonus("move_speed")
+	return (1.0 + _bonus("move_speed")) * (HeroicCatalog.COLD_SPEED if has_rule("cold") else 1.0)
 
 ## Half-hearts per second.
 func regen_per_second() -> float:
-	return passive_level("regen") * 0.03 + _up("regen") * (1.0 / 30.0)
+	var rate := passive_level("regen") * 0.03 + _up("regen") * (1.0 / 30.0)
+	# Último aliento: faster with one heart or less.
+	if is_instance_valid(player) and player.hp <= LAST_BREATH_HP:
+		rate *= 1.0 + _up("last_breath") * 0.30
+	return rate
+
+const LAST_BREATH_HP := 2
 
 ## Chance that a hit is fully blocked. Every source adds up (passive, upgrade,
 ## helmet, Cavernas set, chests), so it stops at ARMOR_BLOCK_CAP: past that the
@@ -2376,6 +2559,10 @@ const ARMOR_BLOCK_CAP := 0.6
 
 func armor_block_chance() -> float:
 	return minf(ARMOR_BLOCK_CAP, passive_level("armor") * 0.08 + _up("armor") * 0.03 + _eq("block") / 100.0 + _bonus("armor"))
+
+## Firmeza only counts against area attacks and goes on top of the cap above.
+func area_block_chance() -> float:
+	return armor_block_chance() + _up("steady") * 0.05
 
 func crit_chance() -> float:
 	return passive_level("crit") * 0.08 + _up("crit") * 0.03 + _eq("crit") / 100.0 + _bonus("crit_chance")
@@ -2411,27 +2598,47 @@ func proj_speed_multiplier() -> float:
 
 # --- Evolution hint and stats list (HUD) -----------------------------------------
 
-## Partners to show on a level-up card, like Vampire Survivors' "evo:": only
-## for evolutions the player has already made once (GameState.
-## discovered_evolutions). An active or weapon card shows its passive; a
-## passive card shows the actives (and this hero's weapon) it evolves.
-## Evolutions already made in this run are left out.
+## Partners to show on a level-up card, like Vampire Survivors' "evo:": every
+## evolution still possible in this run, discovered or not. An active or weapon
+## card shows its passive; a passive card shows the actives and weapons (this
+## hero's basic attack and the unlocked ones) it evolves. Left out: what already
+## evolved and what can't be had any more (locked, banished or no slot left).
 func evolution_hint(option: String) -> Array[String]:
 	var found: Array[String] = []
 	if AbilityCatalog.is_passive(option):
 		var candidates: Array[String] = []
-		for id in AbilityCatalog.ACTIVES:
-			candidates.append(str(id))
 		candidates.append(own_weapon_id())
+		for id: String in skills.keys() + GameState.unlocked_weapons + AbilityCatalog.ACTIVES.keys():
+			if id not in candidates:
+				candidates.append(id)
 		for id in candidates:
-			if AbilityCatalog.evolution_partner(id) == option and id in GameState.discovered_evolutions and not is_evolved(id):
+			if AbilityCatalog.evolution_partner(id) == option and not is_evolved(id) and _can_still_have(id):
 				found.append(id)
 		# Owned ones first: those are the ones this pick brings closer.
-		found.sort_custom(func(a: String, b: String) -> bool: return skills.has(a) and not skills.has(b))
-		return found.slice(0, 3)
-	if AbilityCatalog.has_evolution(option) and option in GameState.discovered_evolutions and not is_evolved(option):
-		found.append(AbilityCatalog.evolution_partner(option))
+		var owned := found.filter(func(id: String) -> bool: return skills.has(id))
+		var missing := found.filter(func(id: String) -> bool: return not skills.has(id))
+		found.assign(owned + missing)
+		return found
+	if AbilityCatalog.has_evolution(option) and not is_evolved(option):
+		var partner := AbilityCatalog.evolution_partner(option)
+		if _can_still_have(partner):
+			found.append(partner)
 	return found
+
+## Whether an ability is owned (and can still grow) or may yet be offered.
+func _can_still_have(id: String) -> bool:
+	if AbilityCatalog.is_passive(id):
+		if passive_level(id) >= AbilityCatalog.passive_max_level(id):
+			return true
+		return id not in banished and (passives.has(id) or passives.size() < AbilityCatalog.PASSIVE_SLOTS)
+	if skill_level(id) >= MAX_ABILITY_LEVEL:
+		return true
+	if id in banished:
+		return false
+	if skills.has(id):
+		return true
+	var unlocked: bool = id in GameState.unlocked_weapons if AbilityCatalog.is_weapon(id) else GameState.is_ability_unlocked(id)
+	return unlocked and skills.size() < AbilityCatalog.ACTIVE_SLOTS
 
 ## Base move speed of the hero (player.gd), to show movement as a percentage.
 const PLAYER_BASE_SPEED := 220.0
@@ -2586,6 +2793,11 @@ func _upgrade_candidates(exclude: Array[String] = []) -> Dictionary:
 				result[id] = 3.0
 		elif passives.size() < AbilityCatalog.PASSIVE_SLOTS:
 			result[id] = 1.0
+	# The tutorial keeps a slot for the passive its evolution needs.
+	if is_tutorial() and not passives.has(TutorialRun.partner()) and passives.size() >= AbilityCatalog.PASSIVE_SLOTS - 1:
+		for id: String in result.keys():
+			if AbilityCatalog.is_passive(id) and not passives.has(id) and id != TutorialRun.partner():
+				result.erase(id)
 	return result
 
 ## Up to 3 cards: any ready evolution first (golden card), then a weighted
@@ -2596,6 +2808,11 @@ func _roll_level_up_options(exclude: Array[String] = []) -> Array[String]:
 		if can_evolve(id) and options.size() < 3:
 			options.append(AbilityCatalog.evolution_option(id))
 	var candidates := _upgrade_candidates(exclude)
+	# The tutorial always offers the next piece of the evolution.
+	var piece := TutorialRun.next_piece(self) if is_tutorial() else ""
+	if candidates.has(piece):
+		options.append(piece)
+		candidates.erase(piece)
 	while options.size() < 3 and not candidates.is_empty():
 		var pick := _weighted_pick(candidates)
 		options.append(pick)
@@ -2668,7 +2885,8 @@ func skip_level_up() -> void:
 	_choice_locked = true
 	call_deferred("_unlock_choice")
 	player.heal(SKIP_HEAL)
-	GameState.add_gold(SKIP_GOLD)
+	if not is_tutorial():
+		GameState.add_gold(SKIP_GOLD)
 	_finish_level_choice()
 
 func _finish_level_choice() -> void:
@@ -2703,6 +2921,8 @@ func reroll_power_choices() -> bool:
 ## by a fresh one (evolutions can't be banished).
 func banish_option(option_id: String) -> bool:
 	if banishes <= 0 or GameState.screen != "level_up" or AbilityCatalog.is_evolution(option_id) or is_rune(option_id) or option_id not in current_level_up_options:
+		return false
+	if is_tutorial() and option_id in [TutorialRun.weapon(), TutorialRun.partner()]:
 		return false
 	banishes -= 1
 	banished.append(option_id)
