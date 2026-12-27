@@ -1,7 +1,7 @@
 class_name EquipmentCatalog
 extends RefCounted
 
-## Equipment rules (docs/PLAN_EQUIPAMIENTO_Y_ARMAS.md, part B): every item
+## Equipment rules: every item
 ## has a fixed main stat for its slot, random secondary stats by rarity and
 ## a level that scales all of them. Each item (recipe) exists in every
 ## rarity: 3 identical copies fuse into the next rarity in the Forge (2 for

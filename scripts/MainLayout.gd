@@ -1,6 +1,7 @@
 extends Control
 
 const UiTheme := preload("res://scripts/ui/UiTheme.gd")
+const TutorialRun := preload("res://scripts/data/tutorial_run.gd")
 
 signal route_changed(route_id: StringName)
 signal modal_opened(modal_id: StringName)
@@ -256,6 +257,11 @@ func open_modal(modal_id: StringName, payload: Variant = null) -> void:
 				close_active_modal()
 				open_modal(&"cloud_choice")
 			)
+		if content.has_signal("tutorial_requested"):
+			content.tutorial_requested.connect(func():
+				close_active_modal()
+				start_run(TutorialRun.MAP)
+			)
 		if content.has_signal("credits_requested"):
 			content.credits_requested.connect(func():
 				close_active_modal()
@@ -298,6 +304,12 @@ func _modal_for(modal_id: StringName, payload: Variant = null) -> Control:
 		&"notifications": return preload("res://scenes/ui/NotificationsModal.tscn").instantiate()
 		&"missions": return _missions_modal()
 		&"login": return preload("res://scripts/ui/LoginModal.gd").new()
+		&"campaign_map":
+			var map := preload("res://scripts/ui/CampaignMapModal.gd").new()
+			if payload is Callable:
+				map.on_choose = payload
+			map.heroic = GameState.showing_heroic
+			return map
 		_: return null
 
 func _missions_modal() -> Control:
@@ -379,6 +391,18 @@ func _confirm_modal(payload: Dictionary) -> Control:
 func start_run(map_data: Dictionary) -> void:
 	if is_instance_valid(_active_game) or _starting_run:
 		return
+	# A new player is offered the tutorial before their first run.
+	if not GameState.tutorial_completed and not _tutorial_offered and not TutorialRun.is_tutorial(map_data) and not GameState.has_resumable_run():
+		_tutorial_offered = true
+		open_modal(&"confirm", {
+			"title": "¿PRIMERA VEZ?",
+			"lines": ["Juega el tutorial: 5 minutos para", "aprender a evolucionar tu arma.", "No gasta energía y tiene premio."],
+			"confirm": "JUGAR EL TUTORIAL", "friendly": true,
+			"on_confirm": func(): start_run(TutorialRun.MAP),
+			"cancel": "SALTARLO",
+			"on_cancel": func(): start_run(map_data),
+		})
+		return
 	if GameState.has_resumable_run():
 		var summary := GameState.resumable_run_summary()
 		open_modal(&"confirm", {
@@ -392,6 +416,8 @@ func start_run(map_data: Dictionary) -> void:
 		})
 		return
 	_start_new_run(map_data)
+
+var _tutorial_offered := false
 
 static func _clock_text(seconds: int) -> String:
 	return "%02d:%02d" % [seconds / 60, seconds % 60]
@@ -426,11 +452,12 @@ func _start_new_run(map_data: Dictionary) -> void:
 		return
 	# Editor/debug builds top energy up so testing never gets blocked;
 	# exported releases keep the real cost.
-	if OS.is_debug_build() and not GameState.can_start():
+	var free := TutorialRun.is_tutorial(map_data)
+	if OS.is_debug_build() and not free and not GameState.can_start():
 		GameState.energy = GameState.MAX_ENERGY
 		GameState.energy_changed.emit(GameState.energy)
 		_show_toast("[debug] Energía recargada")
-	if not GameState.can_start():
+	if not free and not GameState.can_start():
 		_show_toast("Sin energía: necesitas %d y tienes %d.\nSe recarga con el tiempo o en la Tienda." % [GameState.ENERGY_COST, GameState.energy])
 		SfxPlayer.play_ui("economy/purchase_failed.wav")
 		return
@@ -485,6 +512,7 @@ func _suspend_run() -> void:
 	_active_game = null; _active_game_ui = null
 	_run_resources = []
 	GameState.set_boss_encounter(false)
+	GameState.return_hero()
 	GameState.change_screen("menu")
 	hud_layer.visible = true
 	$Backdrop.visible = true

@@ -14,7 +14,8 @@ class_name EmberfallBoss
 ## - Matriarca de Ceniza (chapter 3): Cono de Fuego (short frontal cone) and
 ##   Zonas Rúnicas (circles on the map that explode after a delay).
 ## - Glaciar Eterno (chapter 4) and Glaciar Arcano (chapter 5): the Guardián's
-##   and the Matriarca's patterns.
+##   and the Matriarca's patterns, tougher: more life, less time between
+##   attacks, and area attacks that take half of the ring they fight in.
 ##
 ## Each folder in ART_DIR has idle, attack_01, attack_02 and walk_00..02; the
 ## walk always looks right and plays while it chases.
@@ -69,35 +70,46 @@ const TELEGRAPH_TIME := 1.1
 const RECOVER_TIME := 0.55
 const WARN_COLOR := Color(0.95, 0.40, 0.27)
 
+## Glaciar bosses (ChapterCatalog.HARD_FROM): their arc, cone and zones take
+## half of the boss ring. The half is always turned so that the hero is at most
+## HALF_DEPTH from the safe side: it can be left on foot before it lands.
+const HARD_TELEGRAPH_TIME := 1.0
+const HARD_RECOVER_TIME := 0.35
+const HALF_DEPTH := 150.0
+const BossRing := preload("res://scripts/components/boss_ring.gd")
+
 const CHARGE_SPEED := 480.0
 const CHARGE_DURATION := 0.7
 const CHARGE_REACH := 68.0 # half the width of the lane it hits
 const CHARGE_DAMAGE := 3
 const SLAM_RADIUS := 185.0
-const SLAM_DAMAGE := 3
 const SWEEP_RADIUS := 230.0
 const SWEEP_HALF_ANGLE := 1.309 # 75°
-const SWEEP_DAMAGE := 3
 const RUNE_COUNT := 5
 const RUNE_SPREAD := 0.436 # 25°
 const RUNE_SPEED := 240.0
 const RUNE_DAMAGE := 2
 const CONE_RADIUS := 270.0
 const CONE_HALF_ANGLE := 0.628 # 36°
-const CONE_DAMAGE := 3
 const ZONE_COUNT := 5
 const ZONE_RADIUS := 85.0
-const ZONE_DAMAGE := 2
 
 var variant: int = Variant.STANDARD
 var display_name := "Coloso Rúnico"
 var pattern_cooldown := PATTERN_COOLDOWN
+var telegraph_time := TELEGRAPH_TIME
+var recover_time := RECOVER_TIME
+var _hard := false
+## The half of the ring under attack: its center (world), radius and side.
+var _half_center := Vector2.ZERO
+var _half_radius := BossRing.RADIUS
+var _half_side := Vector2.RIGHT
 
 var _patterns: Array = [Pattern.CHARGE, Pattern.SLAM]
 var _facing: Array = [1, -1, 0]
 var _poses: Array[Texture2D] = []
-## Walk frames: "side" looks right, "front" only for dungeon themes.
-var _walk := {"side": [], "front": []}
+## Walk frames: "side" looks right; "front" and "back" are optional.
+var _walk := {"side": [], "front": [], "back": []}
 var _drop := 0.0
 var _themed := false # no attack poses: it attacks with its walk views
 var _tint := Color.WHITE
@@ -124,7 +136,7 @@ func configure_variant(new_variant: int) -> void:
 	_poses.clear()
 	for file in ["idle.png", "attack_01.png", "attack_02.png"]:
 		_poses.append(load(folder + file) as Texture2D)
-	_walk = {"side": _load_walk(folder), "front": []}
+	_walk = {"side": _load_walk(folder), "front": _load_walk(folder + "front/"), "back": _load_walk(folder + "back/")}
 	_themed = false
 	_drop = float(info.get("drop", 0.0)) * SPRITE_SIZE
 	match variant:
@@ -140,6 +152,14 @@ func configure_variant(new_variant: int) -> void:
 			pattern_cooldown = PATTERN_COOLDOWN * 0.8
 		_:
 			pass
+	_hard = variant in [Variant.GLACIAL, Variant.GLACIAL_ARCANE]
+	if _hard:
+		var arcane := variant == Variant.GLACIAL_ARCANE
+		hp = int(hp * (3.0 if arcane else 2.5))
+		max_hp = hp
+		pattern_cooldown = PATTERN_COOLDOWN * (0.5 if arcane else 0.6)
+		telegraph_time = HARD_TELEGRAPH_TIME
+		recover_time = HARD_RECOVER_TIME
 
 ## A dungeon theme's boss: the side and front walks in `walk_folder` for
 ## everything, or `texture` if they are missing. The variant keeps its attacks
@@ -149,7 +169,7 @@ func use_art(texture: Texture2D, walk_folder: String = "") -> void:
 		return
 	_poses = [texture, texture, texture]
 	_facing = [0, 0, 0] # both pictures look at the camera
-	_walk = {"side": _load_walk(walk_folder + "side_right/"), "front": _load_walk(walk_folder + "front/")}
+	_walk = {"side": _load_walk(walk_folder + "side_right/"), "front": _load_walk(walk_folder + "front/"), "back": _load_walk(walk_folder + "back/")}
 	_themed = true
 	_drop = 0.0
 	_tint = Color.WHITE
@@ -169,9 +189,12 @@ static func chapter_art_paths(chapter: int) -> Array[String]:
 	var wanted: Array[String] = []
 	for file in ["idle", "attack_01", "attack_02", "walk_00", "walk_01", "walk_02"]:
 		wanted.append("%s%s.png" % [folder, file])
+	for view in ["front", "back"]:
+		for i in 3:
+			wanted.append("%s%s/walk_%02d.png" % [folder, view, i])
 	if ChapterCatalog.boss_art(chapter) != "":
 		wanted.append(ChapterCatalog.boss_art(chapter))
-		for view in ["side_right", "front"]:
+		for view in ["side_right", "front", "back"]:
 			for i in 3:
 				wanted.append("%s%s/walk_%02d.png" % [ChapterCatalog.boss_walk(chapter), view, i])
 	return wanted.filter(func(path: String): return ResourceLoader.exists(path))
@@ -242,19 +265,34 @@ func _begin_pattern() -> void:
 	if _locked_direction == Vector2.ZERO:
 		_locked_direction = Vector2.RIGHT
 	_look_right = _locked_direction.x >= 0.0
-	var view := _view_towards(_locked_direction * 100.0)
-	if view != "":
-		_view = view
+	if _hard:
+		_choose_half()
+	_view = CharacterAnimations.view_towards(_locked_direction, _view)
 	SfxPlayer.play("boss/boss_telegraph.wav", false)
 	if _current_pattern == Pattern.ZONES:
 		_spawn_zones() # the zones carry their own warning
+
+## Cuts the ring in two through its center, with the hero on the bad side.
+func _choose_half() -> void:
+	var ring: Node2D = game_ref.boss_ring() if is_instance_valid(game_ref) and game_ref.has_method("boss_ring") else null
+	_half_center = ring.position if ring != null else global_position
+	var hero := _locked_target - _half_center
+	var far := hero.length()
+	_half_side = hero / far if far > 0.0 else _locked_direction
+	if far > HALF_DEPTH:
+		var turn := acos(HALF_DEPTH / far)
+		_half_side = _half_side.rotated(turn if randf() < 0.5 else -turn)
+
+func _in_half() -> bool:
+	var offset := target.global_position - _half_center
+	return offset.length() <= _half_radius and offset.dot(_half_side) >= 0.0
 
 func _process_telegraph(delta: float) -> void:
 	velocity = Vector2.ZERO
 	move_and_slide()
 	_check_contact_damage(delta, contact_damage)
 	_telegraph_elapsed += delta
-	if _telegraph_elapsed >= TELEGRAPH_TIME:
+	if _telegraph_elapsed >= telegraph_time:
 		_execute_pattern()
 
 func _execute_pattern() -> void:
@@ -265,16 +303,16 @@ func _execute_pattern() -> void:
 			return
 		Pattern.SLAM:
 			if global_position.distance_to(target.global_position) < SLAM_RADIUS:
-				target.damage(SLAM_DAMAGE)
+				target.area_damage()
 			_spawn_fx(global_position, SLAM_RADIUS)
 		Pattern.SWEEP:
-			if _in_sector(SWEEP_RADIUS, SWEEP_HALF_ANGLE):
-				target.damage(SWEEP_DAMAGE)
+			if _in_half() if _hard else _in_sector(SWEEP_RADIUS, SWEEP_HALF_ANGLE):
+				target.area_damage()
 		Pattern.RUNE_FAN:
 			_fire_runes()
 		Pattern.FIRE_CONE:
-			if _in_sector(CONE_RADIUS, CONE_HALF_ANGLE):
-				target.damage(CONE_DAMAGE)
+			if _in_half() if _hard else _in_sector(CONE_RADIUS, CONE_HALF_ANGLE):
+				target.area_damage()
 		Pattern.ZONES:
 			pass
 	SfxPlayer.play("boss/boss_impact.wav", false)
@@ -297,7 +335,7 @@ func _process_recover(delta: float) -> void:
 	move_and_slide()
 	_check_contact_damage(delta, contact_damage)
 	_recover_elapsed += delta
-	if _recover_elapsed >= RECOVER_TIME:
+	if _recover_elapsed >= recover_time:
 		_state = "chase"
 
 func _check_contact_damage(delta: float, amount: int, is_attack_pattern: bool = false, reach: float = CONTACT_RANGE) -> void:
@@ -333,18 +371,26 @@ func _fire_runes() -> void:
 func _spawn_zones() -> void:
 	if not is_instance_valid(game_ref):
 		return
-	var start_angle := randf() * TAU
-	for i in ZONE_COUNT:
+	for at in _zone_points():
 		var zone := EmberfallBossZone.new()
-		var offset := Vector2.ZERO
-		if i > 0:
-			offset = Vector2.from_angle(start_angle + TAU * (i - 1) / (ZONE_COUNT - 1)) * randf_range(130.0, 175.0)
-		zone.global_position = _locked_target + offset
+		zone.global_position = at
 		zone.radius = ZONE_RADIUS
-		zone.delay = TELEGRAPH_TIME + 0.4
-		zone.damage_amount = ZONE_DAMAGE
+		zone.delay = telegraph_time + 0.4
 		zone.target = target
 		game_ref.add_child(zone)
+
+func _zone_points() -> Array[Vector2]:
+	var points: Array[Vector2] = [_locked_target]
+	if _hard: # two rows that fill half of the ring
+		for i in 3:
+			points.append(_half_center + _half_side.rotated(deg_to_rad(-55.0 + 55.0 * i)) * 140.0)
+		for i in 6:
+			points.append(_half_center + _half_side.rotated(deg_to_rad(-75.0 + 30.0 * i)) * 320.0)
+		return points
+	var start_angle := randf() * TAU
+	for i in ZONE_COUNT - 1:
+		points.append(_locked_target + Vector2.from_angle(start_angle + TAU * i / (ZONE_COUNT - 1)) * randf_range(130.0, 175.0))
+	return points
 
 ## Slam burst: reddish so it reads as enemy damage, not one of the player's.
 func _spawn_fx(at: Vector2, radius: float) -> void:
@@ -364,9 +410,9 @@ func _current_picture() -> Array:
 	var side: Array = _walk["side"]
 	var walking := _state == "chase" and velocity.length() > 5.0
 	if side.size() == 3 and (walking or _themed):
-		var from_front: bool = _view == "front" and (_walk["front"] as Array).size() == 3
-		var frames: Array = _walk["front"] if from_front else side
-		return [frames[_walk_index(BOSS_WALK_FPS)], 0 if from_front else 1]
+		var sideways: bool = (_walk[_view] as Array).size() != 3 or _view == "side"
+		var frames: Array = side if sideways else _walk[_view]
+		return [frames[_walk_index(BOSS_WALK_FPS)], 1 if sideways else 0]
 	var pose := _pose_index()
 	return [_poses[pose] if pose < _poses.size() else null, int(_facing[pose])]
 
@@ -408,8 +454,13 @@ func _draw() -> void:
 	draw_status_icons(Vector2(0, bar_y - 26.0))
 
 func _draw_telegraph() -> void:
-	var progress := clampf(_telegraph_elapsed / TELEGRAPH_TIME, 0.0, 1.0)
+	var progress := clampf(_telegraph_elapsed / telegraph_time, 0.0, 1.0)
 	var alpha := 0.25 + progress * 0.45
+	if _hard and _current_pattern in [Pattern.SWEEP, Pattern.FIRE_CONE]:
+		var color := _half_color()
+		HalfSwipe.draw_half(self, _half_center - global_position, _half_side, _half_radius, Color(color, 0.13), Color(color, alpha + 0.2))
+		HalfSwipe.draw_half(self, _half_center - global_position, _half_side, _half_radius * progress, Color(color, 0.17), Color.TRANSPARENT)
+		return
 	match _current_pattern:
 		Pattern.CHARGE:
 			var end := _locked_direction * CHARGE_SPEED * CHARGE_DURATION
@@ -438,11 +489,17 @@ func _draw_aftermath() -> void:
 	var fade := 1.0 - clampf(_recover_elapsed / 0.3, 0.0, 1.0)
 	if fade <= 0.0:
 		return
+	if _hard and _current_pattern in [Pattern.SWEEP, Pattern.FIRE_CONE]:
+		HalfSwipe.draw_half(self, _half_center - global_position, _half_side, _half_radius, Color(_half_color().lightened(0.3), 0.45 * fade), Color(1, 1, 1, fade))
+		return
 	match _current_pattern:
 		Pattern.SWEEP:
 			_draw_sector(SWEEP_RADIUS, SWEEP_HALF_ANGLE, Color(0.62, 0.45, 1.0, 0.45 * fade), Color(0.85, 0.75, 1.0, fade))
 		Pattern.FIRE_CONE:
 			_draw_sector(CONE_RADIUS, CONE_HALF_ANGLE, Color(1.0, 0.55, 0.15, 0.55 * fade), Color(1.0, 0.85, 0.4, fade))
+
+func _half_color() -> Color:
+	return Color(0.55, 0.3, 1.0) if _current_pattern == Pattern.SWEEP else Color(1.0, 0.5, 0.1)
 
 func _draw_sector(radius: float, half_angle: float, fill: Color, outline: Color) -> void:
 	if radius <= 1.0:

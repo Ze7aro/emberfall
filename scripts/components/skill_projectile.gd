@@ -5,7 +5,7 @@ class_name EmberfallSkillProjectile
 ## Esquirla, Familiar). Hit-tests by distance against game_ref.enemies like
 ## every other ability, instead of going through game_world's basic-attack
 ## loop, so it never picks up hero-only effects (guaranteed status, etc.).
-## Drawn in code with the shared look (EmberfallFx, PLAN_FINALIZACION §8):
+## Drawn in code with the shared look (EmberfallFx):
 ## white core, ability color, additive halo and a short fading trail.
 
 enum Mode { STRAIGHT, BOOMERANG, SPIRAL, BOUNCE }

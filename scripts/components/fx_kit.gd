@@ -1,7 +1,7 @@
 class_name EmberfallFx
 extends RefCounted
 
-## Shared look for ability visuals (PLAN_FINALIZACION §8.2): white core,
+## Shared look for ability visuals: white core,
 ## the ability's color, and an additive halo. Static helpers only; the
 ## nodes that use them draw in their own _draw().
 

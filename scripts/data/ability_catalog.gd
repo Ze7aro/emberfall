@@ -3,7 +3,7 @@ extends RefCounted
 
 ## Single source of truth for every in-run ability: names, descriptions,
 ## icons and evolution recipes, shared by game_world (rules) and ui.gd
-## (cards, build bar, pause). See docs/PLAN_FINALIZACION.md §2 for the design.
+## (cards, build bar, pause).
 ##
 ## Rules in short: 4 active slots + 4 passive slots, max level 5 (Amplitud
 ## is capped at 2). An active and its paired passive both at their max level
@@ -162,6 +162,13 @@ const WEAPON_LEVEL_TEXT := {
 	4: "Atraviesa 1 enemigo más y +20% de alcance",
 	5: "+30% de daño y ataca 20% más rápido",
 }
+## What the same levels mean for weapons that swing or shoot in pairs.
+const MELEE_LEVEL_TEXT := {
+	3: "+1 golpe",
+	4: "Golpea a 1 enemigo más y +20% de alcance",
+}
+const GUNS_LEVEL_TEXT := {3: "+1 disparo por pistola"}
+const FISTS_LEVEL_TEXT := {3: "+1 golpe por puño"}
 
 ## Each hero's weapon unlocks for every hero once its challenge is met
 ## playing that hero. `stat` is a per-hero stat in GameState.hero_stats:
@@ -195,6 +202,7 @@ const WEAPON_CHALLENGES := {
 ##   split   - the shot splits into 2 shards on hit
 ##   volley  - +2 shots per attack
 ##   chain   - the hit jumps to 2 more enemies
+##   bolt    - every blow looses a bolt ahead that goes through enemies
 ##   leech   - hits may heal half a heart
 ##   quake   - every 3rd attack hits everything around the hero
 ##   pierce  - shots go through every enemy
@@ -214,11 +222,24 @@ const WEAPON_EVOLUTIONS := {
 	"variante_10": {"passive": "crit", "name": "ESTOCADA LETAL", "trait": "execute", "damage": 1.1, "power": 0.25, "desc": "Remata enemigos con menos de 25% de vida"},
 	"variante_11": {"passive": "might", "name": "OBÚS ÍGNEO", "trait": "meteor", "power": 2.5, "desc": "Cada 3 ataques cae un meteoro"},
 	"variante_12": {"passive": "regen", "name": "TORRENTE ARCANO", "trait": "chain", "power": 0.6, "desc": "Los disparos saltan a 2 enemigos más"},
-	"variante_13": {"passive": "cooldown", "name": "PUÑO DEL TRUENO", "trait": "chain", "power": 0.4, "desc": "Los golpes lanzan rayos a 2 enemigos"},
+	"variante_13": {"passive": "cooldown", "name": "PUÑO DEL TRUENO", "trait": "bolt", "power": 0.6, "desc": "Cada golpe suelta un rayo a media distancia"},
 	"variante_14": {"passive": "area", "name": "VENDAVAL DE ACERO", "trait": "quake", "power": 1.5, "desc": "Cada 3 ataques, cortes en cruz alrededor"},
 }
 
-## Weapon art in ICON_DIR (docs/PROMPTS_ARMAS.md): [normal, golden]. While
+## Element of each ability and weapon, for the permanent upgrades that raise
+## one (game_world.element_multiplier). Burns and poison count as fire and
+## poison whoever causes them.
+const ELEMENTS := {
+	"fire": "fire", "meteor": "fire", "blizzard": "ice", "poison_bomb": "poison", "chain": "electric",
+	"arma:variante_01": "fire", "arma:variante_02": "ice", "arma:variante_03": "poison",
+}
+## Weapons that only get an element with their evolution.
+const EVOLVED_ELEMENTS := {"arma:variante_09": "electric", "arma:variante_11": "fire", "arma:variante_13": "electric"}
+
+static func element(id: String, evolved: bool) -> String:
+	return str(ELEMENTS.get(id, EVOLVED_ELEMENTS.get(id, "") if evolved else ""))
+
+## Weapon art in ICON_DIR: [normal, golden]. While
 ## a file is missing the hero's projectile sprite stands in.
 const WEAPON_ICONS := {
 	"variante_01": ["arma_disparo_de_fuego", "evo_fenix"],
@@ -289,7 +310,14 @@ static func weapon_stats(level: int) -> Dictionary:
 		"interval": 0.8 if level >= 5 else 1.0,
 	}
 
-static func weapon_level_text(level: int) -> String:
+static func weapon_level_text(level: int, id := "") -> String:
+	var hero := weapon_hero(id) if is_weapon(id) else null
+	if hero != null and hero.is_melee() and hero.paired and FISTS_LEVEL_TEXT.has(level):
+		return FISTS_LEVEL_TEXT[level]
+	if hero != null and hero.is_melee() and MELEE_LEVEL_TEXT.has(level):
+		return MELEE_LEVEL_TEXT[level]
+	if hero != null and hero.paired and GUNS_LEVEL_TEXT.has(level):
+		return GUNS_LEVEL_TEXT[level]
 	return str(WEAPON_LEVEL_TEXT.get(level, ""))
 
 ## Actives and weapons both take an active slot.

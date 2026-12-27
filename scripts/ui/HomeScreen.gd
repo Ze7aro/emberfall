@@ -11,7 +11,6 @@ func _ready() -> void:
 		add_child(backdrop)
 		move_child(backdrop, 0)
 	map_selection.start_label = "JUGAR"
-	map_selection.start_subtitle = ""
 	map_selection.show_rewards = false
 	map_selection.energy_cost = GameState.ENERGY_COST
 	map_selection.enable_hero()
@@ -20,9 +19,16 @@ func _ready() -> void:
 	if GameState.has_resumable_run():
 		_build_resume_card()
 	map_selection.unlock_check = func(data: Dictionary) -> bool:
-		return GameState.is_stage_unlocked(int(data.get("index", 1)))
+		return GameState.is_scenario_unlocked(data)
+	map_selection.cleared_check = func(data: Dictionary) -> bool:
+		var index := int(data.get("index", 1))
+		return GameState.is_heroic_cleared(index) if HeroicCatalog.is_heroic(data) else GameState.is_stage_cleared(index)
+	map_selection.blocked_text = func(data: Dictionary) -> String:
+		var index := int(data.get("index", 1))
+		return HeroicCatalog.locked_text(index) if HeroicCatalog.is_heroic(data) else ChapterCatalog.locked_text(index)
 	# Always opens on the furthest stage unlocked, not on the first one.
-	map_selection.set_maps(_build_stages(), GameState.last_unlocked_stage() - 1)
+	GameState.showing_heroic = GameState.showing_heroic and GameState.is_heroic_open()
+	_show_campaign(GameState.showing_heroic, GameState.current_heroic_stage() if GameState.showing_heroic else GameState.last_unlocked_stage())
 	map_selection.previous_map_requested.connect(map_selection.show_previous_map)
 	map_selection.next_map_requested.connect(map_selection.show_next_map)
 	map_selection.start_map_requested.connect(_on_start_map_requested)
@@ -54,7 +60,7 @@ func _build_resume_card() -> void:
 	info.add_theme_constant_override("separation", 6)
 	column.add_child(info)
 	var title := Label.new()
-	title.text = str(summary.get("name", "")) if str(summary.get("name", "")) != "" else "PARTIDA EN CURSO"
+	title.text = ("Heroica · %s" if str(summary.get("type", "")) == HeroicCatalog.TYPE else "%s") % str(summary.get("name", "")) if str(summary.get("name", "")) != "" else "PARTIDA EN CURSO"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.clip_text = true
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -82,8 +88,8 @@ func _build_resume_card() -> void:
 	column.add_child(resume)
 
 ## Floating shortcuts just under the HUD: Regalo, Misiones and Runa in a
-## column on the left; Avisos and Ajustes in a row on the right. Both start
-## at the same height.
+## column on the left; Avisos and Ajustes in a row on the right, with Mapa and
+## Tutorial (until it is won) under them. Both sides start at the same height.
 const SIDE_TOP := UiTheme.CONTENT_TOP - 34.0
 const SIDE_SIZE := 50.0
 const SIDE_MARGIN := 16.0
@@ -116,6 +122,13 @@ func _build_missions_side() -> void:
 		if main_layout:
 			main_layout.open_modal(&"login")
 	, GameState.can_claim_login, GameState.login_changed)
+	_side_button(Vector2(SIDE_MARGIN, top + SIDE_ROW_STEP), "res://assets/ui/icons/map.png", "Mapa", _open_campaign_map
+	, func() -> bool: return false, GameState.notifications_changed, true)
+	# Until it's won once (that's when it pays); later it's in Ajustes.
+	if not GameState.has_won_tutorial():
+		_side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/mejoras/sabiduria.png", "Tutorial", func():
+			_on_start_map_requested(preload("res://scripts/data/tutorial_run.gd").MAP)
+		, func() -> bool: return true, GameState.notifications_changed, true)
 	var side := _side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/ui/acelerador_run.png", "Runa", _open_hourglass
 	, func() -> bool: return false, GameState.notifications_changed)
 	var caption: Label = side.get_node("Caption")
@@ -130,6 +143,18 @@ func _build_missions_side() -> void:
 	refresh.call()
 	GameState.hourglass_changed.connect(refresh)
 	side.tree_exiting.connect(func(): GameState.hourglass_changed.disconnect(refresh))
+
+## The whole campaign at a glance; the stage tapped there is shown here.
+func _open_campaign_map() -> void:
+	var main_layout := UiTheme.main_layout(self)
+	if main_layout:
+		main_layout.open_modal(&"campaign_map", func(index: int, heroic: bool): _show_campaign(heroic, index))
+
+## Fills the stage card with one campaign, open on `index`.
+func _show_campaign(heroic: bool, index: int) -> void:
+	GameState.showing_heroic = heroic
+	$MapSelection.start_subtitle = "Campaña heroica" if heroic else "Campaña normal"
+	$MapSelection.set_maps(_build_stages(heroic), index - 1)
 
 ## Asks before using an hourglass; without any, offers the way to the shop.
 func _open_hourglass() -> void:
@@ -237,7 +262,7 @@ func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press
 	side.add_child(button)
 	return side
 
-func _build_stages() -> Array[Dictionary]:
+func _build_stages(heroic := false) -> Array[Dictionary]:
 	var stages: Array[Dictionary] = []
 	for i in GameState.STAGE_COUNT:
 		var index := i + 1
@@ -254,6 +279,9 @@ func _build_stages() -> Array[Dictionary]:
 			"gold_reward": 40 + index * 20,
 			"gems_reward": 1 + index / 2,
 		})
+		if heroic:
+			stages[-1].merge({"id": StringName("heroic_%02d" % index), "type": HeroicCatalog.TYPE, "accent": HeroicCatalog.COLOR.to_html(false),
+				"modifier_label": HeroicCatalog.rules_text(index)}, true)
 	return stages
 
 func _on_start_map_requested(data: Dictionary) -> void:

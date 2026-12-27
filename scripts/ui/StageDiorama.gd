@@ -123,6 +123,8 @@ func _picture(path: String, center_x: float, base_y: float, height: float) -> Te
 	var texture := load(path) as Texture2D
 	var rect := TextureRect.new()
 	rect.texture = texture
+	if path.contains("/decorados/"):
+		rect.material = DecorMotion.material_for(path)
 	rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

@@ -13,7 +13,8 @@ extends SceneTree
 ## cambia. Orbes y objetos se borran para que nada sume daño ajeno.
 ##
 ## Escenarios:
-##   solo   1 enemigo con vida enorme a 150 px: DPS bruto a un objetivo.
+##   solo   1 enemigo con vida enorme a 150 px (70 px para las armas cuerpo a
+##          cuerpo): DPS bruto a un objetivo.
 ##   horda1 15 enemigos de 50 de vida (≈ minuto 1): daño útil y bajas.
 ##   horda5 35 enemigos de 130 de vida (≈ minuto 5): daño útil y bajas.
 ## --skills=armas mide las 14 armas de los héroes (cada una con su héroe).
@@ -114,7 +115,9 @@ func _measure(id: String, config: String, scenario: Dictionary) -> Dictionary:
 	world._refresh_powers()
 	var anchors: Array[Vector2] = []
 	if scenario.count == 1:
-		anchors.append(Vector2(150, 0))
+		# Las armas cuerpo a cuerpo no llegan a 150 px.
+		var melee: bool = id.begins_with("arma:") and world.weapon_range(id) < 150.0
+		anchors.append(Vector2(70 if melee else 150, 0))
 	else:
 		while anchors.size() < scenario.count:
 			var at := Vector2(rng.randf_range(-170.0, 170.0), rng.randf_range(-390.0, 390.0))

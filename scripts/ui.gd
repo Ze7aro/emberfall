@@ -42,10 +42,16 @@ var _announce_tween: Tween
 ## it complete — no modal, no forced reading, just gets out of the way.
 var _tutorial_active := false
 var _tutorial_hint: Label
+## The tutorial run (data/tutorial_run.gd): the advice of the moment stays on
+## screen, and the card that leads to the evolution is marked.
+const TutorialRun := preload("res://scripts/data/tutorial_run.gd")
+var _guided := false
 
 func setup(owner: Node) -> void:
+	layer = 2 # over the weather (layer 1), so no menu gets snow on top
 	world = owner
-	_tutorial_active = not GameState.tutorial_completed
+	_guided = world.is_tutorial()
+	_tutorial_active = not GameState.tutorial_completed and not _guided
 	# Layout: XP bar glued to the top edge; under it, hearts on the left and
 	# the level on the right; then timer/kills and the build bar.
 	var top := _safe_top()
@@ -158,7 +164,7 @@ func setup(owner: Node) -> void:
 	if world.has_signal("announced"):
 		world.announced.connect(_announce)
 
-	if _tutorial_active:
+	if _tutorial_active or _guided:
 		_build_tutorial_hint()
 
 const XP_BAR_HEIGHT := 12.0
@@ -202,6 +208,18 @@ func _build_tutorial_hint() -> void:
 	_tutorial_hint.add_theme_constant_override("shadow_offset_x", 1)
 	_tutorial_hint.add_theme_constant_override("shadow_offset_y", 1)
 	_tutorial_hint.text = "Sobrevive y derrota al jefe.\nTocá y arrastra en cualquier parte de la pantalla para moverte."
+	if _guided:
+		GameState.mark_tutorial_completed()
+		_tutorial_hint.text = TutorialRun.step_text(world)
+		_tutorial_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_tutorial_hint.add_theme_font_size_override("font_size", 13)
+		var back := UiTheme.panel(UiTheme.GOLD, 8, 2)
+		back.bg_color = Color(0.06, 0.04, 0.12, 0.88)
+		back.set_content_margin_all(8)
+		_tutorial_hint.add_theme_stylebox_override("normal", back)
+		_tutorial_hint.offset_left = -178; _tutorial_hint.offset_right = 178
+		_tutorial_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_tutorial_hint.offset_top = -100; _tutorial_hint.offset_bottom = -34
 	add_child(_tutorial_hint)
 
 func _toggle_pause() -> void:
@@ -228,7 +246,11 @@ func _process(delta: float) -> void:
 	if GameState.screen not in ["playing", "level_up"]:
 		return
 	_refresh_stats(delta)
-	if is_instance_valid(_tutorial_hint) and is_instance_valid(world.player) and world.player.velocity.length_squared() > 400.0:
+	if _guided:
+		var step := TutorialRun.step_text(world)
+		if _tutorial_hint.text != step:
+			_tutorial_hint.text = step
+	elif is_instance_valid(_tutorial_hint) and is_instance_valid(world.player) and world.player.velocity.length_squared() > 400.0:
 		_tutorial_hint.queue_free()
 		_tutorial_hint = null
 	level_label.text = "NV. %d" % world.level
@@ -281,7 +303,12 @@ func show_level_up() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
-	box.add_child(UiTheme.header("ELIGE UN PODER", "TU LEYENDA EVOLUCIONA", 24))
+	var runes: bool = world.is_rune(world.current_level_up_options[0])
+	var big_rune: bool = world.is_big_rune(world.current_level_up_options[0])
+	if runes:
+		box.add_child(UiTheme.header("ELIGE UNA RUNA", "EL COFRE GUARDABA PODER" if big_rune else "TU LEYENDA EVOLUCIONA", 24))
+	else:
+		box.add_child(UiTheme.header("ELIGE UN PODER", "TU LEYENDA EVOLUCIONA", 24))
 	_banish_hint = Label.new()
 	_banish_hint.text = "Borrarás por el resto de la partida la habilidad que elijas"
 	_banish_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -294,6 +321,7 @@ func show_level_up() -> void:
 	var slots := Label.new()
 	slots.text = "ACTIVAS %d/%d  ·  PASIVAS %d/%d" % [world.skills.size(), AbilityCatalog.ACTIVE_SLOTS, world.passives.size(), AbilityCatalog.PASSIVE_SLOTS]
 	slots.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	slots.visible = not runes
 	slots.add_theme_font_size_override("font_size", 12)
 	slots.add_theme_color_override("font_color", UiTheme.ACCENT)
 	box.add_child(slots)
@@ -305,13 +333,20 @@ func show_level_up() -> void:
 		hint.add_theme_font_size_override("font_size", 11)
 		hint.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
 		box.add_child(hint)
+	elif _guided and not runes and TutorialRun.next_piece(world) != "":
+		var advice := Label.new()
+		advice.text = "Elige la carta dorada para llegar a la evolución"
+		advice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		advice.add_theme_font_size_override("font_size", 12)
+		advice.add_theme_color_override("font_color", GOLD)
+		box.add_child(advice)
 	# Cards side by side, as in the design reference.
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(row)
 	for option in world.current_level_up_options:
-		row.add_child(_build_power_card(option))
+		row.add_child(_build_rune_card(option) if runes else _build_power_card(option))
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 6)
 	box.add_child(actions)
@@ -320,6 +355,7 @@ func show_level_up() -> void:
 	banish.toggle_mode = true
 	actions.add_child(banish)
 	actions.add_child(_action_button("SALTAR", true, _skip))
+	actions.visible = not runes # a rune has to be chosen
 	add_child(panel)
 	panel.pivot_offset = LEVEL_UP_SIZE * 0.5
 	panel.scale = Vector2(0.96, 0.96)
@@ -348,7 +384,8 @@ func _build_power_card(option: String) -> Control:
 	card.custom_minimum_size = Vector2(0, 230)
 	var card_style := UiTheme.slot(true, 6)
 	var normal_style: StyleBox
-	if is_evolution:
+	var advised: bool = _guided and option == TutorialRun.next_piece(world)
+	if is_evolution or advised:
 		card_style.border_color = GOLD
 		card_style.shadow_color = Color(GOLD, 0.45)
 		card_style.shadow_size = 10
@@ -383,15 +420,15 @@ func _build_power_card(option: String) -> Control:
 		stack.add_child(_card_label("NV. %d → %d" % [current_level, current_level + 1], 11, UiTheme.PURPLE))
 	var desc_text := AbilityCatalog.description(option)
 	if AbilityCatalog.is_weapon(option) and current_level > 0:
-		desc_text = AbilityCatalog.weapon_level_text(current_level + 1)
+		desc_text = AbilityCatalog.weapon_level_text(current_level + 1, option)
 	var desc := _card_label(desc_text, 10, UiTheme.TEXT_MUTED)
 	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# Tope de líneas: una descripción larga no estira la carta ni mueve los botones.
 	desc.max_lines_visible = 5
 	desc.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	stack.add_child(desc)
-	# "EVO:" with the partners' icons, under the description, once the player
-	# has made that evolution in some run (like Vampire Survivors).
+	# "EVO:" with the partners' icons, under the description: every evolution
+	# still possible in this run.
 	if not is_evolution:
 		var partners: Array[String] = world.evolution_hint(option)
 		if not partners.is_empty():
@@ -410,10 +447,50 @@ func _build_power_card(option: String) -> Control:
 	card.add_child(pick)
 	return card
 
+## A rune: its icon and how much it gives; gold edge for a mini-boss's chest.
+func _build_rune_card(option: String) -> Control:
+	var big: bool = world.is_big_rune(option)
+	var info: Dictionary = world.RUNES[world.rune_stat(option)]
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size = Vector2(0, 230)
+	var style := UiTheme.slot(true, 6)
+	if big:
+		style.border_color = GOLD
+		style.shadow_color = Color(GOLD, 0.45)
+		style.shadow_size = 10
+	card.add_theme_stylebox_override("panel", style if big else UiTheme.kit("panel_card", style, 6.0))
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 6)
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(stack)
+	stack.add_child(_card_label("RUNA MAYOR" if big else "RUNA", 9, GOLD if big else UiTheme.TEXT_MUTED))
+	var icon := TextureRect.new()
+	icon.texture = UpgradeCatalog.icon(str(info["icon"]))
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(56, 56)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(icon)
+	stack.add_child(_card_label(world.rune_value_text(option), 20, GOLD if big else UiTheme.ACCENT))
+	stack.add_child(_card_label(str(info["name"]), 12, UiTheme.TEXT))
+	var desc := "En las habilidades, por el resto de la partida" if world.rune_stat(option) == "amount" else "Por el resto de la partida"
+	stack.add_child(_card_label(desc, 10, UiTheme.TEXT_MUTED))
+	var pick := Button.new()
+	pick.flat = true
+	pick.focus_mode = Control.FOCUS_NONE
+	pick.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pick.pressed.connect(_on_card_pressed.bind(option))
+	card.add_child(pick)
+	return card
+
 func _evo_hint_row(partners: Array[String]) -> Control:
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 4)
+	# Wraps: a passive can have up to five evolutions.
+	var row := HFlowContainer.new()
+	row.alignment = FlowContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("h_separation", 4)
+	row.add_theme_constant_override("v_separation", 2)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var evo_label := _card_label("EVO:", 9, GOLD)
 	evo_label.autowrap_mode = TextServer.AUTOWRAP_OFF

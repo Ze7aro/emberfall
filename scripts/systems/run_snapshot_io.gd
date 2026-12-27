@@ -61,10 +61,10 @@ func capture() -> Dictionary:
 			"elapsed": world.elapsed, "xp": world.xp, "level": world.level, "kills": world.kills, "reward_kills": world.reward_kills(),
 			"spawn_clock": world.spawn_clock, "spawn_interval": world.spawn_interval, "next_elite": world._next_elite_time,
 			"chests": world._chests_opened, "evolutions": world._evolutions_done, "kills_by_type": world._kills_by_type.duplicate(),
-			"frozen": world._frozen_count, "poison_kills": world._poison_kills, "elite_kills": world._elite_kills,
+			"frozen": world._frozen_count, "poison_kills": world._poison_kills, "elite_kills": world._elite_kills, "miniboss_kills": world._miniboss_kills,
 			"damage_taken": world._damage_taken, "clean_time": world._clean_time, "revives_left": world._revives_left,
 			"events_fired": Array(world._events_fired), "skills": world.skills.duplicate(), "passives": world.passives.duplicate(),
-			"evolved": Array(world.evolved), "banished": Array(world.banished), "pending_levels": world.pending_levels,
+			"evolved": Array(world.evolved), "banished": Array(world.banished), "pending_levels": world.pending_levels, "pending_runes": world.pending_runes,
 			"rerolls": world.rerolls, "banishes": world.banishes, "skill_timers": world.skill_timers.duplicate(),
 			"level_options": Array(world.current_level_up_options), "boss_spawned": world.boss_spawned,
 			"aegis_charges": world.aegis_charges, "aegis_clock": world._aegis_clock,
@@ -88,6 +88,8 @@ func _valid_skill_id(id: String) -> bool:
 	return AbilityCatalog.is_active(id) or (AbilityCatalog.is_weapon(id) and AbilityCatalog.weapon_hero(id) != null)
 
 func _valid_level_option(id: String) -> bool:
+	if world.is_rune(id):
+		return world.rune_exists(id)
 	if AbilityCatalog.is_evolution(id):
 		return world.can_evolve(AbilityCatalog.evolution_source(id))
 	if AbilityCatalog.is_passive(id):
@@ -119,6 +121,7 @@ func restore(snapshot: Dictionary) -> void:
 	world._frozen_count = maxi(0, RunSnapshot.i(w.get("frozen"), 0))
 	world._poison_kills = maxi(0, RunSnapshot.i(w.get("poison_kills"), 0))
 	world._elite_kills = maxi(0, RunSnapshot.i(w.get("elite_kills"), 0))
+	world._miniboss_kills = maxi(0, RunSnapshot.i(w.get("miniboss_kills"), 0))
 	world._damage_taken = maxi(0, RunSnapshot.i(w.get("damage_taken"), 0))
 	world._clean_time = clampf(RunSnapshot.f(w.get("clean_time"), 0.0), 0.0, world.elapsed)
 	world._revives_left = maxi(0, RunSnapshot.i(w.get("revives_left"), 0))
@@ -134,7 +137,7 @@ func restore(snapshot: Dictionary) -> void:
 	world.run_bonuses = {}
 	var saved_bonuses := RunSnapshot.float_map(w.get("bonuses"))
 	for id: String in saved_bonuses:
-		if world.CHEST_BONUSES.has(id):
+		if world.CHEST_BONUSES.has(id) or world.RUNES.has(id):
 			world.run_bonuses[id] = maxf(0.0, float(saved_bonuses[id]))
 	world.skills = {}
 	var saved_skills := RunSnapshot.int_map(w.get("skills"))
@@ -158,6 +161,7 @@ func restore(snapshot: Dictionary) -> void:
 	world.banished.clear()
 	world.banished.append_array(RunSnapshot.strings(w.get("banished")))
 	world.pending_levels = maxi(0, RunSnapshot.i(w.get("pending_levels"), 0))
+	world.pending_runes = maxi(0, RunSnapshot.i(w.get("pending_runes"), 0))
 	world.rerolls = maxi(0, RunSnapshot.i(w.get("rerolls"), 0))
 	world.banishes = maxi(0, RunSnapshot.i(w.get("banishes"), 0))
 	world.skill_timers = {}
@@ -211,9 +215,11 @@ func restore(snapshot: Dictionary) -> void:
 	for id in RunSnapshot.strings(w.get("level_options")):
 		if _valid_level_option(id) and id not in world.banished and options.size() < 3:
 			options.append(id)
-	if str(snapshot.get("phase", "")) == "level_up" or world.pending_levels > 0:
-		world.pending_levels = maxi(1, world.pending_levels)
-		if options.is_empty():
+	if str(snapshot.get("phase", "")) == "level_up" or world.pending_levels + world.pending_runes > 0:
+		if world.pending_runes == 0:
+			world.pending_levels = maxi(1, world.pending_levels)
+		# A rune of a chest is only on offer while one is pending, and first.
+		if options.is_empty() or options.any(world.is_big_rune) != (world.pending_runes > 0):
 			world._present_level_up()
 		else:
 			world.current_level_up_options = options

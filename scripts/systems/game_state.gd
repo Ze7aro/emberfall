@@ -1,5 +1,7 @@
 extends Node
 
+const TutorialRun := preload("res://scripts/data/tutorial_run.gd")
+
 signal screen_changed(screen: String)
 signal energy_changed(value: int)
 signal gold_changed(value: int)
@@ -54,28 +56,29 @@ const WEEK_SECONDS := 604800.0
 ## day's reset time, so the set is stable until the next reset): two easy,
 ## two medium and one hard, always worth 100 activity points in total.
 const DAILY_POOL := [
-	{"id": "daily_kills", "period": "daily", "tier": 1, "points": 15, "name": "CACERÍA DIARIA", "description": "Elimina 30 enemigos", "type": "daily_kills", "target": 30, "gold": 30, "gems": 0, "route": "home"},
-	{"id": "daily_play", "period": "daily", "tier": 1, "points": 15, "name": "A LAS CRIPTAS", "description": "Juega 1 partida", "type": "stat:plays", "target": 1, "gold": 25, "gems": 0, "route": "home"},
-	{"id": "daily_time", "period": "daily", "tier": 1, "points": 15, "name": "AGUANTE", "description": "Sobrevive 3 minutos en total", "type": "stat:seconds", "target": 180, "unit": "time", "gold": 30, "gems": 0, "route": "home"},
-	{"id": "daily_gold", "period": "daily", "tier": 2, "points": 20, "name": "BOTÍN DIARIO", "description": "Consigue 150 de oro", "type": "daily_gold", "target": 150, "gold": 0, "gems": 1, "route": "home"},
-	{"id": "daily_level", "period": "daily", "tier": 2, "points": 20, "name": "PODER CRECIENTE", "description": "Llega a nivel 8 en una partida", "type": "stat:best_level", "target": 8, "gold": 45, "gems": 0, "route": "home"},
-	{"id": "daily_elites", "period": "daily", "tier": 2, "points": 20, "name": "CAZA MAYOR", "description": "Derrota 2 élites", "type": "stat:elites", "target": 2, "gold": 45, "gems": 0, "route": "home"},
-	{"id": "daily_chests", "period": "daily", "tier": 2, "points": 20, "name": "SAQUEO", "description": "Abre 1 cofre", "type": "daily_chests", "target": 1, "gold": 40, "gems": 0, "route": "shop"},
-	{"id": "daily_runs", "period": "daily", "tier": 3, "points": 30, "name": "AVENTURA DIARIA", "description": "Supera 1 pantalla o mazmorra", "type": "daily_runs", "target": 1, "gold": 50, "gems": 1, "route": "home"},
-	{"id": "daily_slaughter", "period": "daily", "tier": 3, "points": 30, "name": "MATANZA", "description": "Elimina 150 enemigos", "type": "daily_kills", "target": 150, "gold": 60, "gems": 1, "route": "home"},
-	{"id": "daily_evolve", "period": "daily", "tier": 3, "points": 30, "name": "FORMA FINAL", "description": "Evoluciona 1 habilidad", "type": "stat:evolutions", "target": 1, "gold": 60, "gems": 1, "route": "home"},
+	{"id": "daily_kills", "period": "daily", "tier": 1, "points": 15, "name": "CACERÍA DIARIA", "description": "Elimina 200 enemigos", "type": "daily_kills", "target": 200, "gold": 30, "gems": 0, "route": "home"},
+	{"id": "daily_play", "period": "daily", "tier": 1, "points": 15, "name": "A LAS CRIPTAS", "description": "Juega 3 partidas", "type": "stat:plays", "target": 3, "gold": 25, "gems": 0, "route": "home"},
+	{"id": "daily_time", "period": "daily", "tier": 1, "points": 15, "name": "AGUANTE", "description": "Sobrevive 15 minutos en total", "type": "stat:seconds", "target": 900, "unit": "time", "gold": 30, "gems": 0, "route": "home"},
+	{"id": "daily_gold", "period": "daily", "tier": 2, "points": 20, "name": "BOTÍN DIARIO", "description": "Consigue 500 de oro", "type": "daily_gold", "target": 500, "gold": 0, "gems": 1, "route": "home"},
+	{"id": "daily_level", "period": "daily", "tier": 2, "points": 20, "name": "PODER CRECIENTE", "description": "Llega a nivel 18 en una partida", "type": "stat:best_level", "target": 18, "gold": 45, "gems": 0, "route": "home"},
+	{"id": "daily_elites", "period": "daily", "tier": 2, "points": 20, "name": "CAZA MAYOR", "description": "Derrota 6 élites", "type": "stat:elites", "target": 6, "gold": 45, "gems": 0, "route": "home"},
+	{"id": "daily_chests", "period": "daily", "tier": 2, "points": 20, "name": "SAQUEO", "description": "Abre 2 cofres", "type": "daily_chests", "target": 2, "gold": 40, "gems": 0, "route": "shop"},
+	{"id": "daily_runs", "period": "daily", "tier": 3, "points": 30, "name": "AVENTURA DIARIA", "description": "Supera 2 pantallas o mazmorras", "type": "daily_runs", "target": 2, "gold": 50, "gems": 1, "route": "home"},
+	{"id": "daily_slaughter", "period": "daily", "tier": 3, "points": 30, "name": "MATANZA", "description": "Elimina 1000 enemigos", "type": "daily_kills", "target": 1000, "gold": 60, "gems": 1, "route": "home"},
+	{"id": "daily_evolve", "period": "daily", "tier": 3, "points": 30, "name": "FORMA FINAL", "description": "Evoluciona 3 habilidades", "type": "stat:evolutions", "target": 3, "gold": 60, "gems": 1, "route": "home"},
 ]
 ## How many missions of each tier the daily rotation draws.
 const DAILY_SLOTS := {1: 2, 2: 2, 3: 1}
 
-## Weekly missions are fixed (100 activity points in total).
+## Weekly missions are fixed (100 activity points in total). Each asks for at
+## least seven times what the hardest daily of its kind does.
 const WEEKLY_MISSIONS := [
-	{"id": "weekly_kills", "period": "weekly", "tier": 1, "points": 10, "name": "EXTERMINIO SEMANAL", "description": "Elimina 200 enemigos", "type": "weekly_kills", "target": 200, "gold": 150, "gems": 3, "route": "home"},
-	{"id": "weekly_gold", "period": "weekly", "tier": 2, "points": 15, "name": "FORTUNA SEMANAL", "description": "Consigue 800 de oro", "type": "weekly_gold", "target": 800, "gold": 0, "gems": 6, "route": "home"},
-	{"id": "weekly_elites", "period": "weekly", "tier": 2, "points": 15, "name": "VERDUGO DE ÉLITES", "description": "Derrota 12 élites", "type": "stat:elites", "target": 12, "gold": 120, "gems": 2, "route": "home"},
-	{"id": "weekly_chests", "period": "weekly", "tier": 2, "points": 15, "name": "BÓVEDA SEMANAL", "description": "Abre 4 cofres", "type": "weekly_chests", "target": 4, "gold": 0, "gems": 5, "route": "shop"},
-	{"id": "weekly_upgrades", "period": "weekly", "tier": 3, "points": 20, "name": "LEGADO", "description": "Compra 3 mejoras permanentes", "type": "stat:upgrades", "target": 3, "gold": 0, "gems": 4, "route": "upgrades"},
-	{"id": "weekly_runs", "period": "weekly", "tier": 3, "points": 25, "name": "CAMPAÑA SEMANAL", "description": "Supera 7 pantallas o mazmorras", "type": "weekly_runs", "target": 7, "gold": 300, "gems": 8, "route": "dungeons"},
+	{"id": "weekly_kills", "period": "weekly", "tier": 1, "points": 10, "name": "EXTERMINIO SEMANAL", "description": "Elimina 7000 enemigos", "type": "weekly_kills", "target": 7000, "gold": 150, "gems": 3, "route": "home"},
+	{"id": "weekly_gold", "period": "weekly", "tier": 2, "points": 15, "name": "FORTUNA SEMANAL", "description": "Consigue 4000 de oro", "type": "weekly_gold", "target": 4000, "gold": 0, "gems": 6, "route": "home"},
+	{"id": "weekly_elites", "period": "weekly", "tier": 2, "points": 15, "name": "VERDUGO DE ÉLITES", "description": "Derrota 50 élites", "type": "stat:elites", "target": 50, "gold": 120, "gems": 2, "route": "home"},
+	{"id": "weekly_chests", "period": "weekly", "tier": 2, "points": 15, "name": "BÓVEDA SEMANAL", "description": "Abre 15 cofres", "type": "weekly_chests", "target": 15, "gold": 0, "gems": 5, "route": "shop"},
+	{"id": "weekly_upgrades", "period": "weekly", "tier": 3, "points": 20, "name": "LEGADO", "description": "Compra 8 mejoras permanentes", "type": "stat:upgrades", "target": 8, "gold": 0, "gems": 4, "route": "upgrades"},
+	{"id": "weekly_runs", "period": "weekly", "tier": 3, "points": 25, "name": "CAMPAÑA SEMANAL", "description": "Supera 15 pantallas o mazmorras", "type": "weekly_runs", "target": 15, "gold": 300, "gems": 8, "route": "dungeons"},
 ]
 
 var screen := "menu"
@@ -300,6 +303,9 @@ func can_start() -> bool:
 	return energy >= ENERGY_COST
 
 func start_run() -> bool:
+	if TutorialRun.is_tutorial(current_stage_context):
+		save() # free
+		return true
 	refresh_energy()
 	if energy < ENERGY_COST:
 		return false
@@ -331,12 +337,17 @@ func is_scenario_unlocked(context: Dictionary) -> bool:
 	var index := int(index_value) if index_value is int or index_value is float else 0
 	match str(context.get("type", "")):
 		"stage": return is_stage_unlocked(index)
+		HeroicCatalog.TYPE: return is_heroic_unlocked(index)
 		"dungeon": return is_dungeon_unlocked(index)
+		"tutorial": return true
 	return false
 
 func begin_stage(context: Dictionary) -> bool:
 	if not is_scenario_unlocked(context):
 		return false
+	return_hero()
+	if TutorialRun.is_tutorial(context):
+		_borrow_tutorial_hero()
 	if is_daily_dungeon(context):
 		if not can_enter_dungeon_today(str(context.get("id", ""))):
 			return false
@@ -347,6 +358,31 @@ func begin_stage(context: Dictionary) -> bool:
 	last_stage_context = context
 	select_map(StringName(str(context.get("id", ""))))
 	return true
+
+## The tutorial is always played with the first hero. The player's own choice
+## waits here (and is what gets saved) until the menu is back.
+var _hero_waiting := {}
+
+func _borrow_tutorial_hero() -> void:
+	_hero_waiting = {"id": selected_character_id, "texture": selected_character_texture, "folder": selected_character_sprite_folder}
+	var hero := get_character_data(TutorialRun.HERO)
+	selected_character_id = TutorialRun.HERO
+	selected_character_texture = hero.texture_path
+	selected_character_sprite_folder = hero.sprite_folder
+	selected_character_changed.emit(selected_character_id)
+
+## Gives the player's hero back after the tutorial.
+func return_hero() -> void:
+	if _hero_waiting.is_empty():
+		return
+	selected_character_id = _hero_waiting["id"]
+	selected_character_texture = _hero_waiting["texture"]
+	selected_character_sprite_folder = _hero_waiting["folder"]
+	_hero_waiting = {}
+	selected_character_changed.emit(selected_character_id)
+
+func has_won_tutorial() -> bool:
+	return first_clears.has("tutorial_0")
 
 ## Gems picked up mid-run (a daily gem dungeon's loot).
 func add_gems(amount: int) -> void:
@@ -376,15 +412,28 @@ func finish_run(victory: bool, kills: int) -> void:
 	run_finished.emit(victory)
 	missions_changed.emit()
 	current_stage_context = {}
+	return_hero()
 	save()
 
 ## End-of-run rewards (kills, victory bonus, first clear, XP). Shared by
 ## finish_run() and forfeit_pending_run(); callers save.
 func _settle_run(victory: bool, kills: int, context: Dictionary) -> void:
+	last_run_rewards = {"gold": 0, "gems": 0, "xp": 0, "first_clear": false, "essence": 0, "items": []}
+	if TutorialRun.is_tutorial(context):
+		# Free to play, so it pays once and counts for nothing else.
+		if victory and not has_won_tutorial():
+			first_clears.append("tutorial_0")
+			last_run_rewards["first_clear"] = true
+			last_run_rewards["gold"] = FIRST_CLEAR_BONUS_GOLD
+			last_run_rewards["gems"] = FIRST_CLEAR_GEMS
+			gold += FIRST_CLEAR_BONUS_GOLD
+			gems += FIRST_CLEAR_GEMS
+			gold_changed.emit(gold)
+			gems_changed.emit(gems)
+		return
 	high_score = maxi(high_score, kills)
 	daily_kills += kills
 	weekly_kills += kills
-	last_run_rewards = {"gold": 0, "gems": 0, "xp": 0, "first_clear": false, "essence": 0, "items": []}
 	if victory:
 		var bonus_gold := int(context.get("gold_reward", 20 + kills / 2))
 		var bonus_gems := int(context.get("gems_reward", 0))
@@ -394,11 +443,22 @@ func _settle_run(victory: bool, kills: int, context: Dictionary) -> void:
 		# grinding a specific stage the best strategy.
 		var clear_key := "%s_%s" % [str(context.get("type", "stage")), str(context.get("index", 0))]
 		var is_dungeon := str(context.get("type", "stage")) == "dungeon"
+		var is_heroic := HeroicCatalog.is_heroic(context)
+		if is_heroic:
+			bonus_gold = HeroicCatalog.gold_for_win(bonus_gold)
 		if not first_clears.has(clear_key):
 			first_clears.append(clear_key)
-			bonus_gold += FIRST_CLEAR_BONUS_GOLD
-			bonus_gems = FIRST_CLEAR_GEMS
+			bonus_gold += HeroicCatalog.FIRST_GOLD if is_heroic else FIRST_CLEAR_BONUS_GOLD
+			bonus_gems = HeroicCatalog.FIRST_GEMS if is_heroic else FIRST_CLEAR_GEMS
 			last_run_rewards["first_clear"] = true
+			if is_heroic:
+				last_run_rewards["essence"] = HeroicCatalog.FIRST_ESSENCE
+				add_essence(HeroicCatalog.FIRST_ESSENCE)
+				var chapter := ChapterCatalog.chapter_of_stage(int(context.get("index", 1)))
+				if heroic_cleared_in(chapter) == ChapterCatalog.SUBCHAPTERS:
+					var prize := roll_loot("heroic_chapter", EquipmentCatalog.set_for_chapter(chapter))
+					last_run_rewards["items"] = [_grant_item(str(prize["rarity"]), str(prize["id"]))]
+					inventory_changed.emit()
 			# First clear of a dungeon: an epic item or better.
 			if is_dungeon:
 				var drop := roll_loot("dungeon_first")
@@ -408,6 +468,9 @@ func _settle_run(victory: bool, kills: int, context: Dictionary) -> void:
 			var gained := DUNGEON_REPEAT_ESSENCE + DUNGEON_REPEAT_ESSENCE_STEP * int(context.get("index", 1))
 			last_run_rewards["essence"] = gained
 			add_essence(gained)
+		elif is_heroic:
+			last_run_rewards["essence"] = HeroicCatalog.REPEAT_ESSENCE
+			add_essence(HeroicCatalog.REPEAT_ESSENCE)
 		last_run_rewards["gold"] = bonus_gold
 		last_run_rewards["gems"] = bonus_gems
 		gold += bonus_gold
@@ -487,6 +550,10 @@ func prepare_resume() -> Dictionary:
 	var context: Dictionary = active_run["context"]
 	current_stage_context = context.duplicate(true)
 	last_stage_context = context.duplicate(true)
+	return_hero()
+	if TutorialRun.is_tutorial(context):
+		_borrow_tutorial_hero()
+		return active_run
 	var hero: Dictionary = active_run["hero"]
 	selected_character_id = StringName(str(hero["id"]))
 	selected_character_texture = _safe_string(hero.get("texture"), selected_character_texture)
@@ -503,7 +570,7 @@ func forfeit_pending_run() -> Dictionary:
 		return {}
 	var snapshot := active_run
 	active_run = {}
-	if not is_valid_run_snapshot(snapshot):
+	if not is_valid_run_snapshot(snapshot) or TutorialRun.is_tutorial(snapshot["context"]):
 		save()
 		return {}
 	var report: Dictionary = snapshot.get("report", {}) if snapshot.get("report", {}) is Dictionary else {}
@@ -534,7 +601,7 @@ func is_valid_run_snapshot(snapshot: Variant) -> bool:
 	if not _safe_string(data.get("phase"), "") in RUN_SNAPSHOT_PHASES:
 		return false
 	var context = data.get("context")
-	if not context is Dictionary or not str(context.get("type", "")) in ["stage", "dungeon"]:
+	if not context is Dictionary or not str(context.get("type", "")) in ["stage", HeroicCatalog.TYPE, "dungeon", "tutorial"]:
 		return false
 	if not is_scenario_unlocked(context):
 		return false
@@ -561,10 +628,15 @@ func _apply_stage_clear(context: Dictionary) -> void:
 	if type == "stage":
 		if index > highest_stage_cleared:
 			highest_stage_cleared = index
+			if index % ChapterCatalog.SUBCHAPTERS == 0:
+				add_notification("Campaña heroica: se abrió el capítulo %d" % ChapterCatalog.chapter_of_stage(index))
 			progress_changed.emit()
 			missions_changed.emit()
+	elif type == HeroicCatalog.TYPE:
+		progress_changed.emit() # the clear itself is in first_clears
 	elif type == "dungeon":
-		if index > dungeons_cleared:
+		# The equipment dungeon is apart from the 1-2-3 chain.
+		if index > dungeons_cleared and index != ARMORY_INDEX:
 			dungeons_cleared = index
 			progress_changed.emit()
 			missions_changed.emit()
@@ -576,6 +648,49 @@ func _apply_stage_clear(context: Dictionary) -> void:
 func is_stage_unlocked(index: int) -> bool:
 	return index <= 1 or highest_stage_cleared >= index - 1
 
+func is_stage_cleared(index: int) -> bool:
+	return index >= 1 and highest_stage_cleared >= index
+
+## -- Heroic campaign (HeroicCatalog) --
+## Its progress is its first clears ("heroic_N"), apart from the normal one. A
+## chapter opens once it is beaten in normal; inside it, stages go in order.
+
+## Which campaign Inicio shows. Not saved: every session starts on the normal.
+var showing_heroic := false
+
+func is_heroic_open() -> bool:
+	return is_stage_cleared(ChapterCatalog.SUBCHAPTERS)
+
+func is_heroic_cleared(index: int) -> bool:
+	return first_clears.has("%s_%d" % [HeroicCatalog.TYPE, index])
+
+func is_heroic_unlocked(index: int) -> bool:
+	if index < 1 or index > STAGE_COUNT or not is_stage_cleared(ChapterCatalog.chapter_of_stage(index) * ChapterCatalog.SUBCHAPTERS):
+		return false
+	return ChapterCatalog.subchapter_of_stage(index) == 1 or is_heroic_cleared(index - 1)
+
+func heroic_cleared_in(chapter: int) -> int:
+	var count := 0
+	for sub in ChapterCatalog.SUBCHAPTERS:
+		count += int(is_heroic_cleared((chapter - 1) * ChapterCatalog.SUBCHAPTERS + sub + 1))
+	return count
+
+func heroic_cleared_count() -> int:
+	var count := 0
+	for chapter in range(1, ChapterCatalog.CHAPTER_COUNT + 1):
+		count += heroic_cleared_in(chapter)
+	return count
+
+## The first open one still to beat; with none, the last one beaten.
+func current_heroic_stage() -> int:
+	var last := 1
+	for index in range(1, STAGE_COUNT + 1):
+		if is_heroic_cleared(index):
+			last = index
+		elif is_heroic_unlocked(index):
+			return index
+	return last
+
 ## Index (1-based) of the furthest stage the player can play: Inicio opens on it.
 func last_unlocked_stage() -> int:
 	return clampi(highest_stage_cleared + 1, 1, STAGE_COUNT)
@@ -584,7 +699,7 @@ func are_dungeons_unlocked() -> bool:
 	return level >= DUNGEON_UNLOCK_LEVEL
 
 func is_dungeon_unlocked(index: int) -> bool:
-	return are_dungeons_unlocked() and (index <= 1 or dungeons_cleared >= index - 1)
+	return are_dungeons_unlocked() and (index <= 1 or index == ARMORY_INDEX or dungeons_cleared >= index - 1)
 
 func add_experience(amount: int) -> void:
 	if amount <= 0:
@@ -1044,7 +1159,7 @@ func hourglass_seconds_left() -> int:
 
 ## The same, for the current run: dungeons are never sped up.
 func run_boost_seconds_left() -> int:
-	return 0 if str(current_stage_context.get("type", "")) == "dungeon" else hourglass_seconds_left()
+	return 0 if str(current_stage_context.get("type", "")) in ["dungeon", "tutorial"] else hourglass_seconds_left()
 
 ## One free hourglass for a rewarded ad, every two days.
 const HOURGLASS_AD_ID := "reloj_arena_anuncio"
@@ -1171,7 +1286,7 @@ func buy_upgrade(kind: String) -> bool:
 	save()
 	return true
 
-## Upgrades above `kind` in the tree still without a level.
+## Upgrades `kind` hangs from in the tree still without a level.
 func missing_upgrades_for(kind: String) -> Array[String]:
 	return UpgradeCatalog.above(kind).filter(func(other): return get_upgrade_level(other) <= 0)
 
@@ -1300,6 +1415,9 @@ func next_unlock_goal() -> Dictionary:
 ## lifetime stats and unlocks any ability whose goal was reached; returns
 ## the newly unlocked ids.
 func record_run(stats: Dictionary) -> Array[String]:
+	if TutorialRun.is_tutorial(current_stage_context):
+		_record_discoveries(stats)
+		return []
 	run_stats["lifetime_kills"] = int(run_stats.get("lifetime_kills", 0)) + int(stats.get("kills", 0))
 	run_stats["bosses_defeated"] = int(run_stats.get("bosses_defeated", 0)) + (1 if stats.get("victory", false) else 0)
 	run_stats["chests_opened"] = int(run_stats.get("chests_opened", 0)) + int(stats.get("chests", 0))
@@ -1329,12 +1447,14 @@ func record_run(stats: Dictionary) -> Array[String]:
 
 ## Where equipment comes from (besides the shop chests): chance to drop and
 ## rarity weights. "dungeon_first" is the first clear of a dungeon,
+## "heroic_chapter" finishing a chapter of the heroic campaign,
 ## "weekly_milestone" the last weekly mission milestone.
 const LOOT_TABLES := {
 	"elite": {"chance": 0.25, "weights": {"common": 70, "uncommon": 30}},
 	"miniboss": {"chance": 0.6, "weights": {"uncommon": 60, "rare": 40}},
 	"boss": {"chance": 1.0, "weights": {"rare": 75, "epic": 22, "epic_plus": 3}},
 	"dungeon_first": {"chance": 1.0, "weights": {"epic": 85, "epic_plus": 12, "legendary": 3}},
+	"heroic_chapter": {"chance": 1.0, "weights": {"epic": 85, "epic_plus": 12, "legendary": 3}},
 	"weekly_milestone": {"chance": 1.0, "weights": {"rare": 60, "epic": 40}},
 }
 ## -- Daily dungeons: one entry a day each; every win raises its level --
@@ -1370,6 +1490,25 @@ static func dungeon_difficulty_multiplier(dungeon_level_value: int) -> float:
 const DUNGEON_REPEAT_ESSENCE := 30
 const DUNGEON_REPEAT_ESSENCE_STEP := 15
 
+## The equipment dungeon (Arsenal Maldito): open with the first daily one.
+const ARMORY_INDEX := 4
+## Rarity weights at level 1, and what each level adds.
+const ARMORY_WEIGHTS := {"uncommon": 60, "rare": 35, "epic": 5}
+const ARMORY_WEIGHT_STEP := {"uncommon": -8, "rare": 4, "epic": 4}
+
+## One more item from the boss every two levels: 2, 2, 3, 3, 4, 4.
+static func armory_boss_items(dungeon_level_value: int) -> int:
+	return 2 + (clampi(dungeon_level_value, 1, DUNGEON_MAX_LEVEL) - 1) / 2
+
+static func armory_weights(dungeon_level_value: int) -> Dictionary:
+	var weights := {}
+	for rarity: String in ARMORY_WEIGHTS:
+		weights[rarity] = int(ARMORY_WEIGHTS[rarity]) + int(ARMORY_WEIGHT_STEP[rarity]) * (clampi(dungeon_level_value, 1, DUNGEON_MAX_LEVEL) - 1)
+	return weights
+
+func roll_armory_item(dungeon_level_value: int) -> Dictionary:
+	return {"id": EquipmentCatalog.random_recipe(), "rarity": _roll_rarity(armory_weights(dungeon_level_value))}
+
 ## A rarity picked by `weights` ({rarity: weight}).
 func _roll_rarity(weights: Dictionary) -> String:
 	var total := 0
@@ -1384,9 +1523,9 @@ func _roll_rarity(weights: Dictionary) -> String:
 
 ## {id, rarity} rolled from LOOT_TABLES[source], or {} when nothing drops.
 ## With a `set_id`, the item is a piece of that set (drops in a chapter).
-func roll_loot(source: String, set_id := "") -> Dictionary:
+func roll_loot(source: String, set_id := "", extra_chance := 0.0) -> Dictionary:
 	var table: Dictionary = LOOT_TABLES.get(source, {})
-	if table.is_empty() or randf() >= float(table.get("chance", 0.0)):
+	if table.is_empty() or randf() >= float(table.get("chance", 0.0)) + extra_chance:
 		return {}
 	return {"id": EquipmentCatalog.random_set_piece(set_id), "rarity": _roll_rarity(table["weights"])}
 
@@ -2025,15 +2164,15 @@ func save_payload() -> Dictionary:
 		"damage": permanent_damage, "health": permanent_health, "speed": permanent_speed, "gems": gems, "essence": essence,
 		"hourglasses": hourglasses, "hourglass_ends_at": hourglass_ends_at, "hourglass_seen_at": _hourglass_seen_at,
 		"hourglass_ad_at": hourglass_ad_at, "login_claims": login_claims, "login_last_day": login_last_day,
-		"permanent_upgrades": permanent_upgrades, "run_stats": run_stats, "unlocked_abilities": unlocked_abilities,
+		"permanent_upgrades": permanent_upgrades, "upgrades_version": UpgradeCatalog.VERSION, "run_stats": run_stats, "unlocked_abilities": unlocked_abilities,
 		"hero_stats": hero_stats, "unlocked_weapons": unlocked_weapons,
 		"discovered_abilities": discovered_abilities, "discovered_evolutions": discovered_evolutions, "bestiary": bestiary,
 		"music": music_enabled, "effects": effects_enabled, "tutorial_completed": tutorial_completed,
 		"music_volume": music_volume, "effects_volume": effects_volume,
 		"vibration": vibration_enabled, "reduce_motion": reduce_motion, "show_run_stats": show_run_stats, "joystick_size": joystick_size, "language": language,
 		"level": level, "experience": experience, "experience_to_next": experience_to_next,
-		"selected_character_id": str(selected_character_id), "selected_character_texture": selected_character_texture,
-		"selected_character_sprite_folder": selected_character_sprite_folder,
+		"selected_character_id": str(_hero_waiting.get("id", selected_character_id)), "selected_character_texture": _hero_waiting.get("texture", selected_character_texture),
+		"selected_character_sprite_folder": _hero_waiting.get("folder", selected_character_sprite_folder),
 		"selected_map_id": str(selected_map_id), "notifications": notifications,
 		"highest_stage_cleared": highest_stage_cleared, "dungeons_cleared": dungeons_cleared, "first_clears": first_clears,
 		"dungeon_levels": dungeon_levels, "dungeon_entry_day": dungeon_entry_day,
@@ -2147,6 +2286,27 @@ func load_save() -> void:
 	GameClock.restore(data.get("clock"))
 	load_data(_migrate_save(data))
 
+## A save from before the current tree (UpgradeCatalog.VERSION) starts it over
+## and gets back all the gold it had spent. Once: what is saved next carries the
+## new version. Returns the gold given back.
+func _reset_old_tree(data: Dictionary) -> int:
+	if _safe_int(data.get("upgrades_version"), 0) >= UpgradeCatalog.VERSION:
+		return 0
+	var levels := {}
+	var stored = data.get("permanent_upgrades", {})
+	if stored is Dictionary:
+		for id in stored:
+			levels[str(id)] = _safe_int(stored[id], 0)
+	for id: String in UpgradeCatalog.LEGACY_IDS:
+		levels[id] = _safe_int(data.get(id), 0)
+	var back := UpgradeCatalog.spent(levels)
+	gold = maxi(0, _safe_int(data.get("gold"), 0)) + back
+	permanent_damage = 0
+	permanent_health = 0
+	permanent_speed = 0
+	permanent_upgrades = {}
+	return back
+
 ## Applies a save dictionary (already migrated). Split from load_save() so
 ## the tests can feed it data without touching the player's file.
 func load_data(data: Dictionary) -> void:
@@ -2163,8 +2323,8 @@ func load_data(data: Dictionary) -> void:
 	login_last_day = maxi(-1, _safe_int(data.get("login_last_day"), -1))
 	high_score = maxi(0, _safe_int(data.get("high_score"), 0))
 	permanent_damage = clampi(_safe_int(data.get("damage"), 0), 0, 10)
-	# Vitalidad went from 10 levels to 6: the levels past it are paid
-	# back once (the save then holds the new max).
+	# Vitalidad (up to 10 levels of ½ heart) became Escudos (3): the levels
+	# past it are paid back once (the save then holds the new max).
 	var saved_health := clampi(_safe_int(data.get("health"), 0), 0, 10)
 	permanent_health = mini(saved_health, UpgradeCatalog.max_level("health"))
 	gold += UpgradeCatalog.cost_between("health", permanent_health, saved_health)
@@ -2176,6 +2336,7 @@ func load_data(data: Dictionary) -> void:
 			gold += UpgradeCatalog.refund(str(key), _safe_int(stored_upgrades[key], 0))
 			if UpgradeCatalog.has(str(key)) and str(key) not in UpgradeCatalog.LEGACY_IDS:
 				permanent_upgrades[str(key)] = clampi(_safe_int(stored_upgrades[key], 0), 0, UpgradeCatalog.max_level(str(key)))
+	var tree_refund := _reset_old_tree(data)
 	var stored_stats = data.get("run_stats", {})
 	if stored_stats is Dictionary:
 		for key in run_stats.keys():
@@ -2227,12 +2388,16 @@ func load_data(data: Dictionary) -> void:
 	experience = maxi(0, _safe_int(data.get("experience"), 0))
 	experience_to_next = maxi(1, _safe_int(data.get("experience_to_next"), 100))
 	var stored_selected_id := _safe_string(data.get("selected_character_id"), "")
+	_hero_waiting = {}
 	selected_character_id = StringName(stored_selected_id) if stored_selected_id != "" else &"variante_01"
 	selected_character_texture = _safe_string(data.get("selected_character_texture"), "")
 	selected_character_sprite_folder = _safe_string(data.get("selected_character_sprite_folder"), "")
 	selected_map_id = StringName(_safe_string(data.get("selected_map_id"), ""))
 	var stored_notifications = data.get("notifications", [])
 	notifications = stored_notifications if stored_notifications is Array else []
+	if tree_refund > 0:
+		# Not add_notification(): this isn't the moment for its sound.
+		notifications.push_front({"text": "El árbol de mejoras cambió. Te devolvimos %d de oro." % tree_refund, "read": false, "timestamp": Time.get_unix_time_from_system()})
 	highest_stage_cleared = clampi(_safe_int(data.get("highest_stage_cleared"), 0), 0, STAGE_COUNT)
 	dungeons_cleared = maxi(0, _safe_int(data.get("dungeons_cleared"), 0))
 	dungeon_levels = {}

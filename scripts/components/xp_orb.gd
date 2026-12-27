@@ -53,7 +53,7 @@ func tick(player: Node2D, pickup_radius: float, delta: float) -> void:
 		SfxPlayer.play("economy/pickup_gold.wav" if is_gold or is_gems else "economy/pickup_xp.wav")
 		queue_free()
 
-## Gem / coin art from assets/pickups (PLAN_FINALIZACION §6.4). The tier
+## Gem / coin art from assets/pickups. The tier
 ## follows the orb's value, so élite drops and merged piles look richer.
 const XP_SMALL := preload("res://assets/mundo/recolectables/xp_chica.png")
 const XP_MEDIUM := preload("res://assets/mundo/recolectables/xp_mediana.png")

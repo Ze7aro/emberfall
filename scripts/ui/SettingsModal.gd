@@ -5,6 +5,8 @@ const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 signal closed
 ## Opens the "Créditos y licencias" modal (MainLayout closes this one first).
 signal credits_requested
+## Starts the tutorial run.
+signal tutorial_requested
 ## Opens the choice between this phone's progress and the cloud's.
 signal cloud_choice_requested
 
@@ -63,6 +65,14 @@ func _build() -> void:
 	body.add_child(_toggle_row("Estadísticas en la partida", "Lista de tus bonos a la izquierda", GameState.show_run_stats, GameState.set_show_run_stats))
 	body.add_child(_joystick_row())
 	body.add_child(_language_row())
+	# Not in the middle of a run (the pause menu doesn't open this window).
+	var tutorial := Button.new()
+	tutorial.name = "Tutorial"
+	tutorial.text = "JUGAR EL TUTORIAL"
+	tutorial.custom_minimum_size = Vector2(0, 44)
+	UiTheme.apply_secondary(tutorial)
+	tutorial.pressed.connect(func(): tutorial_requested.emit())
+	body.add_child(tutorial)
 
 	if CloudSave.is_available():
 		body.add_child(UiTheme.section_title("PARTIDA EN LA NUBE", "", UiTheme.GOLD))

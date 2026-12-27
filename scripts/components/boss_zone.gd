@@ -8,7 +8,6 @@ class_name EmberfallBossZone
 var target: Node2D
 var radius := 70.0
 var delay := 1.3
-var damage_amount := 2
 var color := Color("2de1d0")
 
 var _age := 0.0
@@ -26,7 +25,7 @@ func _physics_process(delta: float) -> void:
 		_exploded = true
 		SfxPlayer.play("boss/boss_impact.wav", false)
 		if is_instance_valid(target) and global_position.distance_to(target.global_position) < radius:
-			target.damage(damage_amount)
+			target.area_damage()
 	if _age >= delay + BLAST_TIME:
 		queue_free()
 		return

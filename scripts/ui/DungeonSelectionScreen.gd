@@ -11,6 +11,8 @@ const DUNGEONS: Array[Dictionary] = [
 	# gems a level 1 run drops. Both grow with the level.
 	{"id": &"crimson_catacombs", "type": "dungeon", "index": 1, "name": "CATACUMBAS CARMESÍ", "chapter": ChapterCatalog.THEME_LUZ, "daily": true, "loot": "gold", "gold_coin_mult": 15, "gold_reward": 150, "gems_reward": 5, "modifier": "swarm", "modifier_label": "Enjambre: oleadas 30% más frecuentes"},
 	{"id": &"obsidian_depths", "type": "dungeon", "index": 2, "name": "PROFUNDIDADES DE OBSIDIANA", "chapter": ChapterCatalog.THEME_VOID, "daily": true, "loot": "gems", "gem_cap": 100, "gold_reward": 220, "gems_reward": 7, "modifier": "hardened", "modifier_label": "Endurecidos: +30% de vida enemiga"},
+	# "equipment": élites come twice as often and each drops an item; the boss, several.
+	{"id": &"cursed_arsenal", "type": "dungeon", "index": GameState.ARMORY_INDEX, "name": "ARSENAL MALDITO", "chapter": ChapterCatalog.THEME_ARSENAL, "daily": true, "loot": "equipment", "gold_reward": 180, "gems_reward": 6, "modifier": "guards", "modifier_label": "Guardia del arsenal: élites el doble de seguido"},
 	{"id": &"withered_sanctum", "type": "dungeon", "index": 3, "name": "SANTUARIO MARCHITO", "chapter": 3, "level": 1, "gold_reward": 300, "gems_reward": 9, "modifier": "reckoning", "modifier_label": "Ajuste de cuentas: enemigos 20% más frecuentes en los últimos 5 minutos"},
 ]
 
@@ -90,6 +92,8 @@ func _rewards(data: Dictionary) -> String:
 	var loot_multiplier := GameState.dungeon_loot_multiplier(GameState.dungeon_level(str(data.get("id", ""))))
 	if str(data.get("loot", "")) == "gems":
 		return "Hasta %d gemas en el camino" % int(round(float(data.get("gem_cap", 100)) * loot_multiplier))
+	if str(data.get("loot", "")) == "equipment":
+		return "Equipo: 1 por élite y %d del jefe" % GameState.armory_boss_items(GameState.dungeon_level(str(data.get("id", ""))))
 	var coin := float(data.get("gold_coin_mult", 15)) * loot_multiplier
 	return "Cada moneda vale %s de oro" % _number(coin)
 
