@@ -1,6 +1,6 @@
 # Mejoras pendientes de Emberfall
 
-En pausa desde el 27 de diciembre de 2026, por decisión del usuario. El juego quedó en la versión 0.20.2 (código 19). Lo que falta para publicar está en `README.md` ("Pendiente antes de publicar"), `ROADMAP_LANZAMIENTO.md` y `docs/tienda/ficha_google_play.md`.
+En pausa desde el 27 de diciembre de 2026, por decisión del usuario. El juego quedó en la versión 0.20.2 (código 19); la 0.21.0 (código 20) agregó las mejoras de rendimiento y la 0.22.1 (código 22) convirtió el mapa en la pantalla de Inicio. Lo que falta para publicar está en `README.md` ("Pendiente antes de publicar"), `ROADMAP_LANZAMIENTO.md` y `docs/tienda/ficha_google_play.md`.
 
 ## Para retomar primero
 

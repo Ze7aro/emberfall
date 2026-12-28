@@ -2,14 +2,14 @@ extends Control
 
 const UiTheme := preload("res://scripts/ui/UiTheme.gd")
 
-## Mapa de campaña, a pantalla completa: una isla flotante por capítulo y un
+## Mapa de campaña, la pantalla de Inicio: una isla flotante por capítulo y un
 ## camino que une las 15 etapas. Se arrastra, se acerca (dos dedos, rueda o
-## botones) y al tocar una etapa se abre su ficha; "ELEGIR ETAPA" se la pasa a
-## `on_choose` (Inicio la muestra). De lejos solo se ven los capítulos.
-## La campaña heroica (HeroicCatalog) usa el mismo mundo teñido de rojo, con su
-## pestaña desde que se supera el capítulo 1. El arte sale de tools/make_world_map.py.
+## botones) y al tocar una etapa se abre su ficha, con el botón JUGAR
+## (`play_requested`); tocar fuera la cierra. De lejos solo se ven los capítulos.
+## La campaña heroica (HeroicCatalog) usa el mismo mundo teñido de rojo;
+## se elige en la ficha de la etapa, desde que se supera el capítulo 1. El arte sale de tools/make_world_map.py.
 
-signal closed
+signal play_requested(stage_index: int, heroic: bool)
 
 const ART := "res://assets/mundo/mapa/"
 const SKY := Color("0b0c1a")
@@ -30,6 +30,7 @@ const MAX_ZOOM := 1.7
 ## Por debajo de este acercamiento solo se ven los capítulos.
 const FAR_ZOOM := 0.5
 const TAP_SLOP := 9.0
+const SHEET_GAP := 8.0
 const LOCKED_SHADER := "shader_type canvas_item;
 void fragment() {
 	float gray = dot(COLOR.rgb, vec3(0.3, 0.59, 0.11));
@@ -41,8 +42,11 @@ const STATE_ICONS := {"Superada": "check.png", "Siguiente": "espada.png", "Dispo
 const HEROIC_SKY := Color("1a080c")
 const HEROIC_TINT := Color(1.0, 0.7, 0.68)
 
-## func(stage_index: int, heroic: bool)
-var on_choose := Callable()
+## Lo que tapan arriba el HUD y abajo la barra de navegación.
+var top_inset := 0.0
+var bottom_inset := 0.0
+## De lejos, lo que se deja libre además (izquierda y arriba) para los accesos.
+var far_inset := Vector2.ZERO
 ## Qué campaña se ve.
 var heroic := false
 
@@ -55,8 +59,9 @@ var _labels: Control
 var _here: Label
 var _tags: Array[Button] = []
 var _plaques: Array[Button] = []
-var _tabs: Array[Button] = []
+var _zoom_box: VBoxContainer
 var _sheet: PanelContainer
+var _sheet_open := false
 var _sheet_style: StyleBoxFlat
 var _sheet_code: Label
 var _sheet_state: Label
@@ -64,7 +69,8 @@ var _sheet_name: Label
 var _sheet_boss: Label
 var _sheet_rules: Label
 var _sheet_prize: Label
-var _choose: Button
+var _play: Button
+var _cost: Control
 var _previous: Button
 var _next: Button
 var _tween: Tween
@@ -82,34 +88,37 @@ func _build() -> void:
 	sky.color = HEROIC_SKY if heroic else SKY
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(sky)
-	var column := VBoxContainer.new()
-	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	column.add_theme_constant_override("separation", 0)
-	add_child(column)
-	column.add_child(_build_header())
 	_area = Control.new()
 	_area.name = "MapArea"
 	_area.clip_contents = true
-	_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_area.gui_input.connect(_on_map_input)
-	column.add_child(_area)
+	add_child(_area)
 	_build_world()
+	if top_inset > 0.0:
+		_build_veil()
 	_build_zoom_buttons()
 	_build_sheet()
 	_select(_current_stage())
-	_area.resized.connect(func(): _show_chapter(ChapterCatalog.chapter_of_stage(_selected), false))
+	_area.resized.connect(_show_chapter_of_selected.bind(false))
+	_show_chapter_of_selected(false)
+
+func _show_chapter_of_selected(animate := true) -> void:
+	_show_chapter(ChapterCatalog.chapter_of_stage(_selected), animate)
 
 ## Cambia de campaña: el mundo se arma de nuevo con su progreso.
-func _show_campaign(value: bool) -> void:
+func show_campaign(value: bool) -> void:
 	if value == heroic:
 		return
 	heroic = value
+	GameState.showing_heroic = value
 	if _tween != null:
 		_tween.kill()
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
-	_tags.clear(); _plaques.clear(); _tabs.clear(); _touches.clear()
+	_sheet_open = false
+	_tags.clear(); _plaques.clear(); _touches.clear()
 	_build()
 
 # --- Datos ------------------------------------------------------------------
@@ -153,90 +162,6 @@ func _color(chapter: int) -> Color:
 	return ChapterCatalog.glow(chapter).lerp(Color.WHITE, 0.2)
 
 # --- Armado -----------------------------------------------------------------
-
-## Franjas que tapan la cámara y la barra de gestos (solo en teléfonos).
-func _safe_insets() -> Vector2:
-	if not OS.has_feature("mobile"):
-		return Vector2.ZERO
-	var screen := DisplayServer.window_get_current_screen()
-	var full := Vector2(DisplayServer.screen_get_size(screen))
-	var usable := Rect2(DisplayServer.screen_get_usable_rect(screen))
-	var scale_y := get_viewport_rect().size.y / maxf(full.y, 1.0)
-	return Vector2(maxf(usable.position.y, 0.0), maxf(full.y - usable.end.y, 0.0)) * scale_y
-
-func _build_header() -> Control:
-	var panel := PanelContainer.new()
-	var style := UiTheme.panel(UiTheme.BORDER, 0, 0)
-	style.border_width_bottom = 2
-	style.content_margin_left = 16; style.content_margin_right = 16
-	style.content_margin_top = 12.0 + _safe_insets().x
-	style.content_margin_bottom = 10
-	panel.add_theme_stylebox_override("panel", style)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	panel.add_child(box)
-	box.add_child(UiTheme.modal_header("CAMPAÑA HEROICA" if heroic else "CAMPAÑA NORMAL", func(): closed.emit(), 27))
-	if GameState.is_heroic_open():
-		var campaigns := HBoxContainer.new()
-		campaigns.add_theme_constant_override("separation", 8)
-		box.add_child(campaigns)
-		campaigns.add_child(_campaign_tab(false))
-		campaigns.add_child(_campaign_tab(true))
-	else:
-		box.add_child(_label("%d/%d superadas" % [GameState.highest_stage_cleared, GameState.STAGE_COUNT], 16, UiTheme.GOLD))
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
-	box.add_child(row)
-	for chapter in range(1, ChapterCatalog.CHAPTER_COUNT + 1):
-		var tab := _build_tab(chapter)
-		_tabs.append(tab)
-		row.add_child(tab)
-	return panel
-
-## Pestaña de una campaña con su progreso ("Heroica · 2/15").
-func _campaign_tab(is_heroic: bool) -> Button:
-	var tab := Button.new()
-	tab.name = "HeroicTab" if is_heroic else "NormalTab"
-	tab.text = "%s · %d/%d" % ["Heroica" if is_heroic else "Normal", GameState.heroic_cleared_count() if is_heroic else GameState.highest_stage_cleared, GameState.STAGE_COUNT]
-	tab.custom_minimum_size = Vector2(0, 44)
-	tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tab.add_theme_font_size_override("font_size", 17)
-	var color := HeroicCatalog.COLOR if is_heroic else UiTheme.ACCENT
-	var active := is_heroic == heroic
-	var style := StyleBoxFlat.new()
-	style.bg_color = UiTheme.BG_DEEP.lerp(color, 0.28 if active else 0.0)
-	style.border_color = color if active else UiTheme.BORDER
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(8)
-	for state in ["normal", "hover", "pressed"]:
-		tab.add_theme_stylebox_override(state, style)
-	for key in ["font_color", "font_hover_color", "font_pressed_color"]:
-		tab.add_theme_color_override(key, UiTheme.TEXT if active else UiTheme.TEXT_MUTED)
-	tab.pressed.connect(_show_campaign.bind(is_heroic))
-	UiTheme.install_press_feedback(tab)
-	return tab
-
-func _build_tab(chapter: int) -> Button:
-	var tab := Button.new()
-	tab.name = "Chapter%d" % chapter
-	tab.custom_minimum_size = Vector2(60, 56)
-	tab.clip_contents = true
-	tab.pressed.connect(_open_chapter.bind(chapter))
-	UiTheme.install_press_feedback(tab)
-	var open := _is_open(chapter)
-	var boss := _picture(load(ART + "jefe%d.png" % chapter), Rect2(4, 3, 52, 52))
-	if not open:
-		boss.modulate = Color(0.3, 0.3, 0.36)
-	tab.add_child(boss)
-	var number := _label(str(chapter), 15, UiTheme.TEXT)
-	number.position = Vector2(6, 1)
-	number.add_theme_constant_override("outline_size", 5)
-	number.add_theme_color_override("font_outline_color", Color.BLACK)
-	tab.add_child(number)
-	if not open or _cleared_in(chapter) == ChapterCatalog.SUBCHAPTERS:
-		tab.add_child(_picture(UiTheme.icon("check.png" if open else "lock.png"), Rect2(38, 34, 19, 19)))
-	return tab
 
 func _build_world() -> void:
 	_world = Control.new()
@@ -334,10 +259,32 @@ func _style_tag(tag: Button, selected: bool) -> void:
 	for state in ["normal", "hover", "pressed"]:
 		tag.add_theme_stylebox_override(state, style)
 
+## Oscurece el borde de arriba: el HUD y los accesos se leen aunque pase una
+## isla o un cartel por debajo.
+func _build_veil() -> void:
+	var fade := GradientTexture2D.new()
+	fade.width = 4; fade.height = 64
+	fade.fill_to = Vector2(0, 1)
+	fade.gradient = Gradient.new()
+	var sky := HEROIC_SKY if heroic else SKY
+	fade.gradient.set_color(0, Color(sky, 0.97))
+	fade.gradient.set_color(1, Color(sky, 0.0))
+	fade.gradient.add_point(0.7, Color(sky, 0.88))
+	var veil := TextureRect.new()
+	veil.texture = fade
+	veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	veil.offset_bottom = top_inset + 24.0
+	_area.add_child(veil)
+
 func _build_zoom_buttons() -> void:
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	box.offset_left = -56; box.offset_right = -10; box.offset_top = 12
+	_zoom_box = box
+	box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	box.offset_left = -56; box.offset_right = -10
+	box.offset_bottom = -SHEET_GAP - bottom_inset; box.offset_top = box.offset_bottom
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	box.add_theme_constant_override("separation", 8)
 	_area.add_child(box)
 	box.add_child(_round_button("ZoomIn", func(): _zoom_by(1.35), func(on: Control):
@@ -349,7 +296,7 @@ func _build_zoom_buttons() -> void:
 		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 			var at := Vector2(23, 23) + corner * 9.0
 			on.draw_polyline(PackedVector2Array([at - Vector2(corner.x * 7, 0), at, at - Vector2(0, corner.y * 7)]), UiTheme.TEXT, 2.5)))
-	var mine := _round_button("ShowMine", func(): _select(_current_stage()); _show_chapter(ChapterCatalog.chapter_of_stage(_selected)), Callable())
+	var mine := _round_button("ShowMine", _show_mine, Callable())
 	mine.add_child(_picture(UiTheme.icon("target.png"), Rect2(10, 10, 26, 26)))
 	box.add_child(mine)
 
@@ -362,7 +309,7 @@ func _round_button(node_name: String, action: Callable, painter: Callable) -> Bu
 	style.border_color = Color(UiTheme.GOLD, 0.5)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(23)
-	for state in ["normal", "hover", "pressed"]:
+	for state in ["normal", "hover", "pressed", "disabled"]:
 		button.add_theme_stylebox_override(state, style)
 	button.pressed.connect(action)
 	if painter.is_valid():
@@ -373,9 +320,10 @@ func _round_button(node_name: String, action: Callable, painter: Callable) -> Bu
 func _build_sheet() -> void:
 	_sheet = PanelContainer.new()
 	_sheet.name = "Sheet"
+	_sheet.visible = false
 	_sheet.anchor_left = 0.5; _sheet.anchor_right = 0.5; _sheet.anchor_top = 1.0; _sheet.anchor_bottom = 1.0
 	_sheet.offset_left = -183; _sheet.offset_right = 183
-	_sheet.offset_bottom = -12.0 - _safe_insets().y
+	_sheet.offset_bottom = -SHEET_GAP - bottom_inset
 	_sheet.offset_top = _sheet.offset_bottom
 	_sheet.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_sheet_style = UiTheme.panel(UiTheme.BORDER, 12, 2)
@@ -385,6 +333,12 @@ func _build_sheet() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	_sheet.add_child(box)
+	if GameState.is_heroic_open():
+		var campaigns := HBoxContainer.new()
+		campaigns.add_theme_constant_override("separation", 8)
+		box.add_child(campaigns)
+		campaigns.add_child(_campaign_tab(false))
+		campaigns.add_child(_campaign_tab(true))
 	var row := HBoxContainer.new()
 	box.add_child(row)
 	_previous = _round_button("Previous", func(): _step(-1), _draw_arrow.bind(-1.0))
@@ -412,14 +366,61 @@ func _build_sheet() -> void:
 		box.add_child(_sheet_rules)
 		_sheet_prize = _label("", 15, UiTheme.GOLD)
 		box.add_child(_sheet_prize)
-	_choose = Button.new()
-	_choose.name = "Choose"
-	_choose.custom_minimum_size = Vector2(0, 50)
-	_choose.add_theme_font_size_override("font_size", 18)
-	UiTheme.apply_primary_flat(_choose)
-	_choose.add_theme_stylebox_override("disabled", UiTheme.slot(false, 6))
-	_choose.pressed.connect(_choose_selected)
-	box.add_child(_choose)
+	_play = Button.new()
+	_play.name = "Play"
+	_play.custom_minimum_size = Vector2(0, 52)
+	_play.add_theme_font_size_override("font_size", 20)
+	UiTheme.apply_primary_flat(_play)
+	_play.add_theme_stylebox_override("disabled", UiTheme.slot(false, 6))
+	_play.pressed.connect(_play_selected)
+	box.add_child(_play)
+	_cost = HBoxContainer.new()
+	_cost.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	_cost.offset_left = -72; _cost.offset_right = -16
+	_cost.alignment = BoxContainer.ALIGNMENT_END
+	_cost.add_theme_constant_override("separation", 2)
+	_cost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(_cost)
+	var flask := UiTheme.icon_rect("energia.png", 26.0)
+	flask.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cost.add_child(flask)
+	var amount := _label(str(GameState.ENERGY_COST), 19, UiTheme.PRIMARY_TEXT)
+	amount.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_cost.add_child(amount)
+
+## Normal o Heroica, para la etapa de la ficha.
+func _campaign_tab(is_heroic: bool) -> Button:
+	var tab := Button.new()
+	tab.name = "HeroicTab" if is_heroic else "NormalTab"
+	tab.text = "Heroica" if is_heroic else "Normal"
+	tab.custom_minimum_size = Vector2(0, 44)
+	tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab.add_theme_font_size_override("font_size", 17)
+	var color := HeroicCatalog.COLOR if is_heroic else UiTheme.ACCENT
+	var active := is_heroic == heroic
+	var style := StyleBoxFlat.new()
+	style.bg_color = UiTheme.BG_DEEP.lerp(color, 0.28 if active else 0.0)
+	style.border_color = color if active else UiTheme.BORDER
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	for state in ["normal", "hover", "pressed"]:
+		tab.add_theme_stylebox_override(state, style)
+	for key in ["font_color", "font_hover_color", "font_pressed_color"]:
+		tab.add_theme_color_override(key, UiTheme.TEXT if active else UiTheme.TEXT_MUTED)
+	tab.pressed.connect(_pick_campaign.bind(is_heroic))
+	UiTheme.install_press_feedback(tab)
+	return tab
+
+## La misma etapa en la otra campaña: ni la ficha ni la vista se mueven.
+func _pick_campaign(value: bool) -> void:
+	if value == heroic:
+		return
+	var stage := _selected
+	var origin := _origin
+	var zoom := _zoom
+	show_campaign(value)
+	_apply_view(origin, zoom)
+	_on_stage_pressed(stage)
 
 func _label(text_value: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
@@ -521,16 +522,33 @@ func _draw_arrow(on: Control, side: float) -> void:
 
 func _on_stage_pressed(index: int) -> void:
 	var was_far := _zoom < FAR_ZOOM
+	_sheet_open = true
 	_select(index)
 	if was_far:
-		_show_chapter(ChapterCatalog.chapter_of_stage(index))
+		_show_chapter_of_selected()
+		return
+	_apply_view(_origin, _zoom)
+	# Que la ficha recién abierta no tape la etapa.
+	var spot := _origin + (stage_position(index) - Vector2(0, 25)) * _zoom
+	if not _view(_zoom).grow(-50).has_point(spot):
+		_look_at(stage_position(index) - Vector2(0, 25), _zoom)
+
+## True si había una ficha abierta.
+func close_sheet() -> bool:
+	if not _sheet_open:
+		return false
+	_sheet_open = false
+	_select(_selected)
+	_apply_view(_origin, _zoom)
+	return true
 
 func _step(by: int) -> void:
 	_select(clampi(_selected + by, 1, ChapterCatalog.STAGE_COUNT))
-	_show_chapter(ChapterCatalog.chapter_of_stage(_selected))
+	_show_chapter_of_selected()
 
-## Miniatura, cartel o isla: va al capítulo y deja elegida la etapa que toca ahí.
+## Cartel o isla: va al capítulo; la etapa que toca ahí queda como referencia.
 func _open_chapter(chapter: int) -> void:
+	close_sheet()
 	var first := (chapter - 1) * ChapterCatalog.SUBCHAPTERS + 1
 	_select(clampi(_current_stage(), first, first + ChapterCatalog.SUBCHAPTERS - 1))
 	_show_chapter(chapter)
@@ -540,16 +558,9 @@ func _select(index: int) -> void:
 	var chapter := ChapterCatalog.chapter_of_stage(index)
 	var state := stage_state(index)
 	for i in _tags.size():
-		_style_tag(_tags[i], i + 1 == index)
-		_tags[i].add_theme_color_override("font_color", UiTheme.BG_DEEP if i + 1 == index else (UiTheme.TEXT_MUTED if stage_state(i + 1) == "Bloqueada" else UiTheme.TEXT))
-	for i in _tabs.size():
-		var style := StyleBoxFlat.new()
-		style.bg_color = UiTheme.BG_DEEP.lerp(ChapterCatalog.glow(i + 1), 0.25)
-		style.border_color = _color(i + 1) if i + 1 == chapter else UiTheme.BORDER
-		style.set_border_width_all(3 if i + 1 == chapter else 2)
-		style.set_corner_radius_all(8)
-		for look in ["normal", "hover", "pressed"]:
-			_tabs[i].add_theme_stylebox_override(look, style)
+		var shown := _sheet_open and i + 1 == index
+		_style_tag(_tags[i], shown)
+		_tags[i].add_theme_color_override("font_color", UiTheme.BG_DEEP if shown else (UiTheme.TEXT_MUTED if stage_state(i + 1) == "Bloqueada" else UiTheme.TEXT))
 	_sheet_style.border_color = _color(chapter)
 	_sheet_code.text = ChapterCatalog.stage_code(index)
 	_sheet_state.text = state
@@ -557,8 +568,10 @@ func _select(index: int) -> void:
 	_sheet_name.text = UiTheme.title_text(ChapterCatalog.stage_name(index))
 	var variant := int(EmberfallBoss.Variant[ChapterCatalog.boss_variant_name(chapter)])
 	_sheet_boss.text = "Jefe: %s" % EmberfallBoss.VARIANT_INFO[variant]["name"]
-	_choose.disabled = state == "Bloqueada"
-	_choose.text = _locked_text(index) if _choose.disabled else "ELEGIR ETAPA"
+	_play.disabled = state == "Bloqueada"
+	_play.text = _locked_text(index) if _play.disabled else "JUGAR"
+	_play.add_theme_font_size_override("font_size", 16 if _play.disabled else 20)
+	_cost.visible = not _play.disabled
 	if heroic:
 		_sheet_rules.text = HeroicCatalog.rules_text(index)
 		if state == "Superada":
@@ -574,39 +587,49 @@ func _select(index: int) -> void:
 func _locked_text(index: int) -> String:
 	return HeroicCatalog.locked_text(index) if heroic else ChapterCatalog.locked_text(index)
 
-func _choose_selected() -> void:
-	if not _is_unlocked(_selected):
-		return
-	if on_choose.is_valid():
-		on_choose.call(_selected, heroic)
-	closed.emit()
+func _play_selected() -> void:
+	if _is_unlocked(_selected):
+		play_requested.emit(_selected, heroic)
 
 # --- Moverse por el mapa ----------------------------------------------------
 
-## Alto que la ficha le quita al mapa (de lejos se esconde).
-func _covered(zoom: float) -> float:
-	if zoom < FAR_ZOOM:
-		return _safe_insets().y
-	return _sheet.get_combined_minimum_size().y - _sheet.offset_bottom + 4.0
+## Parte del mapa que queda a la vista: sin lo que tapan los bordes ni la ficha
+## cuando está abierta (de lejos se esconde).
+func _view(zoom: float) -> Rect2:
+	var bottom := bottom_inset
+	if _sheet_open and zoom >= FAR_ZOOM:
+		bottom += _sheet.get_combined_minimum_size().y + SHEET_GAP
+	var top_left := Vector2(0.0, top_inset) + (far_inset if zoom < FAR_ZOOM else Vector2.ZERO)
+	return Rect2(top_left, (_area.size - top_left - Vector2(0.0, bottom)).max(Vector2.ONE))
 
 func _min_zoom() -> float:
-	return minf(_area.size.x / BOUNDS.size.x, (_area.size.y - _safe_insets().y) / BOUNDS.size.y)
+	var room := _view(0.0).size
+	return minf(room.x / BOUNDS.size.x, room.y / BOUNDS.size.y)
 
 ## Acerca el mapa a un punto del mundo.
 func _look_at(point: Vector2, zoom: float, animate := true) -> void:
 	zoom = clampf(zoom, _min_zoom(), MAX_ZOOM)
-	var center := Vector2(_area.size.x, _area.size.y - _covered(zoom)) / 2.0
-	_move_to(center - point * zoom, zoom, animate)
+	_move_to(_view(zoom).get_center() - point * zoom, zoom, animate)
 
 func _show_chapter(chapter: int, animate := true) -> void:
-	_look_at(ISLES[chapter - 1] + ISLE_SIZE / 2.0, clampf(_area.size.x / 560.0, 0.68, 1.05), animate)
+	var zoom := clampf(_area.size.x / 560.0, 0.68, 1.05)
+	var point := ISLES[chapter - 1] + ISLE_SIZE / 2.0
+	# Si la isla no entra de alto, manda la etapa elegida.
+	if _view(zoom).size.y < ISLE_SIZE.y * zoom:
+		point.y = stage_position(_selected).y - 25.0
+	_look_at(point, zoom, animate)
+
+func _show_mine() -> void:
+	close_sheet()
+	_select(_current_stage())
+	_show_chapter_of_selected()
 
 func _show_world() -> void:
 	_look_at(BOUNDS.get_center(), 0.0)
 
 func _zoom_by(factor: float, pivot := Vector2.INF, animate := true) -> void:
 	if pivot == Vector2.INF:
-		pivot = Vector2(_area.size.x, _area.size.y - _covered(_zoom)) / 2.0
+		pivot = _view(_zoom).get_center()
 	var zoom := clampf(_zoom * factor, _min_zoom(), MAX_ZOOM)
 	_move_to(pivot - (pivot - _origin) * zoom / _zoom, zoom, animate)
 
@@ -626,15 +649,15 @@ func _move_to(origin: Vector2, zoom: float, animate := false) -> void:
 
 ## No deja que el mundo se pierda de vista; si entra entero, queda centrado.
 func _clamped(origin: Vector2, zoom: float) -> Vector2:
-	var view := Vector2(_area.size.x, _area.size.y - _covered(zoom))
+	var view := _view(zoom)
 	var margin := Vector2(120, 60) if zoom >= FAR_ZOOM else Vector2.ZERO
 	var start := (BOUNDS.position - margin) * zoom
 	var finish := (BOUNDS.end + margin) * zoom
 	for axis in 2:
-		if finish[axis] - start[axis] <= view[axis]:
-			origin[axis] = (view[axis] - start[axis] - finish[axis]) / 2.0
+		if finish[axis] - start[axis] <= view.size[axis]:
+			origin[axis] = view.get_center()[axis] - (start[axis] + finish[axis]) / 2.0
 		else:
-			origin[axis] = clampf(origin[axis], view[axis] - finish[axis], -start[axis])
+			origin[axis] = clampf(origin[axis], view.end[axis] - finish[axis], view.position[axis] - start[axis])
 	return origin
 
 func _apply_view(origin: Vector2, zoom: float) -> void:
@@ -643,7 +666,8 @@ func _apply_view(origin: Vector2, zoom: float) -> void:
 	_world.position = origin
 	_world.scale = Vector2(zoom, zoom)
 	var far := zoom < FAR_ZOOM
-	_sheet.visible = not far
+	_sheet.visible = _sheet_open and not far
+	_zoom_box.visible = not _sheet.visible
 	for i in _tags.size():
 		_tags[i].visible = not far
 		_place(_tags[i], stage_position(i + 1) + Vector2(0, 20))
@@ -725,6 +749,7 @@ func _tap(at: Vector2) -> void:
 			if Rect2(stage_position(index) - Vector2(52, 92), Vector2(104, 112)).has_point(point):
 				_tags[index - 1].pressed.emit()
 				return
+		close_sheet()
 		return
 	for i in ISLES.size():
 		if Rect2(ISLES[i], ISLE_SIZE).grow(-20).has_point(point):

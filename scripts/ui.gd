@@ -29,6 +29,8 @@ var _build_bar: VBoxContainer
 ## Stats list under the build bar (GameState.show_run_stats).
 var _stats_list: VBoxContainer
 var _stats_signature := ""
+## FPS, slowest frame and enemies alive (GameState.show_fps).
+var _fps_label: Label
 var _stats_clock := 0.0
 var _build_signature := ""
 ## "Descartar" arms this; the next card tapped is banished instead of picked.
@@ -107,6 +109,16 @@ func setup(owner: Node) -> void:
 	_stats_list.add_theme_constant_override("separation", 1)
 	_stats_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_stats_list)
+	_fps_label = Label.new()
+	_fps_label.name = "FpsLabel"
+	_fps_label.anchor_top = 1.0; _fps_label.anchor_bottom = 1.0
+	_fps_label.offset_left = 8; _fps_label.offset_top = -24; _fps_label.offset_bottom = -6
+	_fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fps_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_fps_label.add_theme_font_size_override("font_size", 12)
+	_fps_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	_fps_label.visible = false
+	add_child(_fps_label)
 	var markers: Control = preload("res://scripts/ui/OffscreenMarkers.gd").new()
 	add_child(markers)
 	markers.setup(world, top + XP_BAR_HEIGHT + 140.0)
@@ -246,6 +258,9 @@ func _process(delta: float) -> void:
 	if GameState.screen not in ["playing", "level_up"]:
 		return
 	_refresh_stats(delta)
+	_fps_label.visible = GameState.show_fps
+	if _fps_label.visible:
+		_fps_label.text = "%d FPS · %d ms · %d" % [world.perf.live_fps, roundi(world.perf.live_worst_ms), world.enemies.size()]
 	if _guided:
 		var step := TutorialRun.step_text(world)
 		if _tutorial_hint.text != step:

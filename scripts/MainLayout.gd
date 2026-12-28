@@ -19,6 +19,8 @@ var top_hud: TopHud
 var _active_modal_content: Control
 var _active_game: Node
 var _active_game_ui: Node
+## Holds the world when the graphics quality is below Alta; null otherwise.
+var _world_view: EmberfallWorldView
 var _starting_run := false
 ## Art and sounds of the run in progress: held so the boss or an enemy type
 ## that shows up late is already in memory. Released when the run ends.
@@ -31,8 +33,8 @@ func _ready() -> void:
 		GameState.energy = GameState.MAX_ENERGY
 		GameState.energy_changed.emit(GameState.energy)
 		GameState.save()
-	# Shared dark backdrop: screens without their own background (Inicio,
-	# Mazmorras) would otherwise show the engine's default gray.
+	# Shared dark backdrop: screens without their own background
+	# (Mazmorras) would otherwise show the engine's default gray.
 	var backdrop := EmberBackdrop.new(); backdrop.name = "Backdrop"; add_child(backdrop)
 	content_host = Control.new(); content_host.name = "ContentHost"; content_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(content_host)
 
@@ -146,7 +148,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 ## Back/Escape: close a modal, toggle pause in a run, or return to Inicio.
-## False when there is nothing left to go back to (Inicio with no modal).
+## False when there is nothing left to go back to (Inicio with
+## no modal nor stage sheet).
 func _handle_back() -> bool:
 	if has_open_modal():
 		close_active_modal()
@@ -162,6 +165,8 @@ func _handle_back() -> bool:
 	if current_route != &"home":
 		navigate_to(&"home")
 		return true
+	if is_instance_valid(current_screen) and current_screen.has_method("handle_back"):
+		return current_screen.handle_back()
 	return false
 
 func _wire_top_hud() -> void:
@@ -209,6 +214,8 @@ func navigate_to(route_id: StringName) -> void:
 	current_screen = _screen_for(route_id)
 	content_host.add_child(current_screen); current_route = route_id
 	top_hud.set_settings_button_visible(route_id != &"home")
+	# Inicio's map covers the whole screen: nothing to draw behind it.
+	$Backdrop.visible = route_id != &"home"
 	if navigation_footer.has_method("select_by_id"): navigation_footer.select_by_id(route_id)
 	route_changed.emit(route_id)
 
@@ -304,12 +311,6 @@ func _modal_for(modal_id: StringName, payload: Variant = null) -> Control:
 		&"notifications": return preload("res://scenes/ui/NotificationsModal.tscn").instantiate()
 		&"missions": return _missions_modal()
 		&"login": return preload("res://scripts/ui/LoginModal.gd").new()
-		&"campaign_map":
-			var map := preload("res://scripts/ui/CampaignMapModal.gd").new()
-			if payload is Callable:
-				map.on_choose = payload
-			map.heroic = GameState.showing_heroic
-			return map
 		_: return null
 
 func _missions_modal() -> Control:
@@ -495,7 +496,13 @@ func _launch_world(snapshot: Dictionary) -> void:
 	_starting_run = false
 	_active_game = load("res://scripts/game_world.gd").new()
 	_active_game.restore_snapshot = snapshot
-	content_host.add_child(_active_game)
+	if EmberfallWorldView.needed(GameState.graphics_quality):
+		_world_view = EmberfallWorldView.new()
+		_world_view.setup(GameState.graphics_quality)
+		content_host.add_child(_world_view)
+		_world_view.viewport.add_child(_active_game)
+	else:
+		content_host.add_child(_active_game)
 	_active_game_ui = load("res://scripts/ui.gd").new()
 	content_host.add_child(_active_game_ui)
 	_active_game_ui.setup(_active_game)
@@ -508,6 +515,7 @@ func _suspend_run() -> void:
 		return
 	var kept: bool = _active_game.suspend()
 	_active_game.queue_free()
+	_drop_world_view()
 	if is_instance_valid(_active_game_ui): _active_game_ui.queue_free()
 	_active_game = null; _active_game_ui = null
 	_run_resources = []
@@ -569,8 +577,13 @@ func _on_game_screen_changed(value: String) -> void:
 	if value == "victory" or value == "defeat":
 		_end_run(value == "victory")
 
+func _drop_world_view() -> void:
+	if is_instance_valid(_world_view): _world_view.queue_free()
+	_world_view = null
+
 func _end_run(victory: bool) -> void:
 	if is_instance_valid(_active_game): _active_game.queue_free()
+	_drop_world_view()
 	if is_instance_valid(_active_game_ui): _active_game_ui.queue_free()
 	_active_game = null; _active_game_ui = null
 	_run_resources = []

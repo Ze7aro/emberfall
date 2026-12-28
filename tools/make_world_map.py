@@ -5,7 +5,7 @@
 Requiere Pillow y NumPy. El terreno se genera (ruido con semilla fija: siempre
 sale igual) y los decorados y jefes se toman del arte del juego. Solo hace
 falta volver a correrlo para retocarlo. Las posiciones de las etapas (izq, der)
-son las mismas de scripts/ui/CampaignMapModal.gd.
+son las mismas de scripts/ui/CampaignMap.gd.
 """
 from pathlib import Path
 

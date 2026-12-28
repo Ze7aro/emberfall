@@ -114,6 +114,12 @@ var vibration_enabled := true
 var reduce_motion := false
 ## Stats list on the left of the HUD during a run (Configuración).
 var show_run_stats := true
+## FPS counter in the corner during a run (Configuración).
+var show_fps := false
+## 0 low, 1 medium, 2 high: pixels the combat is drawn with (WorldView.gd).
+## Applies to the next run.
+const GRAPHICS_HIGH := 2
+var graphics_quality := GRAPHICS_HIGH
 ## 0 small, 1 normal, 2 large — see JOYSTICK_SCALES.
 var joystick_size := 1
 ## "auto" (idioma del dispositivo), "es" o "en" — ver Localization.
@@ -851,6 +857,14 @@ func set_reduce_motion(value: bool) -> void:
 
 func set_show_run_stats(value: bool) -> void:
 	show_run_stats = value
+	save()
+
+func set_show_fps(value: bool) -> void:
+	show_fps = value
+	save()
+
+func set_graphics_quality(value: int) -> void:
+	graphics_quality = clampi(value, 0, GRAPHICS_HIGH)
 	save()
 
 func set_language(value: String) -> void:
@@ -2169,7 +2183,7 @@ func save_payload() -> Dictionary:
 		"discovered_abilities": discovered_abilities, "discovered_evolutions": discovered_evolutions, "bestiary": bestiary,
 		"music": music_enabled, "effects": effects_enabled, "tutorial_completed": tutorial_completed,
 		"music_volume": music_volume, "effects_volume": effects_volume,
-		"vibration": vibration_enabled, "reduce_motion": reduce_motion, "show_run_stats": show_run_stats, "joystick_size": joystick_size, "language": language,
+		"vibration": vibration_enabled, "reduce_motion": reduce_motion, "show_run_stats": show_run_stats, "show_fps": show_fps, "graphics_quality": graphics_quality, "joystick_size": joystick_size, "language": language,
 		"level": level, "experience": experience, "experience_to_next": experience_to_next,
 		"selected_character_id": str(_hero_waiting.get("id", selected_character_id)), "selected_character_texture": _hero_waiting.get("texture", selected_character_texture),
 		"selected_character_sprite_folder": _hero_waiting.get("folder", selected_character_sprite_folder),
@@ -2195,7 +2209,7 @@ func save_payload() -> Dictionary:
 var cloud_state: Dictionary = {}
 
 ## Settings of the phone, not progress: they stay when a cloud copy arrives.
-const DEVICE_KEYS := ["music", "effects", "music_volume", "effects_volume", "vibration", "reduce_motion", "show_run_stats", "joystick_size", "language", "clock"]
+const DEVICE_KEYS := ["music", "effects", "music_volume", "effects_volume", "vibration", "reduce_motion", "show_run_stats", "show_fps", "graphics_quality", "joystick_size", "language", "clock"]
 ## Change on their own with the clock: not a reason to make a new copy.
 const CLOCK_KEYS := ["energy", "energy_timestamp", "hourglass_seen_at", "daily_reset_at", "weekly_reset_at"]
 
@@ -2380,6 +2394,8 @@ func load_data(data: Dictionary) -> void:
 	vibration_enabled = _safe_bool(data.get("vibration"), true)
 	reduce_motion = _safe_bool(data.get("reduce_motion"), false)
 	show_run_stats = _safe_bool(data.get("show_run_stats"), true)
+	show_fps = _safe_bool(data.get("show_fps"), false)
+	graphics_quality = clampi(_safe_int(data.get("graphics_quality"), GRAPHICS_HIGH), 0, GRAPHICS_HIGH)
 	joystick_size = clampi(_safe_int(data.get("joystick_size"), 1), 0, JOYSTICK_SCALES.size() - 1)
 	language = str(data.get("language", "auto"))
 	if not language in ["auto", "es", "en"]:

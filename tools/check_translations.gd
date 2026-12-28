@@ -8,7 +8,7 @@ extends SceneTree
 ## el idioma se fuerza solo para este proceso.
 
 const ROUTES := [&"home", &"character", &"inventory", &"missions", &"dungeons", &"upgrades", &"shop", &"codex"]
-const MODALS := [&"profile", &"settings", &"credits", &"notifications", &"login", &"campaign_map"]
+const MODALS := [&"profile", &"settings", &"credits", &"notifications", &"login"]
 ## Textos que son iguales en los dos idiomas.
 const SAME := ["EMBERFALL", "Emberfall", "Joystick", "Normal", "Auto", "Español", "English", "DROPS", "MINI", "Tutorial", "???", "GRATIS"]
 
@@ -72,6 +72,10 @@ func _run() -> void:
 	await _frames(2)
 	# Ventanas que solo aparecen al tocar algo.
 	main.navigate_to(&"home")
+	for stage in [1, 2]:
+		main.current_screen.map._on_stage_pressed(stage)
+		await _frames(2)
+		_collect(main, "ficha de la etapa %d" % stage)
 	for owned in [0, 2]:
 		_state.hourglasses = owned
 		await _frames(2)

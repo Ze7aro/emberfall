@@ -1,7 +1,7 @@
 extends Control
 ## Vista de una etapa sin marco: un trozo de suelo del capítulo que se funde
 ## con el fondo, sus decorados alrededor y el jefe que espera al final,
-## asomando detrás como una sombra. El héroe lo coloca MapSelection encima.
+## asomando detrás como una sombra.
 
 ## Suelo, luz y jefe salen de ChapterCatalog y EmberfallBoss.
 ## Cuando un capítulo no tiene un decorado del LAYOUT, prueba estos parecidos

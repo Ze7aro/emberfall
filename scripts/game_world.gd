@@ -185,6 +185,9 @@ var _empowered := false
 func _eq(stat: String) -> float:
 	return float(_equip.get(stat, 0.0))
 
+## Frame times of this run, for the result screen (since it was resumed, if it was).
+var perf: EmberfallPerfMonitor
+
 ## RUN-RESUME: MainLayout sets this before add_child() to continue a saved
 ## run (GameState.active_run) instead of starting a new one.
 var restore_snapshot: Dictionary = {}
@@ -218,6 +221,9 @@ func _ready() -> void:
 		_capture_upgrades()
 		GameState.change_screen("playing")
 	GameState.set_boss_encounter(false)
+	perf = EmberfallPerfMonitor.new()
+	perf.world = self
+	add_child(perf)
 	_build_ground()
 	add_child(EmberfallAreaLayer.new())
 	player = EmberfallPlayer.new()
@@ -1579,7 +1585,25 @@ func _boss_variant_for_chapter() -> int:
 	var variant_name := ChapterCatalog.boss_variant_name(int(GameState.current_stage_context.get("chapter", 1)))
 	return int(EmberfallBoss.Variant.get(variant_name, EmberfallBoss.Variant.STANDARD))
 
+## With this many enemies alive nobody new comes in on the regular clock, so a
+## hero who can't keep up doesn't also get a slideshow. Hordes and swarms still
+## arrive, thinned out so the field never passes EVENT_ENEMY_CAP. Élites,
+## mini-bosses and bosses always come.
+const ENEMY_CAP := 80
+const EVENT_ENEMY_CAP := 110
+## Enemies the two caps kept out this run (performance report).
+var capped_spawns := 0
+
+## How many of an event's `count` enemies fit on the field.
+func event_room(count: int) -> int:
+	var room := clampi(EVENT_ENEMY_CAP - enemies.size(), 0, count)
+	capped_spawns += count - room
+	return room
+
 func spawn_enemy() -> void:
+	if enemies.size() >= ENEMY_CAP:
+		capped_spawns += 1
+		return
 	if _arena != null:
 		_arena.summon(_pick_archetype())
 		return
@@ -1661,9 +1685,9 @@ func run_wave_event(kind: String) -> void:
 	match kind:
 		"ring":
 			announced.emit("¡Horda!", DANGER)
-			var count := 14 + chapter * 2
+			var count := event_room(14 + (chapter if _arena == null else mini(chapter, 5)) * 2)
 			if _arena != null:
-				for i in 14 + mini(chapter, 5) * 2:
+				for i in count:
 					_arena.summon(EmberfallEnemy.Archetype.CHASER)
 				return
 			var offset := randf() * TAU
@@ -1672,13 +1696,14 @@ func run_wave_event(kind: String) -> void:
 				_spawn_enemy_at(at, EmberfallEnemy.Archetype.CHASER)
 		"swarm":
 			announced.emit("¡Enjambre!", DANGER)
+			var count := event_room(10 + (chapter if _arena == null else mini(chapter, 5)) * 2)
 			if _arena != null:
-				for i in 10 + mini(chapter, 5) * 2:
+				for i in count:
 					_arena.summon(EmberfallEnemy.Archetype.FAST)
 				return
 			var from := Vector2.from_angle(randf() * TAU)
 			var across := from.orthogonal()
-			for i in 10 + chapter * 2:
+			for i in count:
 				var at := player.position + from * 480.0 + across * (i - 5) * 38.0
 				_spawn_enemy_at(at, EmberfallEnemy.Archetype.FAST)
 		"miniboss":
@@ -2987,6 +3012,7 @@ func end_run(victory: bool) -> void:
 			"skills": skills.duplicate(), "passives": passives.duplicate(), "evolved": evolved.duplicate(),
 			"unlocked": newly,
 			"loot": GameState.grant_run_loot(_loot),
+			"performance": perf.report(),
 		}
 	GameState.finish_run(victory, reward_kills())
 	if first_report:

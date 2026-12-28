@@ -22,6 +22,8 @@ var _settings_button: Button
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	# Taller than its row: what is below must still get its taps.
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_safe_top = _safe_area_top_inset()
 	custom_minimum_size.y = UiTheme.HUD_HEIGHT + _safe_top
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
@@ -55,6 +57,10 @@ func _safe_area_top_inset() -> float:
 	if not OS.has_feature("mobile"):
 		return 0.0
 	return maxf(0.0, float(DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen()).position.y))
+
+## Where the row of level and resources ends, from the top of the screen.
+func content_bottom() -> float:
+	return _safe_top + 68.0
 
 func set_level(value: int) -> void:
 	_level_label.text = str(value)

@@ -56,6 +56,7 @@ No incluye: zonas alteradas (unidad 3).
 - Aprobado y hecho (0.20.1, código 18): desde la heroica 4-1 las oleadas llegan al ritmo de la 5-3 normal (`HeroicCatalog.FAST_WAVES`); antes la 4-1 y la 5-1 salían parecidas a la normal 5-3.
 - Tercera medición (20 partidas, 4 por etapa): normal 5-3 6,9; heroica 4-1 10,3, 4-2 5,3, 5-1 8,9 y 5-2 7,7. La 4-2 queda por debajo: Emboscada adelanta el jefe a los 12 minutos y ese tramo no se mide aquí. Las pruebas (4 partes) pasan.
 - Pedido del usuario (0.20.2, código 19): en toda la heroica los tiradores disparan dos veces seguidas (`HeroicCatalog.SECOND_SHOT_DELAY`, 0,25 s, el segundo vuelve a apuntar). Prueba `heroica_dos_tiros`; captura de la ráfaga. Medición (16 partidas): normal 5-3 6,9; heroica 4-2 7,2 (antes 5,3), 5-1 8,0 y 2-2 8,2.
+- Pedido del usuario (0.22.0, código 21): el mapa es la pantalla de Inicio y la portada con el héroe se quitó. Sin encabezado ni ficha fija: HUD arriba, navegación abajo. La ficha aparece al tocar una etapa y ahí se elige Normal o Heroica (0.22.1, código 22); los iconos conservan sus lugares y los botones de zoom van abajo. Pruebas (4 partes) y traducciones sin fallas; capturas en 390x867 y 475x844; jugar, guardar, reanudar y ganar probados desde el mapa.
 - Sin medir: los minutos finales y los jefes heroicos.
 - No probado: teléfono real ni una partida heroica completa jugada por una persona.
 

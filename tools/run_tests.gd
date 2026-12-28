@@ -26,7 +26,7 @@ func _run() -> void:
 	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
 	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "ofertas_gratis_diarias", "toque_en_casillero", "cantidad_visible", "missions", "upgrades", "upgrade_tree", "mejoras_divididas", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "runas", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "gema_dorada", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "golpe_cuerpo_a_cuerpo", "dos_pistolas", "dos_punos", "rayo_del_puno", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "mapa_de_campana", "heroica_progreso", "heroica_premios", "heroica_reglas", "heroica_guardada", "heroica_dos_tiros", "heroica_pantallas", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "reloj_confiable", "reloj_adelantado", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "vistas_de_frente_y_espalda", "gira_antes_de_disparar", "decorados_con_vida", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "jefes_del_glaciar", "jefe_pelea_solo", "nieve_debajo_de_los_menus", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras", "dano_de_area", "mejoras_nuevas", "arbol_reiniciado", "tutorial", "arsenal_maldito"]
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "runas", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "gema_dorada", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "golpe_cuerpo_a_cuerpo", "dos_pistolas", "dos_punos", "rayo_del_puno", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "mapa_de_campana", "heroica_progreso", "heroica_premios", "heroica_reglas", "heroica_guardada", "heroica_dos_tiros", "heroica_pantallas", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "reloj_confiable", "reloj_adelantado", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "vistas_de_frente_y_espalda", "gira_antes_de_disparar", "decorados_con_vida", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "jefes_del_glaciar", "jefe_pelea_solo", "nieve_debajo_de_los_menus", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras", "dano_de_area", "mejoras_nuevas", "arbol_reiniciado", "tutorial", "arsenal_maldito", "medidor_de_rendimiento", "tope_de_enemigos", "calidad_grafica"]
 	# Una prueba que no está en la lista nunca corre: que se note.
 	for method in get_script().get_script_method_list():
 		var id := str(method["name"]).trim_prefix("_test_")
@@ -3410,8 +3410,7 @@ func _test_inicio_en_ultimo_mapa() -> void:
 	_state.highest_stage_cleared = 4
 	var home: Control = load("res://scenes/screens/HomeScreen.tscn").instantiate()
 	root.add_child(home)
-	var selection: Node = home.get_node("MapSelection")
-	_expect(int(selection._map_index) == 4 and _state.is_stage_unlocked(int(selection._maps[selection._map_index]["index"])), "la pantalla de inicio muestra el mapa 5 (%d)" % (int(selection._map_index) + 1))
+	_expect(home.map._selected == 5 and home.map.stage_state(5) == "Siguiente", "la pantalla de inicio muestra la etapa 5 (%d)" % home.map._selected)
 	root.remove_child(home)
 	home.free()
 	_state.highest_stage_cleared = saved
@@ -3426,20 +3425,18 @@ func _test_mapa_de_campana() -> void:
 	var catalog: GDScript = load("res://scripts/data/chapter_catalog.gd")
 	_expect(catalog.stage_code(11) == "4-2" and catalog.locked_text(12) == "Supera 4-2 para abrirla", "la bloqueada dice cuál la abre")
 	var chosen: Array[int] = []
-	var closes := [0]
-	var map: Control = load("res://scripts/ui/CampaignMapModal.gd").new()
-	map.on_choose = func(index: int, _heroic: bool): chosen.append(index)
-	map.closed.connect(func(): closes[0] += 1)
+	var map: Control = load("res://scripts/ui/CampaignMap.gd").new()
+	map.play_requested.connect(func(index: int, _heroic: bool): chosen.append(index))
 	root.add_child(map)
 	var states := {"Superada": 0, "Siguiente": 0, "Bloqueada": 0}
 	for index in range(1, 16):
 		states[map.stage_state(index)] += 1
 		_expect(map.find_child("Stage%d" % index, true, false) is Button, "el mapa tiene la etapa %d" % index)
 	_expect(states == {"Superada": 10, "Siguiente": 1, "Bloqueada": 4}, "10 superadas, 1 siguiente y 4 bloqueadas (%s)" % states)
-	_expect(map._selected == 11, "abre en la etapa que toca")
+	_expect(map._selected == 11 and not map._sheet.visible, "abre en la etapa que toca, sin ficha")
 	(map.find_child("Stage12", true, false) as Button).pressed.emit()
-	map._choose_selected()
-	_expect(chosen.is_empty() and closes[0] == 0 and map._choose.disabled and map._choose.text == "Supera 4-2 para abrirla", "una bloqueada solo dice qué falta")
+	map._play_selected()
+	_expect(map._sheet.visible and chosen.is_empty() and map._play.disabled and not map._cost.visible and map._play.text == "Supera 4-2 para abrirla", "una bloqueada solo dice qué falta")
 	# Gestos, con un mapa de tamaño de teléfono.
 	map._area.size = Vector2(390, 660)
 	map._show_chapter(1, false)
@@ -3452,7 +3449,10 @@ func _test_mapa_de_campana() -> void:
 	at = spot.call(3)
 	map._press(0, at)
 	map._release(0, at, false)
-	_expect(map._selected == 3 and chosen.is_empty(), "tocar una etapa muestra su ficha, sin elegirla todavía")
+	_expect(map._selected == 3 and chosen.is_empty(), "tocar una etapa muestra su ficha, sin jugarla todavía")
+	var empty: Vector2 = map._origin + (map.ISLES[0] + Vector2(500, 20)) * map._zoom
+	map._press(0, empty); map._release(0, empty, false)
+	_expect(not map._sheet.visible and not map.close_sheet(), "tocar fuera cierra la ficha")
 	var zoom: float = map._zoom
 	map._press(0, Vector2(150, 200)); map._press(1, Vector2(250, 200))
 	map._drag(1, Vector2(300, 200))
@@ -3466,19 +3466,18 @@ func _test_mapa_de_campana() -> void:
 		_expect(Rect2(Vector2.ZERO, map._area.size).encloses(seen), "la isla entra entera de lejos")
 	map._tap(map._origin + (map.ISLES[1] + Vector2(300, 60)) * map._zoom)
 	_expect(map._selected == 6, "tocar una isla de lejos muestra una etapa de ese capítulo (%d)" % map._selected)
+	_expect(not map._sheet.visible, "y no abre la ficha")
 	map._select(3)
-	(map.find_child("Choose", true, false) as Button).pressed.emit()
-	_expect(chosen == [3] and closes[0] == 1, "el botón elige la abierta y cierra el mapa")
+	(map.find_child("Play", true, false) as Button).pressed.emit()
+	_expect(chosen == [3] and map._cost.visible, "JUGAR pide la etapa elegida y muestra su costo")
 	root.remove_child(map)
 	map.free()
 	var home: Control = load("res://scenes/screens/HomeScreen.tscn").instantiate()
 	root.add_child(home)
-	var selection: Node = home.get_node("MapSelection")
-	_expect(not selection._cleared_seal.visible, "la siguiente no lleva el sello")
-	selection.show_map(2)
-	_expect(selection._cleared_seal.visible and int(selection._map_data["index"]) == 3, "una superada lleva el sello")
-	selection.show_map(11)
-	_expect(not selection._cleared_seal.visible and selection._start_button.disabled and selection._start_sub.text == "Supera 4-2 para abrirla", "la bloqueada dice qué falta en el botón")
+	home.map._on_stage_pressed(3)
+	_expect(home.handle_back() and not home.handle_back(), "Atrás cierra la ficha antes de salir")
+	var stage: Dictionary = home.stage_data(11)
+	_expect(str(stage["id"]) == "stage_11" and stage["type"] == "stage" and stage["chapter"] == 4 and stage["gold_reward"] == 260 and stage["gems_reward"] == 6, "la etapa lleva sus datos de siempre (%s)" % stage)
 	root.remove_child(home)
 	home.free()
 	_state.highest_stage_cleared = saved
@@ -3656,40 +3655,46 @@ func _test_heroica_pantallas() -> void:
 	_reset_run_state()
 	var before: Dictionary = _state.save_payload().duplicate(true)
 	_state.load_data({"level": 20, "highest_stage_cleared": 2})
-	var map: Control = load("res://scripts/ui/CampaignMapModal.gd").new()
+	var map: Control = load("res://scripts/ui/CampaignMap.gd").new()
 	map.heroic = true
 	root.add_child(map)
-	_expect(map.find_child("HeroicTab", true, false) == null and not map.heroic, "sin el capítulo 1 superado no hay pestañas")
-	root.remove_child(map); map.free()
-	_state.load_data({"level": 20, "highest_stage_cleared": 10, "first_clears": ["heroic_1"]})
-	var chosen := []
-	map = load("res://scripts/ui/CampaignMapModal.gd").new()
-	map.on_choose = func(index: int, is_heroic: bool): chosen.append([index, is_heroic])
-	root.add_child(map)
-	_expect(not map.heroic and map._selected == 11, "abre en la normal")
-	(map.find_child("HeroicTab", true, false) as Button).pressed.emit()
-	_expect(map.heroic and map._selected == 2, "la pestaña muestra la heroica que toca")
-	_expect(["Superada", "Siguiente", "Bloqueada", "Disponible"] == [1, 2, 3, 4].map(func(i: int): return map.stage_state(i)), "estados de la heroica")
-	_expect(map._sheet_rules.text == "Sequía: no caen pociones", "la ficha dice la regla")
-	map._select(3)
-	_expect(map._sheet_rules.text.split("\n").size() == 2 and map._sheet_prize.text.contains("objeto épico") and map._choose.disabled, "la tercera muestra las dos reglas y el objeto")
-	map._select(12)
-	_expect(map._choose.text == "Supera 4-3 en la normal", "la bloqueada dice qué falta (%s)" % map._choose.text)
-	map._select(4)
-	map._choose_selected()
-	_expect(chosen == [[4, true]], "elegir avisa la campaña")
-	(map.find_child("NormalTab", true, false) as Button).pressed.emit()
-	_expect(not map.heroic and map._selected == 11 and map.find_children("Stage*", "Button", true, false).size() == 15, "vuelve a la normal sin duplicar etapas")
+	_expect(not map.heroic, "sin el capítulo 1 superado se ve la normal")
 	root.remove_child(map); map.free()
 	var home: Control = load("res://scenes/screens/HomeScreen.tscn").instantiate()
 	root.add_child(home)
-	home._show_campaign(true, 4)
-	var selection: Node = home.get_node("MapSelection")
-	_expect(selection._map_data["type"] == "heroic" and selection._modifier.text.contains("Endurecidos") and selection._start_sub.text == "Campaña heroica" and not selection._start_button.disabled, "Inicio muestra la heroica y su regla")
+	_expect(home.map.find_child("HeroicTab", true, false) == null, "y la ficha no ofrece la heroica")
+	root.remove_child(home); home.free()
+	_state.load_data({"level": 20, "highest_stage_cleared": 10, "first_clears": ["heroic_1"]})
+	var chosen := []
+	map = load("res://scripts/ui/CampaignMap.gd").new()
+	map.play_requested.connect(func(index: int, is_heroic: bool): chosen.append([index, is_heroic]))
+	root.add_child(map)
+	_expect(not map.heroic and map._selected == 11, "abre en la normal")
+	map.show_campaign(true)
+	_expect(map.heroic and map._selected == 2, "el cambio muestra la heroica que toca")
+	_expect(["Superada", "Siguiente", "Bloqueada", "Disponible"] == [1, 2, 3, 4].map(func(i: int): return map.stage_state(i)), "estados de la heroica")
+	_expect(map._sheet_rules.text == "Sequía: no caen pociones", "la ficha dice la regla")
+	map._select(3)
+	_expect(map._sheet_rules.text.split("\n").size() == 2 and map._sheet_prize.text.contains("objeto épico") and map._play.disabled, "la tercera muestra las dos reglas y el objeto")
+	map._select(12)
+	_expect(map._play.text == "Supera 4-3 en la normal", "la bloqueada dice qué falta (%s)" % map._play.text)
+	map._select(4)
+	map._play_selected()
+	_expect(chosen == [[4, true]], "jugar avisa la campaña")
+	map.show_campaign(false)
+	_expect(not map.heroic and map._selected == 11 and map.find_children("Stage*", "Button", true, false).size() == 15, "vuelve a la normal sin duplicar etapas")
+	root.remove_child(map); map.free()
+	home = load("res://scenes/screens/HomeScreen.tscn").instantiate()
+	root.add_child(home)
+	home.map._on_stage_pressed(4)
+	(home.map.find_child("HeroicTab", true, false) as Button).pressed.emit()
+	_expect(home.map._selected == 4 and home.map._sheet.visible and not home.map._zoom_box.visible, "elegir heroica en la ficha deja la misma etapa abierta")
+	var stage: Dictionary = home.stage_data(4, true)
+	_expect(home.map.heroic and stage["type"] == "heroic" and str(stage["modifier_label"]).contains("Endurecidos"), "Inicio cambia a la heroica y su etapa lleva la regla")
 	root.remove_child(home); home.free()
 	home = load("res://scenes/screens/HomeScreen.tscn").instantiate()
 	root.add_child(home)
-	_expect(home.get_node("MapSelection")._map_data["type"] == "heroic", "Inicio recuerda la campaña al volver")
+	_expect(home.map.heroic, "Inicio recuerda la campaña al volver")
 	root.remove_child(home); home.free()
 	_state.showing_heroic = false
 	_state.load_data(before)
@@ -3976,3 +3981,105 @@ func _test_arsenal_maldito() -> void:
 	_state.load_data({})
 	_reset_run_state()
 	_expect(ResourceLoader.exists(ChapterCatalog.floor_path(103)) and DirAccess.dir_exists_absolute(ChapterCatalog.decor_dir(103)), "tiene suelo y decorados, propios o prestados")
+
+func _test_medidor_de_rendimiento() -> void:
+	_expect(int(ProjectSettings.get_setting("application/run/max_fps.mobile", 0)) == 60, "en el teléfono el límite es 60 FPS")
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	_state.screen = "playing"
+	var world := _make_world()
+	var perf: Node = world.perf
+	_expect(perf.report().is_empty(), "sin cuadros medidos no hay informe")
+	for i in 99:
+		perf.add_frame(10.0, 5, 30.0)
+	perf.add_frame(100.0, 42, 65.0)
+	var data: Dictionary = perf.report()
+	_expect(absf(data["fps"] - 100000.0 / 1090.0) < 0.1, "FPS promedio (%.1f)" % data["fps"])
+	_expect(absf(data["low_fps"] - 10.0) < 0.1, "el 1 %% más lento (%.1f)" % data["low_fps"])
+	_expect(data["hitches"] == 1 and data["worst_at"] == 65 and data["worst_enemies"] == 42, "ubica el peor cuadro")
+	_expect((data["minutes"] as Array).size() == 2 and data["minutes"][1]["enemies"] == 42, "y separa por minuto")
+	_state.screen = "paused"
+	perf._last_usec = 0
+	for i in 3:
+		await process_frame
+	_expect(perf.report()["frames"] == 100, "en pausa no cuenta")
+	# Aparece en la pantalla final, gane o pierda.
+	for victory: bool in [true, false]:
+		if not victory:
+			_drop_world(world)
+			_reset_run_state()
+			_state.begin_stage(STAGE_ONE)
+			world = _make_world()
+			world.perf.add_frame(20.0, 3, 1.0)
+		_state.screen = "playing"
+		world.end_run(victory)
+		var screen: Control = (load("res://scripts/ui/RunResultScreen.gd") as GDScript).new()
+		screen.setup(victory)
+		root.add_child(screen)
+		var report := screen.find_child("PerformanceReport", true, false) as Label
+		_expect(report != null and report.text.contains("FPS promedio") and report.text.contains("Victoria" if victory else "Derrota"), "el informe está en el resultado")
+		_expect(not report.is_visible_in_tree(), "la pantalla abre en el resumen")
+		screen._show_tab(1)
+		_expect(report.is_visible_in_tree() and screen.find_child("CopyReport", true, false) != null, "y la pestaña lo muestra con su botón de copiar")
+		root.remove_child(screen)
+		screen.free()
+	_drop_world(world)
+	_state.last_run_summary = {}
+	var empty: Control = (load("res://scripts/ui/RunResultScreen.gd") as GDScript).new()
+	root.add_child(empty)
+	_expect(_label_texts(empty).has("No hay mediciones de esta partida."), "sin datos lo dice y no falla")
+	root.remove_child(empty)
+	empty.free()
+	_state.load_data({})
+	_reset_run_state()
+
+func _test_tope_de_enemigos() -> void:
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	_state.screen = "playing"
+	var world := _make_world()
+	for i in 200:
+		world.spawn_enemy()
+	_expect(world.enemies.size() == world.ENEMY_CAP and world.capped_spawns > 0, "los comunes paran en el tope (%d)" % world.enemies.size())
+	world.run_wave_event("ring")
+	_expect(world.enemies.size() == world.ENEMY_CAP + 16, "la horda igual llega entera")
+	for i in 5:
+		world.run_wave_event("swarm")
+		world.run_wave_event("ring")
+	_expect(world.enemies.size() == world.EVENT_ENEMY_CAP, "y los eventos tienen su propio tope")
+	world.spawn_elite(1)
+	world.run_wave_event("miniboss")
+	_expect(world.enemies.size() == world.EVENT_ENEMY_CAP + 2, "élites y mini-jefes entran siempre")
+	_drop_world(world)
+	_reset_run_state()
+
+func _test_calidad_grafica() -> void:
+	var view: GDScript = load("res://scripts/ui/WorldView.gd")
+	_expect(_state.graphics_quality == 2 and not view.needed(2), "viene en Alta y dibuja directo")
+	_expect(view.render_size(Vector2i(1272, 2772), 0.75) == Vector2i(954, 2079), "Media en el moto g67")
+	_expect(view.render_size(Vector2i(720, 1600), 0.5) == Vector2i(480, 1067), "Baja respeta el ancho mínimo")
+	_expect(view.render_size(Vector2i(320, 640), 0.5) == Vector2i(320, 640), "nunca dibuja más que la pantalla")
+	_state.set_graphics_quality(0)
+	_state.set_show_fps(true)
+	var payload: Dictionary = _through_json(_state.save_payload())
+	_expect(not _state.cloud_profile().has("graphics_quality") and not _state.cloud_profile().has("show_fps"), "es del teléfono: no va a la nube")
+	_state.load_data({})
+	_expect(_state.graphics_quality == 2 and not _state.show_fps, "un guardado viejo queda en Alta y sin medidor")
+	_state.load_data(payload)
+	_expect(_state.graphics_quality == 0 and _state.show_fps, "se guardan")
+	payload["graphics_quality"] = 99
+	_state.load_data(payload)
+	_expect(_state.graphics_quality == 2, "un valor dañado se corrige")
+	_reset_run_state()
+	_state.begin_stage(STAGE_ONE)
+	_state.screen = "playing"
+	var holder: Control = view.new()
+	holder.setup(0)
+	root.add_child(holder)
+	var world: Node = load("res://scripts/game_world.gd").new()
+	holder.viewport.add_child(world)
+	_expect(world.get_viewport_rect().size.round() == holder.get_viewport_rect().size.round(), "el combate ve el mismo espacio que en Alta")
+	root.remove_child(holder)
+	holder.free()
+	_state.load_data({})
+	_reset_run_state()

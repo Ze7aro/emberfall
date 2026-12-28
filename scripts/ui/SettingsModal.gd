@@ -17,6 +17,7 @@ const PRIVACY_POLICY_URL := "https://ze7aro.github.io/emberfall-privacy/"
 
 var _joystick_buttons: Array[Button] = []
 var _language_buttons: Array[Button] = []
+var _quality_buttons: Array[Button] = []
 
 func _ready() -> void:
 	theme = UiTheme.make_theme()
@@ -63,6 +64,8 @@ func _build() -> void:
 	body.add_child(_toggle_row("Vibración", "Al recibir daño", GameState.vibration_enabled, GameState.set_vibration_enabled))
 	body.add_child(_toggle_row("Menos movimiento", "Reduce temblores y destellos", GameState.reduce_motion, GameState.set_reduce_motion))
 	body.add_child(_toggle_row("Estadísticas en la partida", "Lista de tus bonos a la izquierda", GameState.show_run_stats, GameState.set_show_run_stats))
+	body.add_child(_toggle_row("Medidor de FPS", "Fluidez y enemigos, abajo a la izquierda", GameState.show_fps, GameState.set_show_fps))
+	body.add_child(_quality_row())
 	body.add_child(_joystick_row())
 	body.add_child(_language_row())
 	# Not in the middle of a run (the pause menu doesn't open this window).
@@ -280,6 +283,38 @@ static func _knob_texture() -> ImageTexture:
 			image.set_pixel(x, y, Color(color, edge))
 	_knob = ImageTexture.create_from_image(image)
 	return _knob
+
+## Pixels the combat is drawn with; texts and buttons are always sharp.
+func _quality_row() -> Control:
+	var panel := PanelContainer.new()
+	panel.name = "Quality"
+	panel.add_theme_stylebox_override("panel", _row_style())
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	panel.add_child(row)
+	var label := Label.new()
+	label.text = "Gráficos"
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.add_theme_font_override("font", UiTheme.bold_font())
+	label.add_theme_font_size_override("font_size", 17)
+	row.add_child(label)
+	var options := ["Baja", "Media", "Alta"]
+	for i in options.size():
+		var button := Button.new()
+		button.text = options[i]
+		button.custom_minimum_size = Vector2(66, 38)
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_size_override("font_size", 14)
+		button.pressed.connect(_select_quality.bind(i))
+		row.add_child(button)
+		_quality_buttons.append(button)
+	_select_quality(GameState.graphics_quality, false)
+	return panel
+
+func _select_quality(index: int, save: bool = true) -> void:
+	if save:
+		GameState.set_graphics_quality(index)
+	_highlight(_quality_buttons, index)
 
 ## Joystick size as three segment buttons instead of a dropdown.
 func _joystick_row() -> Control:

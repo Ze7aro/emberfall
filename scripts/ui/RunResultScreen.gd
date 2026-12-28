@@ -16,6 +16,11 @@ const GOLD := Color("ffd166")
 const FOOTER_CLEARANCE := 122.0
 var victory := false
 var _retry: Button
+## Tab for testers: how smoothly the run played, to copy and send. Turn off
+## before publishing if players shouldn't see it.
+const PERFORMANCE_TAB := true
+var _tabs: Array[Button] = []
+var _pages: Array[Control] = []
 
 func setup(is_victory: bool) -> void:
 	victory = is_victory
@@ -57,6 +62,10 @@ func _ready() -> void:
 		elif HeroicCatalog.is_heroic(GameState.last_stage_context):
 			stage_name = "CAMPAÑA HEROICA · " + stage_name
 		box.add_child(_label(stage_name, 13, UiTheme.PURPLE))
+	var outer := box
+	if PERFORMANCE_TAB:
+		outer.add_child(_tab_row())
+	box = _page(outer)
 	box.add_child(_stats_row(summary))
 	box.add_child(_label(_rewards_text(summary, rewards), 14, GOLD))
 	# Loot, unlocks and abilities scroll when they don't fit (short screens,
@@ -86,7 +95,65 @@ func _ready() -> void:
 		var goal_label := _label("Próximo: %s (%d/%d)" % [str(goal["text"]), mini(int(goal["current"]), int(goal["target"])), int(goal["target"])], 12, UiTheme.TEXT_MUTED)
 		goal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(goal_label)
-	box.add_child(_buttons())
+	if PERFORMANCE_TAB:
+		_fill_performance(_page(outer), summary)
+		_show_tab(0)
+	outer.add_child(_buttons())
+
+func _page(outer: VBoxContainer) -> VBoxContainer:
+	var page := VBoxContainer.new()
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 10)
+	outer.add_child(page)
+	_pages.append(page)
+	return page
+
+func _tab_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	for title: String in ["RESUMEN", "RENDIMIENTO"]:
+		var tab := Button.new()
+		tab.text = title
+		tab.custom_minimum_size = Vector2(0, 44)
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.add_theme_font_size_override("font_size", 14)
+		tab.pressed.connect(_show_tab.bind(_tabs.size()))
+		row.add_child(tab)
+		_tabs.append(tab)
+	return row
+
+func _show_tab(index: int) -> void:
+	for i in _tabs.size():
+		_pages[i].visible = i == index
+		for state in ["normal", "hover", "pressed"]:
+			_tabs[i].add_theme_stylebox_override(state, UiTheme.slot(i == index, 8))
+		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			_tabs[i].add_theme_color_override(key, UiTheme.TEXT if i == index else UiTheme.TEXT_MUTED)
+
+func _fill_performance(page: VBoxContainer, summary: Dictionary) -> void:
+	var report := EmberfallPerfMonitor.to_text(summary, GameState.last_stage_context)
+	if report == "":
+		page.add_child(_label("No hay mediciones de esta partida.", 14, UiTheme.TEXT_MUTED))
+		return
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+	var text := _label(report, 13, UiTheme.TEXT, HORIZONTAL_ALIGNMENT_LEFT)
+	text.name = "PerformanceReport"
+	text.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(text)
+	var copy := Button.new()
+	copy.name = "CopyReport"
+	copy.text = "COPIAR PARA ENVIAR"
+	copy.custom_minimum_size = Vector2(0, 46)
+	UiTheme.apply_secondary(copy)
+	copy.pressed.connect(func():
+		DisplayServer.clipboard_set(report)
+		copy.text = "COPIADO: PÉGALO EN EL CHAT")
+	page.add_child(copy)
 
 ## Labels never wrap unless the caller asks: inside rows without a fixed
 ## width, wrapping squeezes them to one character per line.

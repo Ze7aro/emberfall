@@ -1,42 +1,53 @@
 extends Control
 
 const UiTheme := preload("res://scripts/ui/UiTheme.gd")
+const CampaignMap := preload("res://scripts/ui/CampaignMap.gd")
+const TutorialRun := preload("res://scripts/data/tutorial_run.gd")
 
+## Inicio is the campaign map with floating shortcuts on both sides and, when a
+## run was left half way, the way back to it between them.
+## Without MainLayout around (tests): what its HUD and footer would cover.
+const HUD_BOTTOM := 68.0
+const FOOTER_HEIGHT := 92.0
+
+## Floating shortcuts just under the HUD: Regalo, Misiones and Runa in a
+## column on the left; Avisos and Ajustes in a row on the right, with Tutorial
+## (until it is won) under them. Both sides start at the same height.
+const SIDE_TOP := UiTheme.CONTENT_TOP - 34.0
+const SIDE_SIZE := 50.0
+const SIDE_MARGIN := 16.0
+## Horizontal step on the right row; vertical step on the left column (the
+## caption hangs 18 px under each ring).
+const SIDE_STEP := 58.0
+const SIDE_ROW_STEP := 72.0
+
+const RESUME_HEIGHT := 72.0
+
+var map: CampaignMap
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var map_selection := $MapSelection
-	var backdrop := UiTheme.background("bg_inicio.png", 0.4)
-	if backdrop != null:
-		add_child(backdrop)
-		move_child(backdrop, 0)
-	map_selection.start_label = "JUGAR"
-	map_selection.show_rewards = false
-	map_selection.energy_cost = GameState.ENERGY_COST
-	map_selection.enable_hero()
-	# Room for the shortcut row under the HUD.
-	map_selection.add_theme_constant_override("margin_top", int(UiTheme.CONTENT_TOP) + 76)
+	var main_layout := UiTheme.main_layout(self)
+	map = CampaignMap.new()
+	map.name = "CampaignMap"
+	map.heroic = GameState.showing_heroic
+	map.top_inset = main_layout.top_hud.content_bottom() if main_layout else HUD_BOTTOM
+	map.bottom_inset = main_layout.navigation_footer.custom_minimum_size.y if main_layout else FOOTER_HEIGHT
+	# From afar the first island starts beside the left column.
+	map.far_inset = Vector2(SIDE_MARGIN + SIDE_SIZE, SIDE_TOP + RESUME_HEIGHT + 8.0 - HUD_BOTTOM)
+	map.play_requested.connect(func(index: int, heroic: bool): _start(stage_data(index, heroic)))
+	add_child(map)
+	GameState.showing_heroic = map.heroic
 	if GameState.has_resumable_run():
 		_build_resume_card()
-	map_selection.unlock_check = func(data: Dictionary) -> bool:
-		return GameState.is_scenario_unlocked(data)
-	map_selection.cleared_check = func(data: Dictionary) -> bool:
-		var index := int(data.get("index", 1))
-		return GameState.is_heroic_cleared(index) if HeroicCatalog.is_heroic(data) else GameState.is_stage_cleared(index)
-	map_selection.blocked_text = func(data: Dictionary) -> String:
-		var index := int(data.get("index", 1))
-		return HeroicCatalog.locked_text(index) if HeroicCatalog.is_heroic(data) else ChapterCatalog.locked_text(index)
-	# Always opens on the furthest stage unlocked, not on the first one.
-	GameState.showing_heroic = GameState.showing_heroic and GameState.is_heroic_open()
-	_show_campaign(GameState.showing_heroic, GameState.current_heroic_stage() if GameState.showing_heroic else GameState.last_unlocked_stage())
-	map_selection.previous_map_requested.connect(map_selection.show_previous_map)
-	map_selection.next_map_requested.connect(map_selection.show_next_map)
-	map_selection.start_map_requested.connect(_on_start_map_requested)
-	_build_missions_side()
+	_build_shortcuts()
+
+## Android's back: closes the stage sheet before leaving the game.
+func handle_back() -> bool:
+	return map.close_sheet()
 
 ## RUN-RESUME: the saved run, between the left column of shortcuts and the
-## two on the right, so the stage card below keeps all its room (its column
-## has ~28 px to spare at 390×844). Shows where it was left and REANUDAR; abandoning goes through
+## two on the right, over the map. Shows where it was left and REANUDAR; abandoning goes through
 ## the confirmations of JUGAR ("ABANDONAR Y JUGAR") or of the run's pause.
 func _build_resume_card() -> void:
 	var summary := GameState.resumable_run_summary()
@@ -51,7 +62,7 @@ func _build_resume_card() -> void:
 	# From the left column to just before Avisos (the right pair is right-anchored).
 	card.anchor_left = 0.0; card.anchor_right = 1.0
 	card.offset_left = SIDE_MARGIN + SIDE_SIZE + 12.0; card.offset_right = -(SIDE_MARGIN + SIDE_STEP + SIDE_SIZE + 10.0)
-	card.offset_top = SIDE_TOP; card.offset_bottom = SIDE_TOP + 72.0
+	card.offset_top = SIDE_TOP; card.offset_bottom = SIDE_TOP + RESUME_HEIGHT
 	add_child(card)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
@@ -87,50 +98,20 @@ func _build_resume_card() -> void:
 	)
 	column.add_child(resume)
 
-## Floating shortcuts just under the HUD: Regalo, Misiones and Runa in a
-## column on the left; Avisos and Ajustes in a row on the right, with Mapa and
-## Tutorial (until it is won) under them. Both sides start at the same height.
-const SIDE_TOP := UiTheme.CONTENT_TOP - 34.0
-const SIDE_SIZE := 50.0
-const SIDE_MARGIN := 16.0
-## Horizontal step on the right row; vertical step on the left column (the
-## caption hangs 18 px under each ring).
-const SIDE_STEP := 58.0
-const SIDE_ROW_STEP := 72.0
-
-func _build_missions_side() -> void:
+func _build_shortcuts() -> void:
 	var top := SIDE_TOP
+	var never := func() -> bool: return false
 	_side_button(Vector2(SIDE_MARGIN + SIDE_STEP, top), "res://assets/ui/icons/mail.png", "Avisos", func():
-		var main_layout := UiTheme.main_layout(self)
-		if main_layout:
-			main_layout.open_modal(&"notifications")
-			GameState.mark_notifications_read()
+		_open_modal(&"notifications")
+		GameState.mark_notifications_read()
 	, func() -> bool: return GameState.unread_notification_count() > 0, GameState.notifications_changed, true)
-	_side_button(Vector2(SIDE_MARGIN, top + SIDE_ROW_STEP), "res://assets/ui/icons/missions.png", "Misiones", func():
-		var main_layout := UiTheme.main_layout(self)
-		if main_layout:
-			main_layout.open_modal(&"missions")
-	, func() -> bool: return GameState.has_claimable_missions(), GameState.missions_changed)
-	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/engranajes.png", "Ajustes", func():
-		var main_layout := UiTheme.main_layout(self)
-		if main_layout:
-			main_layout.open_modal(&"settings")
-	, func() -> bool: return false, GameState.notifications_changed, true)
-
-	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/gift.png", "Regalo", func():
-		var main_layout := UiTheme.main_layout(self)
-		if main_layout:
-			main_layout.open_modal(&"login")
-	, GameState.can_claim_login, GameState.login_changed)
-	_side_button(Vector2(SIDE_MARGIN, top + SIDE_ROW_STEP), "res://assets/ui/icons/map.png", "Mapa", _open_campaign_map
-	, func() -> bool: return false, GameState.notifications_changed, true)
+	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/engranajes.png", "Ajustes", _open_modal.bind(&"settings"), never, GameState.notifications_changed, true)
 	# Until it's won once (that's when it pays); later it's in Ajustes.
 	if not GameState.has_won_tutorial():
-		_side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/mejoras/sabiduria.png", "Tutorial", func():
-			_on_start_map_requested(preload("res://scripts/data/tutorial_run.gd").MAP)
-		, func() -> bool: return true, GameState.notifications_changed, true)
-	var side := _side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/ui/acelerador_run.png", "Runa", _open_hourglass
-	, func() -> bool: return false, GameState.notifications_changed)
+		_side_button(Vector2(SIDE_MARGIN, top + SIDE_ROW_STEP), "res://assets/mejoras/sabiduria.png", "Tutorial", func(): _start(TutorialRun.MAP), func() -> bool: return true, GameState.notifications_changed, true)
+	_side_button(Vector2(SIDE_MARGIN, top), "res://assets/ui/icons/gift.png", "Regalo", _open_modal.bind(&"login"), GameState.can_claim_login, GameState.login_changed)
+	_side_button(Vector2(SIDE_MARGIN, top + SIDE_ROW_STEP), "res://assets/ui/icons/missions.png", "Misiones", _open_modal.bind(&"missions"), GameState.has_claimable_missions, GameState.missions_changed)
+	var side := _side_button(Vector2(SIDE_MARGIN, top + 2.0 * SIDE_ROW_STEP), "res://assets/ui/acelerador_run.png", "Runa", _open_hourglass, never, GameState.notifications_changed)
 	var caption: Label = side.get_node("Caption")
 	var ring: StyleBoxFlat = (side.get_node("Ring") as Panel).get_theme_stylebox("panel")
 	# How many are left, or the countdown while one is running.
@@ -144,17 +125,10 @@ func _build_missions_side() -> void:
 	GameState.hourglass_changed.connect(refresh)
 	side.tree_exiting.connect(func(): GameState.hourglass_changed.disconnect(refresh))
 
-## The whole campaign at a glance; the stage tapped there is shown here.
-func _open_campaign_map() -> void:
+func _open_modal(id: StringName) -> void:
 	var main_layout := UiTheme.main_layout(self)
 	if main_layout:
-		main_layout.open_modal(&"campaign_map", func(index: int, heroic: bool): _show_campaign(heroic, index))
-
-## Fills the stage card with one campaign, open on `index`.
-func _show_campaign(heroic: bool, index: int) -> void:
-	GameState.showing_heroic = heroic
-	$MapSelection.start_subtitle = "Campaña heroica" if heroic else "Campaña normal"
-	$MapSelection.set_maps(_build_stages(heroic), index - 1)
+		main_layout.open_modal(id)
 
 ## Asks before using an hourglass; without any, offers the way to the shop.
 func _open_hourglass() -> void:
@@ -262,29 +236,24 @@ func _side_button(at: Vector2, icon_path: String, caption_text: String, on_press
 	side.add_child(button)
 	return side
 
-func _build_stages(heroic := false) -> Array[Dictionary]:
-	var stages: Array[Dictionary] = []
-	for i in GameState.STAGE_COUNT:
-		var index := i + 1
-		var chapter := ChapterCatalog.chapter_of_stage(index)
-		stages.append({
-			"id": StringName("stage_%02d" % index),
-			"type": "stage",
-			"index": index,
-			"name": ChapterCatalog.stage_name(index),
-			"chapter": chapter,
-			# Shown as "Capítulo N · Nivel S": the sub-chapter inside the chapter.
-			"level": ChapterCatalog.subchapter_of_stage(index),
-			# Stage card art: the chapter's own floor, so it shows where you'll fight.
-			"gold_reward": 40 + index * 20,
-			"gems_reward": 1 + index / 2,
-		})
-		if heroic:
-			stages[-1].merge({"id": StringName("heroic_%02d" % index), "type": HeroicCatalog.TYPE, "accent": HeroicCatalog.COLOR.to_html(false),
-				"modifier_label": HeroicCatalog.rules_text(index)}, true)
-	return stages
+## What a run needs to know about a stage of either campaign.
+static func stage_data(index: int, heroic := false) -> Dictionary:
+	var data := {
+		"id": StringName("stage_%02d" % index),
+		"type": "stage",
+		"index": index,
+		"name": ChapterCatalog.stage_name(index),
+		"chapter": ChapterCatalog.chapter_of_stage(index),
+		"level": ChapterCatalog.subchapter_of_stage(index),
+		"gold_reward": 40 + index * 20,
+		"gems_reward": 1 + index / 2,
+	}
+	if heroic:
+		data.merge({"id": StringName("heroic_%02d" % index), "type": HeroicCatalog.TYPE, "accent": HeroicCatalog.COLOR.to_html(false),
+			"modifier_label": HeroicCatalog.rules_text(index)}, true)
+	return data
 
-func _on_start_map_requested(data: Dictionary) -> void:
+func _start(data: Dictionary) -> void:
 	var main_layout := UiTheme.main_layout(self)
 	if main_layout:
 		main_layout.start_run(data)
