@@ -993,12 +993,16 @@ func _split_shard(at: Vector2, dir: Vector2, parent_damage: int, parent_speed: f
 	for turn in [-0.6, 0.6]:
 		_spawn_shard(at, dir.rotated(turn), int(parent_damage * PRISM_SPLIT_DAMAGE), 0, 0.9, parent_speed, false)
 
-## Égida Rúnica holds up to 2 charges, Bastión up to 3.
+## Égida Rúnica holds 1 charge, 2 from AEGIS_SECOND_CHARGE_LEVEL on; Bastión
+## up to 3.
 const AEGIS_MAX_CHARGES := 2
+const AEGIS_SECOND_CHARGE_LEVEL := 4
 const BASTION_MAX_CHARGES := 3
 
 func aegis_max_charges() -> int:
-	return BASTION_MAX_CHARGES if is_evolved("aegis") else AEGIS_MAX_CHARGES
+	if is_evolved("aegis"):
+		return BASTION_MAX_CHARGES
+	return AEGIS_MAX_CHARGES if skill_level("aegis") >= AEGIS_SECOND_CHARGE_LEVEL else 1
 
 ## Égida Rúnica: recharges one charge at a time; player.damage() spends
 ## them through try_block() before any heart is lost.
@@ -1016,15 +1020,15 @@ func _tick_aegis(delta: float) -> void:
 func shield_charges() -> int:
 	return aegis_charges + hero_shield
 
-## Called by player.damage(): Armadura's chance first, then an Égida charge
-## (it recharges), then the hero's own shield. True means the hit is fully
+## Called by player.damage(): Armadura's chance first, then the hero's own
+## shield, then an Égida charge. True means the hit is fully
 ## negated (an area attack still takes half: player.area_damage()).
 func try_block(area_attack := false) -> bool:
 	if randf() < (area_block_chance() if area_attack else armor_block_chance()):
 		return true
 	if shield_charges() <= 0:
 		return false
-	var from_aegis := aegis_charges > 0
+	var from_aegis := hero_shield <= 0
 	if from_aegis:
 		aegis_charges -= 1
 	else:

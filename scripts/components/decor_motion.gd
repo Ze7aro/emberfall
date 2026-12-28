@@ -38,18 +38,20 @@ static func kind(stem: String) -> String:
 	return best
 
 ## The moving material for a decor file, shared by every prop of its kind;
-## null if it stays still.
-static func material_for(path: String) -> ShaderMaterial:
-	var which := kind(path.get_file().get_basename())
-	if which == "" or GameState.reduce_motion:
+## null if it stays still and keeps its colors (`violet`: ChapterCatalog).
+static func material_for(path: String, violet := 0.0) -> ShaderMaterial:
+	var which := "" if GameState.reduce_motion else kind(path.get_file().get_basename())
+	if which == "" and violet <= 0.0:
 		return null
-	if not _materials.has(which):
+	var id := "%s:%.2f" % [which, violet]
+	if not _materials.has(id):
 		var material := ShaderMaterial.new()
 		material.shader = SHADER
-		for key: String in KINDS[which]:
+		for key: String in KINDS.get(which, {}):
 			material.set_shader_parameter(key, KINDS[which][key])
-		_materials[which] = material
-	return _materials[which]
+		material.set_shader_parameter("violet", violet)
+		_materials[id] = material
+	return _materials[id]
 
 ## The prop's own frames as a "move" loop, or null without at least two.
 static func frames_for(path: String) -> SpriteFrames:
@@ -75,8 +77,9 @@ static func build_frames(pictures: Array[Texture2D]) -> SpriteFrames:
 		frames.add_frame("move", picture)
 	return frames
 
-## The picture of a prop, already moving. `seed_at` sets its beat.
-static func sprite(tex: Texture2D, seed_at: Vector2) -> Node2D:
+## The picture of a prop, already moving. `seed_at` sets its beat. Frames
+## of its own are drawn as painted, without `violet`.
+static func sprite(tex: Texture2D, seed_at: Vector2, violet := 0.0) -> Node2D:
 	var frames := frames_for(tex.resource_path)
 	if frames != null:
 		var animated := AnimatedSprite2D.new()
@@ -86,5 +89,5 @@ static func sprite(tex: Texture2D, seed_at: Vector2) -> Node2D:
 		return animated
 	var still := Sprite2D.new()
 	still.texture = tex
-	still.material = material_for(tex.resource_path)
+	still.material = material_for(tex.resource_path, violet)
 	return still

@@ -31,6 +31,8 @@ const ENEMY_DIR := "res://assets/personajes/enemigos/"
 ## Per chapter:
 ## - floor: repeating tile; tint: flat color under it (and the whole floor
 ##   if the tile is missing); glow: light color in the menu diorama.
+## - violet: 0-1, turns the cyan of the floor and props violet (chapter 5
+##   shares the art of chapter 4).
 ## - decor: folder number under assets/mundo/decorados/capN/.
 ## - roster: enemy art per archetype folder ("chaser", "fast", "tank",
 ##   "shooter", "charger", "elite"), a folder with side_right/ and front/
@@ -69,7 +71,7 @@ const CHAPTERS := {
 	},
 	5: {
 		"name": "GLACIAR ARCANO", "floor": "res://assets/mundo/suelos/cap5_glaciar.png",
-		"tint": Color("0a1e27"), "glow": Color("9fb8ff"), "decor": 5, "boss": "GLACIAL_ARCANE",
+		"tint": Color("170f2b"), "glow": Color("b48cff"), "violet": 0.7, "decor": 5, "boss": "GLACIAL_ARCANE",
 		"pixel_art": true,
 		"weather": "snow",
 		"roster": {
@@ -215,6 +217,10 @@ static func tint(chapter: int) -> Color:
 
 static func glow(chapter: int) -> Color:
 	return info(chapter)["glow"]
+
+## How violet the chapter's cyan art is drawn (0 = as painted).
+static func violet(chapter: int) -> float:
+	return float(info(chapter).get("violet", 0.0))
 
 static func decor_folder(chapter: int) -> int:
 	return int(info(chapter)["decor"])

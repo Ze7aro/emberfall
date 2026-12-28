@@ -169,7 +169,7 @@ func restore(snapshot: Dictionary) -> void:
 	for id: String in saved_timers:
 		if world.skills.has(id):
 			world.skill_timers[id] = maxf(0.0, float(saved_timers[id]))
-	world.aegis_charges = clampi(RunSnapshot.i(w.get("aegis_charges"), 0), 0, world.BASTION_MAX_CHARGES)
+	world.aegis_charges = clampi(RunSnapshot.i(w.get("aegis_charges"), 0), 0, world.aegis_max_charges())
 	world._aegis_clock = maxf(0.0, RunSnapshot.f(w.get("aegis_clock"), 0.0))
 	world._cataclysm_clock = maxf(0.0, RunSnapshot.f(w.get("cataclysm_clock"), 0.0))
 	world._empower_clock = maxf(0.0, RunSnapshot.f(w.get("empower_clock"), 0.0))

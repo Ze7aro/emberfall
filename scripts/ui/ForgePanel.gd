@@ -182,10 +182,10 @@ func _refresh_fusion() -> void:
 	var refund := 0
 	for material in selection.slice(1):
 		refund += EquipmentCatalog.essence_spent(material)
-	var subs_added := (preview.get("subs", []) as Array).size() - (item.get("subs", []) as Array).size()
 	var parts := PackedStringArray([gains])
-	if subs_added > 0:
-		parts.append("+%d stat secundaria%s" % [subs_added, "" if subs_added == 1 else "s"])
+	var had := (item.get("subs", []) as Array).size()
+	for sub: Dictionary in (preview.get("subs", []) as Array).slice(had):
+		parts.append("desbloquea %s" % EquipmentCatalog.stat_label(str(sub["stat"])))
 	if next == "legendary":
 		parts.append("efecto único")
 	if refund > 0:

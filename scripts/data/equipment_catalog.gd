@@ -2,7 +2,8 @@ class_name EquipmentCatalog
 extends RefCounted
 
 ## Equipment rules: every item
-## has a fixed main stat for its slot, random secondary stats by rarity and
+## has a fixed main stat for its slot, its recipe's secondary stats (each
+## rarity unlocks the next one, never swaps the others) and
 ## a level that scales all of them. Each item (recipe) exists in every
 ## rarity: 3 identical copies fuse into the next rarity in the Forge (2 for
 ## Épico+ -> Legendario). Items are plain dictionaries so they save as JSON:
@@ -41,7 +42,6 @@ const MAIN_STAT := {
 	"weapon": "damage", "armor": "health", "helmet": "block",
 	"amulet": "cooldown", "ring": "crit", "boots": "speed",
 }
-const SUB_STATS := ["area", "magnet", "gold", "xp", "proj_speed"]
 
 ## Level-1 value per rarity (common, rare, epic, legendary). `pct` stats are
 ## percentages; damage is flat attack and health is half-hearts.
@@ -90,6 +90,36 @@ const RECIPES := [
 	{"id": "ghost_step", "name": "PASO FANTASMA", "equipment_type": "boots", "rarity": "epic"},
 	{"id": "comet_stride", "name": "PASOS DEL COMETA", "equipment_type": "boots", "rarity": "legendary"},
 ]
+
+## Secondary stats of each item, in the order its rarities unlock them
+## (SUB_COUNT says how many are open). Every copy of an item has the same, so
+## a higher rarity only adds to what the lower one had.
+const RECIPE_SUBS := {
+	"blade_focus": ["area", "xp", "gold"],
+	"sharp_claw": ["proj_speed", "magnet", "area"],
+	"chaos_fang": ["area", "proj_speed", "xp"],
+	"ember_fury": ["area", "gold", "proj_speed"],
+	"iron_will": ["xp", "area", "magnet"],
+	"oak_heart": ["magnet", "xp", "gold"],
+	"unbreakable_soul": ["gold", "area", "xp"],
+	"abyss_aegis": ["magnet", "area", "gold"],
+	"iron_helm": ["xp", "gold", "magnet"],
+	"warded_helm": ["magnet", "proj_speed", "xp"],
+	"dragonbone_helm": ["gold", "xp", "area"],
+	"eclipse_crown": ["proj_speed", "gold", "magnet"],
+	"ember_amulet": ["area", "magnet", "proj_speed"],
+	"void_amulet": ["xp", "area", "proj_speed"],
+	"soul_amulet": ["xp", "magnet", "gold"],
+	"forge_heart": ["area", "proj_speed", "xp"],
+	"swift_ring": ["proj_speed", "xp", "area"],
+	"storm_ring": ["proj_speed", "area", "gold"],
+	"gale_ring": ["proj_speed", "magnet", "xp"],
+	"void_seal": ["gold", "proj_speed", "magnet"],
+	"swift_boots": ["magnet", "gold", "proj_speed"],
+	"wind_wings": ["magnet", "xp", "area"],
+	"ghost_step": ["gold", "magnet", "xp"],
+	"comet_stride": ["gold", "proj_speed", "area"],
+}
 
 ## Upgrade price from level L to L+1: gold and Esencia grow with the level
 ## and the rarity. Salvaging gives a base amount by rarity plus half of the
@@ -223,7 +253,12 @@ static func value_at(base: float, level: int, stat: String = "") -> float:
 ## rarity value (at most +2 hearts), so hearts can't pile up.
 const FLAT_STATS := ["health"]
 
-## A fresh level-1 item from a recipe, with its secondary stats rolled.
+## The secondary stats `rarity` has open on a recipe, at that rarity's values.
+static func subs_for(recipe_id: String, rarity: String) -> Array:
+	var order: Array = RECIPE_SUBS.get(recipe_id, [])
+	return order.slice(0, int(SUB_COUNT.get(rarity, 0))).map(func(stat): return {"stat": stat, "base": base_value(str(stat), rarity)})
+
+## A fresh level-1 item from a recipe.
 ## `rarity` defaults to the recipe's own.
 static func make_item(recipe_id: String, uid: String, rarity := "") -> Dictionary:
 	var entry := recipe(recipe_id)
@@ -233,11 +268,6 @@ static func make_item(recipe_id: String, uid: String, rarity := "") -> Dictionar
 		rarity = str(entry["rarity"])
 	var equipment_type := str(entry["equipment_type"])
 	var main_stat := str(MAIN_STAT[equipment_type])
-	var pool: Array = SUB_STATS.duplicate()
-	pool.shuffle()
-	var subs: Array = []
-	for i in int(SUB_COUNT.get(rarity, 0)):
-		subs.append({"stat": pool[i], "base": base_value(str(pool[i]), rarity)})
 	var unique := ""
 	if rarity == "legendary":
 		unique = str(UNIQUES.keys().pick_random())
@@ -245,7 +275,7 @@ static func make_item(recipe_id: String, uid: String, rarity := "") -> Dictionar
 		"uid": uid, "id": recipe_id, "name": entry["name"],
 		"equipment_type": equipment_type, "rarity": rarity, "level": 1,
 		"main": {"stat": main_stat, "base": base_value(main_stat, rarity)},
-		"subs": subs, "unique": unique,
+		"subs": subs_for(recipe_id, rarity), "unique": unique,
 	}
 
 ## Random recipe (any slot).
@@ -253,8 +283,8 @@ static func random_recipe() -> String:
 	return str(RECIPES.pick_random()["id"])
 
 ## `item` raised to the next rarity in place: main stat and secondary stats
-## move to the new rarity's values, new secondary stats are rolled up to the
-## new count, and a legendary gets its unique effect. The level is kept.
+## move to the new rarity's values, the recipe's next secondary stat unlocks
+## when the rarity has room for it, and a legendary gets its unique effect. The level is kept.
 static func raise_rarity(item: Dictionary) -> void:
 	var rarity := next_rarity(str(item.get("rarity", "common")))
 	if rarity == "":
@@ -263,17 +293,7 @@ static func raise_rarity(item: Dictionary) -> void:
 	var main: Dictionary = item.get("main", {})
 	if not main.is_empty():
 		main["base"] = base_value(str(main["stat"]), rarity)
-	var subs: Array = item.get("subs", [])
-	var taken: Array = []
-	for sub in subs:
-		sub["base"] = base_value(str(sub["stat"]), rarity)
-		taken.append(str(sub["stat"]))
-	var pool: Array = SUB_STATS.filter(func(stat): return not taken.has(stat))
-	pool.shuffle()
-	while subs.size() < int(SUB_COUNT.get(rarity, 0)) and not pool.is_empty():
-		var stat := str(pool.pop_back())
-		subs.append({"stat": stat, "base": base_value(stat, rarity)})
-	item["subs"] = subs
+	item["subs"] = subs_for(str(item.get("id", "")), rarity)
 	if rarity == "legendary" and str(item.get("unique", "")) == "":
 		item["unique"] = str(UNIQUES.keys().pick_random())
 
@@ -290,7 +310,7 @@ static func is_legacy(item: Dictionary) -> bool:
 	return not item.has("main")
 
 ## Old item -> new item: same uid, recipe and rarity, level 1, the slot's
-## new main stat and freshly rolled secondary stats.
+## new main stat and the recipe's secondary stats.
 static func convert_legacy(item: Dictionary) -> Dictionary:
 	var recipe_id := str(item.get("id", ""))
 	if recipe(recipe_id).is_empty():
@@ -312,33 +332,14 @@ static func item_stats(item: Dictionary) -> Dictionary:
 		result[stat] = float(result.get(stat, 0.0)) + value_at(float(sub["base"]), level, stat)
 	return result
 
-## Removes the retired regeneration affix from saved gear and replaces it
-## with an available secondary stat, preserving the item's affix count.
-static func remove_regen_affix(item: Dictionary) -> void:
-	var original: Array = item.get("subs", [])
-	var subs: Array = []
-	var removed := false
-	for sub in original:
-		if sub is Dictionary and str(sub.get("stat", "")) == "regen":
-			removed = true
-			continue
-		subs.append(sub)
-	if not removed:
-		return
-	var rarity := str(item.get("rarity", "common"))
-	var seed := str(item.get("uid", "")).hash()
-	while subs.size() < int(SUB_COUNT.get(rarity, 0)):
-		var pool := SUB_STATS.filter(func(stat: String):
-			for sub in subs:
-				if str(sub.get("stat", "")) == stat:
-					return false
-			return true
-		)
-		if pool.is_empty():
-			break
-		var stat := str(pool[posmod(seed + subs.size(), pool.size())])
-		subs.append({"stat": stat, "base": base_value(stat, rarity)})
-	item["subs"] = subs
+## Gives saved gear its recipe's secondary stats: they used to be rolled on
+## each copy, so a rarer one could lose what a common one had. Also clears
+## the retired "regen". Same count and rarity values; running it again
+## changes nothing.
+static func fix_subs(item: Dictionary) -> void:
+	var recipe_id := str(item.get("id", ""))
+	if RECIPE_SUBS.has(recipe_id):
+		item["subs"] = subs_for(recipe_id, str(item.get("rarity", "common")))
 
 ## "+12% Crítico", "+3 Vida".
 static func stat_text(stat: String, value: float) -> String:

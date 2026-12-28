@@ -9,6 +9,7 @@ uniform float glow_speed = 2.0;
 uniform float flame = 0.0;      // sideways push of the flame, in widths
 uniform float flame_base = 0.5; // where the flame starts (0 top, 1 bottom)
 uniform float sway = 0.0;       // sideways push of the top, in widths
+uniform float violet = 0.0;     // turns cyan into violet, whites stay
 
 varying float phase;
 
@@ -35,5 +36,6 @@ void fragment() {
 	float low = min(color.r, min(color.g, color.b));
 	float vivid = smoothstep(0.5, 0.8, top) * smoothstep(0.3, 0.6, (top - low) / max(top, 0.01));
 	color.rgb *= 1.0 + vivid * glow * sin(t * glow_speed + phase);
+	color.rg = mix(color.rg, color.gr, violet);
 	COLOR = color;
 }

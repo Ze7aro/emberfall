@@ -10,6 +10,13 @@ extends Node2D
 const FLOOR_TILE_WORLD := 420.0 # on-screen height of one tile
 const FLOOR_VIEW_HALF := Vector2(700.0, 900.0) # covers a 390x844 screen plus shake and margin
 const FLOOR_SHADE := Color(0.82, 0.82, 0.86)
+## Turns the cyan of a borrowed tile violet (ChapterCatalog.violet).
+const FLOOR_VIOLET_SHADER := "shader_type canvas_item;
+uniform float violet = 0.0;
+void fragment() {
+	COLOR.rg = mix(COLOR.rg, COLOR.gr, violet);
+	COLOR.rgb *= 1.0 + 0.5 * violet; // violet reads darker than cyan
+}"
 ## Decor is every PNG in assets/mundo/decorados/capN/, so variants like
 ## roca_2 or roca_llameante just work. Solid props block the player and
 ## enemies (matched by the start of the file name, so roca_llameante counts
@@ -59,6 +66,12 @@ func setup(chapter: int) -> void:
 		_floor_sprite.region_rect = Rect2(Vector2.ZERO, cells * _floor_period / k)
 		_floor_sprite.modulate = FLOOR_SHADE
 		_floor_sprite.z_index = -99
+		if ChapterCatalog.violet(_chapter) > 0.0:
+			var material := ShaderMaterial.new()
+			material.shader = Shader.new()
+			material.shader.code = FLOOR_VIOLET_SHADER
+			material.set_shader_parameter("violet", ChapterCatalog.violet(_chapter))
+			_floor_sprite.material = material
 		add_child(_floor_sprite)
 	if ChapterCatalog.arena_style(_chapter) == "":
 		_decor_textures = _load_decor_textures(_chapter)
@@ -132,7 +145,7 @@ func _spawn_decor_chunk(chunk: Vector2i) -> Array[Node2D]:
 ## circle at its base that the hero and enemies bump into.
 func place_decor(at: Vector2, decor_name: String, tex: Texture2D, size: float, flip: bool) -> Array[Node2D]:
 	var made: Array[Node2D] = []
-	var decor := DecorMotion.sprite(tex, at)
+	var decor := DecorMotion.sprite(tex, at, ChapterCatalog.violet(_chapter))
 	decor.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var k := size / float(maxi(tex.get_width(), tex.get_height()))
 	decor.scale = Vector2(k * (-1.0 if flip else 1.0), k)

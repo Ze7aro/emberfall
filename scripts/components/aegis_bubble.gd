@@ -4,8 +4,8 @@ class_name EmberfallAegisBubble
 ## Égida Rúnica and the mages' own shield: an open, slightly oval shield
 ## (gap at the bottom, its two lower tips straightened) around the hero. Its
 ## colour is the hits it still absorbs: 3 or more red, 2 blue, 1 green.
-## Égida holds up to 2 charges (Bastión 3) and a mage's shield 1 more, so a
-## mage with Bastión can reach 4, still red. Losing a charge flashes it;
+## Égida holds up to 2 charges (Bastión 3) and the hero's own shield up to 4
+## more, still red. Losing a charge flashes it;
 ## losing the last one breaks it into pieces. game_world owns the charges
 ## (shield_charges()); this only draws them.
 

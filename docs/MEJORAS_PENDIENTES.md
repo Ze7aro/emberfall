@@ -1,6 +1,6 @@
 # Mejoras pendientes de Emberfall
 
-En pausa desde el 27 de diciembre de 2026, por decisión del usuario. El juego quedó en la versión 0.20.2 (código 19); la 0.21.0 (código 20) agregó las mejoras de rendimiento y la 0.22.1 (código 22) convirtió el mapa en la pantalla de Inicio. Lo que falta para publicar está en `README.md` ("Pendiente antes de publicar"), `ROADMAP_LANZAMIENTO.md` y `docs/tienda/ficha_google_play.md`.
+En pausa desde el 27 de diciembre de 2026, por decisión del usuario. El juego quedó en la versión 0.20.2 (código 19); la 0.21.0 (código 20) agregó las mejoras de rendimiento y la 0.22.1 (código 22) convirtió el mapa en la pantalla de Inicio. La 0.22.2 (código 23) tiñó de violeta el suelo y los decorados del Glaciar Arcano. Lo que falta para publicar está en `README.md` ("Pendiente antes de publicar"), `ROADMAP_LANZAMIENTO.md` y `docs/tienda/ficha_google_play.md`.
 
 ## Para retomar primero
 
@@ -13,7 +13,6 @@ Jugar la campaña heroica en un teléfono (ver la lista del final) y ajustar con
 | Zonas alteradas | 2 etapas ya superadas que rotan cada pocos días con reglas especiales; una con tu héroe y otra con uno prestado | Medio | Aprobada como idea. Falta proponer reglas, premios y rotación antes de programar |
 | Talentos por héroe | 3 por héroe, uno activo, que se abren jugando con él; cambiarlos sería gratis | Alto: son 42 y hay que balancearlos | Idea. Falta la lista para aprobar |
 | Mazmorra semanal | 3 jefes seguidos; antes de cada uno se elige 1 de 3 reliquias que duran hasta el final | Alto | Idea |
-| Glaciar Arcano propio | En la partida, el capítulo 5 usa el mismo suelo y decorados que el 4; el violeta solo está en el mapa | Bajo con un tinte, medio con arte | Falta elegir: tinte violeta o arte nuevo |
 
 Zonas alteradas, lo ya decidido:
 - Pestaña violeta en el mapa, que aparece recién cuando se puedan jugar.

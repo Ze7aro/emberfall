@@ -26,7 +26,7 @@ func _run() -> void:
 	_state.load_data({}) # perfil limpio: el resultado no depende de tu partida
 	var tests: Array[String] = ["energy", "store_catalogue", "store_purchases", "ad_offers", "ofertas_gratis_diarias", "toque_en_casillero", "cantidad_visible", "missions", "upgrades", "upgrade_tree", "mejoras_divididas", "translation", "language_setting",
 			"run_snapshot_contract", "run_resume_world", "run_resume_level_up_and_boss", "run_end_settles_once", "run_forfeit",
-			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "runas", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "gema_dorada", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "golpe_cuerpo_a_cuerpo", "dos_pistolas", "dos_punos", "rayo_del_puno", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "mapa_de_campana", "heroica_progreso", "heroica_premios", "heroica_reglas", "heroica_guardada", "heroica_dos_tiros", "heroica_pantallas", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "reloj_confiable", "reloj_adelantado", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "vistas_de_frente_y_espalda", "gira_antes_de_disparar", "decorados_con_vida", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "jefes_del_glaciar", "jefe_pelea_solo", "nieve_debajo_de_los_menus", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras", "dano_de_area", "mejoras_nuevas", "arbol_reiniciado", "tutorial", "arsenal_maldito", "medidor_de_rendimiento", "tope_de_enemigos", "calidad_grafica"]
+			"campaign_chapters", "chapter_art", "campaign_save_progress", "frasco_toxico", "eclipse_eterno", "evolution_pairs", "tajo_sombrio", "cadena_electrica", "iman_dorado", "debug_swap", "cofre_bonos", "runas", "objeto_vencido", "autoguardado", "enemigos_cercanos", "areas_superpuestas", "meteoro_en_el_suelo", "familiar_apunta", "enfriamiento", "experiencia", "gema_dorada", "experiencia_guardada", "amplitud_sin_ataque_basico", "oro_por_moneda", "escudo_de_magos", "habilidades_de_la_partida", "evoluciones_de_armas", "golpe_cuerpo_a_cuerpo", "dos_pistolas", "dos_punos", "rayo_del_puno", "tope_de_bloqueo", "tope_de_corazones", "pista_de_evolucion", "estadisticas_del_hud", "inicio_en_ultimo_mapa", "mapa_de_campana", "heroica_progreso", "heroica_premios", "heroica_reglas", "heroica_guardada", "heroica_dos_tiros", "heroica_pantallas", "pocion_medio_corazon", "circulo_de_meteoro", "escudo_por_cargas", "aura_en_los_pies", "baules_x10", "esencia", "paquetes_de_gemas", "reloj_de_arena", "reloj_en_partida", "reloj_por_anuncio", "regalo_diario", "reloj_confiable", "reloj_adelantado", "mazmorras_diarias", "botin_de_mazmorra", "tema_de_mazmorra", "reloj_misma_recompensa", "arena_de_catacumbas", "arena_de_obsidiana", "volumen_de_audio", "miran_hacia_donde_caminan", "vistas_de_frente_y_espalda", "gira_antes_de_disparar", "decorados_con_vida", "anillo_del_jefe", "jefes_mas_duros", "jefes_con_sus_ajustes", "jefes_del_glaciar", "jefe_pelea_solo", "nieve_debajo_de_los_menus", "guardado_fallido", "guardado_firmado", "guardado_sin_perder_datos", "guardado_en_combate", "compra_solo_con_guardado", "compras_trabadas", "precarga_del_capitulo", "nube_perfil", "nube_compras", "nube_sincroniza", "nube_elige", "nube_copias_raras", "rareza_solo_suma", "dano_de_area", "mejoras_nuevas", "arbol_reiniciado", "tutorial", "arsenal_maldito", "medidor_de_rendimiento", "tope_de_enemigos", "calidad_grafica"]
 	# Una prueba que no está en la lista nunca corre: que se note.
 	for method in get_script().get_script_method_list():
 		var id := str(method["name"]).trim_prefix("_test_")
@@ -509,6 +509,39 @@ func _test_gira_antes_de_disparar() -> void:
 	_expect(not shooter._face_left, "y gira hacia el héroe antes de disparar")
 	_end_duel(world, hero_before)
 
+## A rarer copy of an item has everything the lower one has, never less, and
+## saves from when the secondary stats were rolled get the recipe's.
+func _test_rareza_solo_suma() -> void:
+	for entry: Dictionary in EquipmentCatalog.RECIPES:
+		var id := str(entry["id"])
+		var raised := EquipmentCatalog.make_item(id, id + "_1", "common")
+		var lower := EquipmentCatalog.item_stats(raised)
+		for rarity: String in EquipmentCatalog.RARITIES:
+			var item := EquipmentCatalog.make_item(id, id + "_1", rarity)
+			var stats := EquipmentCatalog.item_stats(item)
+			_expect((item["subs"] as Array).size() == int(EquipmentCatalog.SUB_COUNT[rarity]) and stats.size() == int(EquipmentCatalog.SUB_COUNT[rarity]) + 1, "%s %s: abre sus secundarias, sin repetir" % [id, rarity])
+			_expect(lower.keys().all(func(stat): return float(stats.get(stat, 0.0)) >= float(lower[stat])), "%s %s: no pierde ni baja nada" % [id, rarity])
+			if rarity != "common":
+				EquipmentCatalog.raise_rarity(raised)
+				_expect(raised["rarity"] == rarity and raised["subs"] == item["subs"], "%s %s: fusionada es igual a una encontrada" % [id, rarity])
+			lower = stats
+	var before: Dictionary = _through_json(_state.save_payload())
+	var payload: Dictionary = before.duplicate(true)
+	var old := EquipmentCatalog.make_item("eclipse_crown", "eclipse_crown_900", "uncommon")
+	old["level"] = 7
+	old["subs"] = [{"stat": "magnet", "base": 10.0}]
+	var retired := EquipmentCatalog.make_item("iron_helm", "iron_helm_901", "rare")
+	retired["subs"] = [{"stat": "regen", "base": 1.0}, {"stat": "area", "base": 6.0}]
+	payload["equipment_inventory"] = [old, retired]
+	payload["equipped_by_type"] = {"helmet": "eclipse_crown_900"}
+	for turn in 2:
+		_state.load_data(_through_json(payload))
+		var crown: Dictionary = _state.equipment_inventory[0]
+		_expect(EquipmentCatalog.item_stats(crown).keys() == ["block", "proj_speed"] and int(crown["level"]) == 7 and _state._is_equipped(crown), "la corona guardada toma su secundaria, con su nivel y puesta")
+		_expect(EquipmentCatalog.item_stats(_state.equipment_inventory[1]).keys() == ["block", "xp", "gold"], "y se va la regeneración retirada")
+		payload = _state.save_payload()
+	_state.load_data(before)
+
 func _test_decorados_con_vida() -> void:
 	var motion: GDScript = load("res://scripts/components/decor_motion.gd")
 	var reduce: bool = _state.reduce_motion
@@ -534,6 +567,15 @@ func _test_decorados_con_vida() -> void:
 	_state.reduce_motion = true
 	made = ground.place_decor(Vector2(10, 10), "brasero", brazier, 54.0, false)
 	_expect(made[0] is Sprite2D and made[0].material == null, "con menos movimiento queda quieto")
+	var frost := load("res://assets/mundo/decorados/cap5/arco_ruinas.png") as Texture2D
+	for calm in [false, true]:
+		_state.reduce_motion = calm
+		for chapter in [4, 5]:
+			var glacier: Node2D = load("res://scripts/components/biome_ground.gd").new()
+			glacier.setup(chapter)
+			var arch: Node2D = glacier.place_decor(Vector2(10, 10), "arco_ruinas", frost, 54.0, false)[0]
+			_expect((arch.material != null) == (chapter == 5) and (glacier._floor_sprite.material != null) == (chapter == 5), "solo el Glaciar Arcano tiñe suelo y decorados (cap %d, menos movimiento %s)" % [chapter, calm])
+			glacier.free()
 	_state.reduce_motion = reduce
 	ground.free()
 
@@ -3062,7 +3104,17 @@ func _test_escudo_de_magos() -> void:
 	world.hero_shield = 1
 	world.player.invulnerable = 0.0
 	world.player.damage(1)
-	_expect(world.aegis_charges == 0 and world.hero_shield == 1, "la Égida (que se recarga) se gasta antes")
+	_expect(world.aegis_charges == 1 and world.hero_shield == 0, "el escudo del héroe se gasta antes que la Égida")
+	world.player.invulnerable = 0.0
+	world.player.damage(1)
+	_expect(world.aegis_charges == 0 and world.player.hp == expected - 1, "y después la carga de la Égida")
+	for level in range(1, 6):
+		world.skills["aegis"] = level
+		world.aegis_charges = 0
+		for i in 5:
+			world._tick_aegis(20.0)
+		_expect(world.aegis_charges == (2 if level >= 4 else 1), "la Égida de nivel %d junta %d carga(s)" % [level, 2 if level >= 4 else 1])
+	world.hero_shield = 1
 	var saved: Dictionary = _through_json(world.capture_snapshot())
 	_drop_world(world)
 	_reset_run_state()
@@ -3754,7 +3806,7 @@ func _test_escudo_por_cargas() -> void:
 	world.evolved.append("aegis")
 	_expect(world.aegis_max_charges() == 3, "Bastión guarda hasta 3 cargas")
 	world.evolved.erase("aegis")
-	_expect(world.aegis_max_charges() == 2, "la Égida sin evolucionar guarda hasta 2")
+	_expect(world.aegis_max_charges() == 2, "la Égida de nivel 5 sin evolucionar guarda hasta 2")
 	world.aegis_charges = 0
 	for i in 40:
 		world._tick_aegis(1.0)

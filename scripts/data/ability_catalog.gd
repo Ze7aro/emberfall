@@ -127,7 +127,7 @@ const ACTIVES := {
 	},
 	"aegis": {
 		"name": "ÉGIDA RÚNICA",
-		"desc": "Escudo de hasta 2 cargas: cada una bloquea un golpe y se recargan",
+		"desc": "Escudo que bloquea un golpe y se recarga. Desde el nivel 4 guarda 2 cargas",
 		"fallback_icon": "invencible_tras_dano.png",
 		"color": Color("4fd6ff"),
 		"evolution": {"passive": "regen", "name": "BASTIÓN", "desc": "Hasta 3 cargas; cada una al romperse lanza una nova que empuja"},

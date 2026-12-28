@@ -2454,7 +2454,7 @@ func load_data(data: Dictionary) -> void:
 	for i in equipment_inventory.size():
 		if EquipmentCatalog.is_legacy(equipment_inventory[i]):
 			equipment_inventory[i] = EquipmentCatalog.convert_legacy(equipment_inventory[i])
-		EquipmentCatalog.remove_regen_affix(equipment_inventory[i])
+		EquipmentCatalog.fix_subs(equipment_inventory[i])
 	# Never trust the stored counter alone — also scan existing items in case
 	# this save predates it (their uids came from the old, collision-prone
 	# Time.get_ticks_msec() scheme) or it was hand-edited to something stale.

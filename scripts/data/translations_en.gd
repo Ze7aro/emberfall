@@ -272,7 +272,7 @@ const TABLE := {
 	"LEGIÓN ESPECTRAL": "SPECTRAL LEGION",
 	"Más familiares, disparan el doble y atraen orbes": "More familiars that fire twice as fast and pull orbs",
 	"ÉGIDA RÚNICA": "RUNIC AEGIS",
-	"Escudo de hasta 2 cargas: cada una bloquea un golpe y se recargan": "A shield of up to 2 charges: each blocks one hit and they recharge",
+	"Escudo que bloquea un golpe y se recarga. Desde el nivel 4 guarda 2 cargas": "A shield that blocks one hit and recharges. From level 4 it holds 2 charges",
 	"BASTIÓN": "BASTION",
 	"Hasta 3 cargas; cada una al romperse lanza una nova que empuja": "Up to 3 charges; each one breaking releases a nova that knocks back",
 
@@ -623,7 +623,7 @@ const TABLE := {
 	"Ya es Legendario: no se puede fusionar más.": "Already Legendary: it cannot be fused further.",
 	"Nv %d/%d": "Lv %d/%d",
 	"Tienes %d de %d. Te %s %d más igual%s.": "You have {0} of {1}. You need {3} more.",
-	"+%d stat secundaria%s": "+%d secondary stat%s",
+	"desbloquea %s": "unlocks %s",
 	"efecto único": "unique effect",
 	"te devuelve %d de Esencia": "refunds %d Essence",
 	"Tu mochila está vacía.": "Your backpack is empty.",
